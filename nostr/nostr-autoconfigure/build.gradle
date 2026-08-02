@@ -1,0 +1,18 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr autoconfigure package'
+
+dependencies {
+    compileOnly project(':nostr:nostr-base')
+    compileOnly project(':nostr:nostr-template')
+
+    implementation 'org.springframework.boot:spring-boot-autoconfigure'
+
+    annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation project(':nostr:nostr-template')
+    testRuntimeOnly 'org.apache.tomcat.embed:tomcat-embed-websocket'
+}

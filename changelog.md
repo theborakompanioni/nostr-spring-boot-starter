@@ -111,6 +111,8 @@ API:
   `1001`), e.g. so that proxies do not close connections of idle subscriptions; `ping-interval: 0` disables both
 
 ### Added
+- add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
+  `org.tbk.nostr.template.relay-uri` is configured
 - relay-core: `SessionKeepAlive`; `NostrWebSocketHandlerDispatcher` constructor taking the max message length and a
   `SessionKeepAlive`
 - relay-nip11: `limitation.max_message_length` is advertised

@@ -1,0 +1,14 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr starter package'
+
+dependencies {
+    api project(':nostr:nostr-template')
+
+    api project(':nostr:nostr-autoconfigure')
+
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter'
+}
