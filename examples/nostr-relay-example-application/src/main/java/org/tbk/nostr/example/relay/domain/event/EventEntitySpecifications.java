@@ -5,8 +5,7 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.ByteVector32;
 import fr.acinq.bitcoin.XonlyPublicKey;
-import jakarta.persistence.criteria.Join;
-import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
@@ -19,8 +18,10 @@ import org.tbk.nostr.proto.TagFilter;
 
 import javax.annotation.Nullable;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 public final class EventEntitySpecifications {
 
@@ -47,6 +48,18 @@ public final class EventEntitySpecifications {
 
     public static Specification<EventEntity> hasKind(int kind) {
         return (root, cq, cb) -> cb.equal(root.get("kind"), kind);
+    }
+
+    private static Specification<EventEntity> hasKindIn(Collection<Integer> kinds) {
+        return (root, cq, cb) -> root.get("kind").in(kinds);
+    }
+
+    private static Specification<EventEntity> hasPubkeyIn(Collection<String> pubkeysHex) {
+        return (root, cq, cb) -> root.get("pubkey").in(pubkeysHex);
+    }
+
+    private static Specification<EventEntity> hasIdIn(Collection<String> idsHex) {
+        return (root, cq, cb) -> root.get("id").get("id").in(idsHex);
     }
 
     public static Specification<EventEntity> hasId(EventId eventId) {
@@ -93,28 +106,71 @@ public final class EventEntitySpecifications {
         return (root, cq, cb) -> cb.isNotNull(root.get("deletedAt"));
     }
 
-    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter) {
-        if (tagFilter.getName().length() != 1) {
+    /**
+     * Matches events having at least one tag with the given name and a first value contained in the given tag filter.
+     *
+     * <p>Two strategies are available, because no single query shape performs well in all situations (esp. on sqlite,
+     * whose query planner does not choose between them on its own):
+     * <ul>
+     *     <li>{@code correlated == true}: a correlated {@code EXISTS} subquery - efficient when the outer query
+     *     is already narrowed down by a selective index (e.g. ids or authors), as only the tags of the candidate events
+     *     need to be checked.</li>
+     *     <li>{@code correlated == false}: an uncorrelated {@code IN} subquery - efficient when the tag filter itself
+     *     is the most selective condition, as the matching event ids are looked up via index first.</li>
+     * </ul>
+     * Both variants never produce duplicate rows, unlike a plain join on the tags table.
+     */
+    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated) {
+        if (tagFilter.getName().length() != 1 || tagFilter.getValuesCount() == 0) {
             return empty();
         }
 
         IndexedTag indexedTag = IndexedTag.valueOf(tagFilter.getName());
-        return Specification.anyOf(tagFilter.getValuesList().stream()
-                .map(it -> hasTagWithFirstValue(indexedTag, it))
-                .collect(Collectors.toList()));
+        List<String> values = tagFilter.getValuesList();
+
+        return (root, query, cb) -> {
+            Subquery<String> subquery = query.subquery(String.class);
+            Root<TagEntity> tag = subquery.from(TagEntity.class);
+            Path<String> tagEventId = tag.get("id").get("eventId");
+            Path<String> eventId = root.get("id").get("id");
+
+            Predicate tagMatches = cb.and(
+                    cb.equal(tag.get("name"), indexedTag.name()),
+                    values.size() == 1 ? cb.equal(tag.get("value0"), values.getFirst()) : tag.get("value0").in(values)
+            );
+
+            if (correlated) {
+                subquery.select(tagEventId).where(cb.equal(tagEventId, eventId), tagMatches);
+                return cb.exists(subquery);
+            } else {
+                subquery.select(tagEventId).where(tagMatches);
+                return eventId.in(subquery);
+            }
+        };
     }
 
     public static Specification<EventEntity> hasTagWithoutValues(IndexedTag tagName) {
         return hasTagWithFirstValue(tagName, null);
     }
 
+    /**
+     * Matches events having a tag with the given name and first value (or no value, if {@code firstTagValue} is null).
+     *
+     * <p>Uses a correlated {@code EXISTS} subquery, as this specification is usually combined with selective
+     * conditions (e.g. author and kind). See {@link #hasAnyTag(TagFilter, boolean)}.
+     */
     public static Specification<EventEntity> hasTagWithFirstValue(IndexedTag tagName, @Nullable String firstTagValue) {
-        return (root, query, criteriaBuilder) -> {
-            Join<TagEntity, EventEntity> eventTags = root.join("tags", JoinType.LEFT);
-            return criteriaBuilder.and(
-                    criteriaBuilder.equal(eventTags.get("name"), tagName.name()),
-                    firstTagValue == null ? criteriaBuilder.isNull(eventTags.get("value0")) : criteriaBuilder.equal(eventTags.get("value0"), firstTagValue)
+        return (root, query, cb) -> {
+            Subquery<String> subquery = query.subquery(String.class);
+            Root<TagEntity> tag = subquery.from(TagEntity.class);
+            Path<String> tagEventId = tag.get("id").get("eventId");
+
+            subquery.select(tagEventId).where(
+                    cb.equal(tagEventId, root.get("id").get("id")),
+                    cb.equal(tag.get("name"), tagName.name()),
+                    firstTagValue == null ? cb.isNull(tag.get("value0")) : cb.equal(tag.get("value0"), firstTagValue)
             );
+            return cb.exists(subquery);
         };
     }
 
@@ -122,22 +178,22 @@ public final class EventEntitySpecifications {
     private static final Descriptors.FieldDescriptor sinceFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.SINCE_FIELD_NUMBER);
 
     public static Specification<EventEntity> fromFilter(Filter filter) {
-        Specification<EventEntity> idsSpecification = Specification.anyOf(filter.getIdsList().stream()
-                .map(it -> EventId.of(it.toByteArray()))
-                .map(EventEntitySpecifications::hasId)
+        Specification<EventEntity> idsSpecification = filter.getIdsCount() == 0 ? empty() : hasIdIn(filter.getIdsList().stream()
+                .map(it -> EventId.of(it.toByteArray()).toHex())
                 .toList());
 
-        Specification<EventEntity> authorsSpecification = Specification.anyOf(filter.getAuthorsList().stream()
-                .map(it -> new XonlyPublicKey(new ByteVector32(it.toByteArray())))
-                .map(EventEntitySpecifications::hasPubkey)
+        Specification<EventEntity> authorsSpecification = filter.getAuthorsCount() == 0 ? empty() : hasPubkeyIn(filter.getAuthorsList().stream()
+                .map(it -> HexFormat.of().formatHex(it.toByteArray()))
                 .toList());
 
-        Specification<EventEntity> kindsSpecification = Specification.anyOf(filter.getKindsList().stream()
-                .map(EventEntitySpecifications::hasKind)
-                .toList());
+        Specification<EventEntity> kindsSpecification = filter.getKindsCount() == 0 ? empty() : hasKindIn(filter.getKindsList());
 
-        Specification<EventEntity> tagsSpecification = Specification.anyOf(filter.getTagsList().stream()
-                .map(EventEntitySpecifications::hasAnyTag)
+        // if the filter already narrows down the result via a selective index, check the tags of the candidates only
+        boolean correlatedTagQueries = filter.getIdsCount() > 0 || filter.getAuthorsCount() > 0;
+
+        // NIP-01: "All conditions of a filter that are specified must match for an event for it to pass the filter."
+        Specification<EventEntity> tagsSpecification = Specification.allOf(filter.getTagsList().stream()
+                .map(it -> hasAnyTag(it, correlatedTagQueries))
                 .toList());
 
         Specification<EventEntity> sinceSpecification = Optional.of(filter)

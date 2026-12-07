@@ -5,7 +5,6 @@ import lombok.NonNull;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.UncategorizedDataAccessException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.sqlite.SQLiteException;
@@ -94,23 +93,19 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
     @Override
     public Flux<Event> findAllAfterCreatedAtInclusive(XonlyPublicKey author, int kind, Instant createdAt) {
         return Flux.defer(() -> {
-            PageRequest pageRequest = PageRequest.of(0, Integer.MAX_VALUE);
-
             Specification<EventEntity> specs = allAfterCreatedAtInclusiveSpec(author, kind, createdAt);
 
-            return Flux.fromIterable(eventEntityService.findAll(specs, pageRequest).toList());
+            return Flux.fromIterable(eventEntityService.findAll(specs));
         }).map(EventEntity::toNostrEvent);
     }
 
     @Override
     public Flux<Event> findAllAfterCreatedAtInclusiveWithTag(XonlyPublicKey author, int kind, Instant createdAt, IndexedTag tagName, String firstTagValue) {
         return Flux.defer(() -> {
-            PageRequest pageRequest = PageRequest.of(0, Integer.MAX_VALUE);
-
             Specification<EventEntity> specs = allAfterCreatedAtInclusiveSpec(author, kind, createdAt)
                     .and(EventEntitySpecifications.hasTagWithFirstValue(tagName, firstTagValue));
 
-            return Flux.fromIterable(eventEntityService.findAll(specs, pageRequest).toList());
+            return Flux.fromIterable(eventEntityService.findAll(specs));
         }).map(EventEntity::toNostrEvent);
     }
 

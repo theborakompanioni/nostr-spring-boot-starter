@@ -1,0 +1,167 @@
+package org.tbk.nostr.example.relay;
+
+import com.google.protobuf.ByteString;
+import org.tbk.nostr.identity.Signer;
+import org.tbk.nostr.identity.SimpleSigner;
+import org.tbk.nostr.nips.Nip1;
+import org.tbk.nostr.proto.*;
+import org.tbk.nostr.template.NostrTemplate;
+import org.tbk.nostr.util.MoreEvents;
+import org.tbk.nostr.util.MoreSubscriptionIds;
+import org.tbk.nostr.util.MoreTags;
+
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+
+/**
+ * Tests for REQ filters, executed against all supported databases.
+ */
+final class NostrRelayFilterTestBase {
+
+    private static final SecureRandom random = new SecureRandom();
+
+    private NostrRelayFilterTestBase() {
+        throw new UnsupportedOperationException();
+    }
+
+    private static String randomHex() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    private static void sendAll(NostrTemplate nostrTemplate, List<Event> events) {
+        List<OkResponse> oks = nostrTemplate.send(events)
+                .collectList()
+                .blockOptional(Duration.ofSeconds(10))
+                .orElseThrow();
+        assertThat(oks.stream().filter(OkResponse::getSuccess).count(), is((long) events.size()));
+    }
+
+    private static List<Event> fetch(NostrTemplate nostrTemplate, Filter filter) {
+        return nostrTemplate.fetchEvents(ReqRequest.newBuilder()
+                        .setId(MoreSubscriptionIds.random().getId())
+                        .addFilters(filter)
+                        .build())
+                .collectList()
+                .blockOptional(Duration.ofSeconds(10))
+                .orElseThrow();
+    }
+
+    private static TagFilter tagFilter(String name, String... values) {
+        return TagFilter.newBuilder().setName(name).addAllValues(List.of(values)).build();
+    }
+
+    /**
+     * NIP-01: "All conditions of a filter that are specified must match for an event for it to pass the filter."
+     * Multiple tag conditions (e.g. "#e" and "#p") must be combined with AND.
+     */
+    static void itShouldCombineMultipleTagFiltersWithAnd(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String eValue = randomHex();
+        // must be a valid public key
+        String pValue = SimpleSigner.random().getPublicKey().value.toHex();
+
+        Event matching = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "both")
+                .addTags(MoreTags.e(eValue))
+                .addTags(MoreTags.p(pValue)));
+        Event onlyE = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "only e")
+                .addTags(MoreTags.e(eValue)));
+        Event onlyP = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "only p")
+                .addTags(MoreTags.p(pValue)));
+        sendAll(nostrTemplate, List.of(matching, onlyE, onlyP));
+
+        Filter filter = Filter.newBuilder()
+                .addTags(tagFilter("e", eValue))
+                .addTags(tagFilter("p", pValue))
+                .build();
+
+        assertThat(fetch(nostrTemplate, filter), contains(matching));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(10).build()), contains(matching));
+
+        // combined with authors (tags are queried differently in this case)
+        Filter filterWithAuthor = filter.toBuilder().addAuthors(matching.getPubkey()).build();
+        assertThat(fetch(nostrTemplate, filterWithAuthor), contains(matching));
+        assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(10).build()), contains(matching));
+    }
+
+    /**
+     * Events matching more than one value of a tag filter (or having the same tag multiple times)
+     * must be returned exactly once - with and without a limit.
+     */
+    static void itShouldReturnEventsMatchingMultipleTagValuesOnlyOnce(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String eValue0 = randomHex();
+        String eValue1 = randomHex();
+
+        Event event0 = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM0")
+                .setCreatedAt(1_000_000_000L)
+                .addTags(MoreTags.e(eValue0))
+                .addTags(MoreTags.e(eValue1))
+                .addTags(MoreTags.e(eValue0)));
+        Event event1 = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM1")
+                .setCreatedAt(1_000_000_001L)
+                .addTags(MoreTags.e(eValue0))
+                .addTags(MoreTags.e(eValue1)));
+        sendAll(nostrTemplate, List.of(event0, event1));
+
+        Filter filter = Filter.newBuilder()
+                .addTags(tagFilter("e", eValue0, eValue1))
+                .build();
+
+        // newest first
+        assertThat(fetch(nostrTemplate, filter), contains(event1, event0));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(2).build()), contains(event1, event0));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(1).build()), contains(event1));
+
+        // combined with authors (tags are queried differently in this case)
+        Filter filterWithAuthor = filter.toBuilder().addAuthors(event0.getPubkey()).build();
+        assertThat(fetch(nostrTemplate, filterWithAuthor), contains(event1, event0));
+        assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(2).build()), contains(event1, event0));
+        assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(1).build()), contains(event1));
+    }
+
+    static void itShouldFilterByIdsAuthorsAndKinds(NostrTemplate nostrTemplate) {
+        Signer signer0 = SimpleSigner.random();
+        Signer signer1 = SimpleSigner.random();
+
+        Event event0 = MoreEvents.finalize(signer0, Nip1.createTextNote(signer0.getPublicKey(), "GM0").setCreatedAt(1_000_000_000L));
+        Event event1 = MoreEvents.finalize(signer1, Nip1.createTextNote(signer1.getPublicKey(), "GM1").setCreatedAt(1_000_000_001L));
+        Event event2 = MoreEvents.finalize(signer1, Nip1.createTextNote(signer1.getPublicKey(), "GM2").setCreatedAt(1_000_000_002L).setKind(42));
+        sendAll(nostrTemplate, List.of(event0, event1, event2));
+
+        Filter byIds = Filter.newBuilder()
+                .addIds(event0.getId())
+                .addIds(event2.getId())
+                .build();
+        assertThat(fetch(nostrTemplate, byIds), contains(event2, event0));
+
+        Filter byAuthors = Filter.newBuilder()
+                .addAuthors(event0.getPubkey())
+                .addAuthors(event1.getPubkey())
+                .build();
+        assertThat(fetch(nostrTemplate, byAuthors), contains(event2, event1, event0));
+
+        Filter byAuthorsAndKinds = byAuthors.toBuilder()
+                .addKinds(42)
+                .addKinds(4242)
+                .build();
+        assertThat(fetch(nostrTemplate, byAuthorsAndKinds), contains(event2));
+
+        Filter byAuthorsAndKindsWithLimit = byAuthors.toBuilder()
+                .addKinds(1)
+                .setLimit(1)
+                .build();
+        assertThat(fetch(nostrTemplate, byAuthorsAndKindsWithLimit), contains(event1));
+
+        Filter none = Filter.newBuilder()
+                .addIds(ByteString.fromHex(randomHex()))
+                .build();
+        assertThat(fetch(nostrTemplate, none), is(empty()));
+    }
+}

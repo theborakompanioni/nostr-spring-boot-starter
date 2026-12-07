@@ -1,13 +1,10 @@
 package org.tbk.nostr.example.relay.domain.event;
 
-import com.google.common.collect.ImmutableList;
+import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Async;
@@ -20,11 +17,8 @@ import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 
 import java.time.Instant;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
-import java.util.stream.Stream;
+import java.util.*;
+import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
 
@@ -39,13 +33,15 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     private final EventEntities events;
 
-    private final PageRequest defaultPageRequest;
+    private static final Descriptors.FieldDescriptor limitFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER);
+
+    private final int defaultLimit;
 
     AbstractEventEntityService(EventEntities events,
                                NostrRelayExampleApplicationProperties properties) {
         requireNonNull(properties);
         this.events = requireNonNull(events);
-        this.defaultPageRequest = PageRequest.of(0, properties.getInitialQueryLimit(), sortByCreatedAtDesc);
+        this.defaultLimit = properties.getInitialQueryLimit();
     }
 
     @Override
@@ -59,8 +55,8 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
-    public Page<EventEntity> findAll(Specification<EventEntity> specs, Pageable page) {
-        return events.findAll(specs, page);
+    public List<EventEntity> findAll(Specification<EventEntity> specs) {
+        return events.findAll(specs);
     }
 
     @Override
@@ -101,55 +97,51 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     @Override
     public List<EventEntity> findAll(Collection<Filter> filters) {
-        List<Filter> filterWithoutLimit = filters.stream()
-                .filter(it -> !it.hasField(Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER)))
-                .toList();
-        List<Filter> filterWithLimit = filters.stream()
-                .filter(it -> it.hasField(Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER)))
-                .toList();
+        Map<Boolean, List<Filter>> filtersByHasLimit = filters.stream()
+                .collect(Collectors.partitioningBy(it -> it.hasField(limitFieldDescriptor)));
+        List<Filter> filtersWithoutLimit = filtersByHasLimit.get(false);
+        List<Filter> filtersWithLimit = filtersByHasLimit.get(true);
 
-        ImmutableList.Builder<Stream<EventEntity>> streamBuilder = ImmutableList.builder();
+        List<List<EventEntity>> results = new ArrayList<>(filtersWithLimit.size() + 1);
 
         // filters without limits can be combined
-        if (!filterWithoutLimit.isEmpty()) {
-            List<Specification<EventEntity>> filterSpecifications = filterWithoutLimit.stream()
+        if (!filtersWithoutLimit.isEmpty()) {
+            Specification<EventEntity> specification = Specification.anyOf(filtersWithoutLimit.stream()
                     .map(this::fromFilter)
-                    .toList();
-
-            Specification<EventEntity> specification = Specification.allOf(
-                    Specification.anyOf(filterSpecifications),
-                    EventEntitySpecifications.isNotDeleted(),
-                    EventEntitySpecifications.isNotExpired()
-            );
-
-            Page<EventEntity> page = events.findAll(specification, defaultPageRequest);
-            streamBuilder.add(page.stream());
+                    .toList());
+            results.add(findLatest(specification, defaultLimit));
         }
 
-        // filter with limits must have their own queries (for the custom limit to be applied)
-        if (!filterWithLimit.isEmpty()) {
-            for (Filter filter : filterWithLimit) {
-                Specification<EventEntity> specification = Specification.allOf(
-                        fromFilter(filter),
-                        EventEntitySpecifications.isNotDeleted(),
-                        EventEntitySpecifications.isNotExpired()
-                );
-                PageRequest pageRequest = PageRequest.of(0, filter.getLimit(), sortByCreatedAtDesc);
-                Page<EventEntity> page = events.findAll(specification, pageRequest);
-                streamBuilder.add(page.stream());
-            }
+        // filters with limits must have their own queries (for the custom limit to be applied)
+        for (Filter filter : filtersWithLimit) {
+            results.add(findLatest(fromFilter(filter), filter.getLimit()));
         }
 
-        Stream<EventEntity> stream = streamBuilder.build().stream()
-                .reduce(Stream.empty(), Stream::concat);
-
-        if (filterWithLimit.isEmpty()) {
-            return stream.toList();
-        } else {
-            return stream.distinct()
-                    .sorted(compareByCreatedAtDesc)
-                    .toList();
+        if (results.size() == 1) {
+            // already distinct and ordered by the database
+            return results.getFirst();
         }
+
+        Map<EventEntityId, EventEntity> distinctById = new LinkedHashMap<>();
+        results.forEach(result -> result.forEach(it -> distinctById.putIfAbsent(it.getId(), it)));
+
+        return distinctById.values().stream()
+                .sorted(compareByCreatedAtDesc)
+                .toList();
+    }
+
+    /**
+     * Fetches the newest events (that are neither deleted nor expired) matching the given specification.
+     * Intentionally does not use {@link org.springframework.data.domain.Page}, which would issue an additional
+     * (possibly expensive) "count" query whenever a page is full.
+     */
+    private List<EventEntity> findLatest(Specification<EventEntity> specification, int limit) {
+        Specification<EventEntity> spec = Specification.allOf(
+                specification,
+                EventEntitySpecifications.isNotDeleted(),
+                EventEntitySpecifications.isNotExpired()
+        );
+        return events.findBy(spec, q -> q.sortBy(sortByCreatedAtDesc).limit(limit).all());
     }
 
     protected Specification<EventEntity> fromFilter(Filter filter) {

@@ -1,0 +1,32 @@
+package org.tbk.nostr.example.relay;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.ContextConfiguration;
+import org.tbk.nostr.template.NostrTemplate;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ContextConfiguration(classes = NostrRelayTestConfig.class)
+@ActiveProfiles({"test", "sqlite-test"})
+class NostrRelayFilterSqliteTest {
+
+    @Autowired
+    private NostrTemplate nostrTemplate;
+
+    @Test
+    void itShouldCombineMultipleTagFiltersWithAnd() {
+        NostrRelayFilterTestBase.itShouldCombineMultipleTagFiltersWithAnd(nostrTemplate);
+    }
+
+    @Test
+    void itShouldReturnEventsMatchingMultipleTagValuesOnlyOnce() {
+        NostrRelayFilterTestBase.itShouldReturnEventsMatchingMultipleTagValuesOnlyOnce(nostrTemplate);
+    }
+
+    @Test
+    void itShouldFilterByIdsAuthorsAndKinds() {
+        NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
+    }
+}

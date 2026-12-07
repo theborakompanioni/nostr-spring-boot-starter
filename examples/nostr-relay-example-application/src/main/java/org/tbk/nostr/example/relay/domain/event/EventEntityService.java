@@ -1,8 +1,6 @@
 package org.tbk.nostr.example.relay.domain.event;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
@@ -27,7 +25,11 @@ public interface EventEntityService {
 
     List<EventEntity> findAll(Collection<Filter> filters);
 
-    Page<EventEntity> findAll(Specification<EventEntity> specs, Pageable page);
+    /**
+     * Returns all events matching the given specification. Only use with specifications that are known
+     * to match a small number of events (e.g. replaceable events of a single author and kind).
+     */
+    List<EventEntity> findAll(Specification<EventEntity> specs);
 
     boolean exists(Specification<EventEntity> specs);
 
