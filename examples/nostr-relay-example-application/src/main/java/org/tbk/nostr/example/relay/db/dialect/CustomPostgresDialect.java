@@ -9,17 +9,23 @@ import org.hibernate.sql.ast.spi.SqlAppender;
 import org.hibernate.sql.ast.tree.SqlAstNode;
 import org.hibernate.type.BasicTypeReference;
 import org.hibernate.type.SqlTypes;
+import org.hibernate.type.StandardBasicTypes;
 
 import java.util.List;
 
 public class CustomPostgresDialect extends PostgreSQLDialect {
     public static final String FUNC_TSVECTOR_MATCH = "tsvector_match";
 
+    // postgres' `md5(text)` returning the hex encoded hash as text (hibernate's builtin `md5` returns `bytea`).
+    // must be rendered exactly as `md5(...)` to match the expression index `md5(value0)`.
+    public static final String FUNC_MD5_HEX = "md5_hex";
+
     @Override
     public void initializeFunctionRegistry(FunctionContributions functionContributions) {
         super.initializeFunctionRegistry(functionContributions);
 
         functionContributions.getFunctionRegistry().register(FUNC_TSVECTOR_MATCH, new TsVectorMatchExpression(FUNC_TSVECTOR_MATCH));
+        functionContributions.getFunctionRegistry().register(FUNC_MD5_HEX, new StandardSQLFunction("md5", StandardBasicTypes.STRING));
     }
 
     public static class TsVectorMatchExpression extends StandardSQLFunction {

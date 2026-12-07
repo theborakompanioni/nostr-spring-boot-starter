@@ -145,10 +145,12 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     protected Specification<EventEntity> fromFilter(Filter filter) {
-        return EventEntitySpecifications.fromFilter(filter).and(search(filter));
+        return EventEntitySpecifications.fromFilter(filter, tagValueIndex()).and(search(filter));
     }
 
     protected abstract Specification<EventEntity> search(Filter filter);
+
+    protected abstract EventEntitySpecifications.TagValueIndex tagValueIndex();
 
     @Async
     @EventListener

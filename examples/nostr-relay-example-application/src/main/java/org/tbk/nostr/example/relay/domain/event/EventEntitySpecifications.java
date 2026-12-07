@@ -3,6 +3,7 @@ package org.tbk.nostr.example.relay.domain.event;
 import com.github.pemistahl.lingua.api.Language;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import fr.acinq.bitcoin.ByteVector32;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.criteria.*;
@@ -17,6 +18,9 @@ import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
 
 import javax.annotation.Nullable;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -24,6 +28,21 @@ import java.util.List;
 import java.util.Optional;
 
 public final class EventEntitySpecifications {
+
+    /**
+     * How tag values are indexed, so that tag queries can be written to use the index.
+     */
+    public enum TagValueIndex {
+        /**
+         * An index on {@code event_tag(name, value0)}.
+         */
+        PLAIN,
+        /**
+         * An index on {@code event_tag(name, md5(value0))} - used on postgres, as btree index entries are limited
+         * in size (~2.7kb), so {@code value0} itself cannot be indexed.
+         */
+        MD5
+    }
 
     public static Specification<EventEntity> hasPubkey(XonlyPublicKey pubkey) {
         return (root, cq, cb) -> cb.equal(root.get("pubkey"), pubkey.value.toHex());
@@ -116,11 +135,12 @@ public final class EventEntitySpecifications {
      *     is already narrowed down by a selective index (e.g. ids or authors), as only the tags of the candidate events
      *     need to be checked.</li>
      *     <li>{@code correlated == false}: an uncorrelated {@code IN} subquery - efficient when the tag filter itself
-     *     is the most selective condition, as the matching event ids are looked up via index first.</li>
+     *     is the most selective condition, as the matching event ids are looked up via index first
+     *     (see {@link TagValueIndex}).</li>
      * </ul>
      * Both variants never produce duplicate rows, unlike a plain join on the tags table.
      */
-    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated) {
+    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated, TagValueIndex tagValueIndex) {
         if (tagFilter.getName().length() != 1 || tagFilter.getValuesCount() == 0) {
             return empty();
         }
@@ -138,6 +158,12 @@ public final class EventEntitySpecifications {
                     cb.equal(tag.get("name"), indexedTag.name()),
                     values.size() == 1 ? cb.equal(tag.get("value0"), values.getFirst()) : tag.get("value0").in(values)
             );
+
+            if (!correlated && tagValueIndex == TagValueIndex.MD5) {
+                // the hashes are computed here (instead of in sql), so that they are passed as plain parameters
+                Expression<String> md5OfValue = cb.function(CustomPostgresDialect.FUNC_MD5_HEX, String.class, tag.get("value0"));
+                tagMatches = cb.and(tagMatches, md5OfValue.in(values.stream().map(EventEntitySpecifications::md5Hex).toList()));
+            }
 
             if (correlated) {
                 subquery.select(tagEventId).where(cb.equal(tagEventId, eventId), tagMatches);
@@ -157,7 +183,7 @@ public final class EventEntitySpecifications {
      * Matches events having a tag with the given name and first value (or no value, if {@code firstTagValue} is null).
      *
      * <p>Uses a correlated {@code EXISTS} subquery, as this specification is usually combined with selective
-     * conditions (e.g. author and kind). See {@link #hasAnyTag(TagFilter, boolean)}.
+     * conditions (e.g. author and kind). See {@link #hasAnyTag(TagFilter, boolean, TagValueIndex)}.
      */
     public static Specification<EventEntity> hasTagWithFirstValue(IndexedTag tagName, @Nullable String firstTagValue) {
         return (root, query, cb) -> {
@@ -177,7 +203,7 @@ public final class EventEntitySpecifications {
     private static final Descriptors.FieldDescriptor untilFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.UNTIL_FIELD_NUMBER);
     private static final Descriptors.FieldDescriptor sinceFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.SINCE_FIELD_NUMBER);
 
-    public static Specification<EventEntity> fromFilter(Filter filter) {
+    public static Specification<EventEntity> fromFilter(Filter filter, TagValueIndex tagValueIndex) {
         Specification<EventEntity> idsSpecification = filter.getIdsCount() == 0 ? empty() : hasIdIn(filter.getIdsList().stream()
                 .map(it -> EventId.of(it.toByteArray()).toHex())
                 .toList());
@@ -193,7 +219,7 @@ public final class EventEntitySpecifications {
 
         // NIP-01: "All conditions of a filter that are specified must match for an event for it to pass the filter."
         Specification<EventEntity> tagsSpecification = Specification.allOf(filter.getTagsList().stream()
-                .map(it -> hasAnyTag(it, correlatedTagQueries))
+                .map(it -> hasAnyTag(it, correlatedTagQueries, tagValueIndex))
                 .toList());
 
         Specification<EventEntity> sinceSpecification = Optional.of(filter)
@@ -262,6 +288,17 @@ public final class EventEntitySpecifications {
                     )
             );
         };
+    }
+
+    @SuppressFBWarnings(value = "WEAK_MESSAGE_DIGEST_MD5", justification = "Not used for security purposes")
+    private static String md5Hex(String value) {
+        try {
+            // not used for security purposes - only to match the expression index `md5(value0)` in postgres
+            MessageDigest md5 = MessageDigest.getInstance("MD5");
+            return HexFormat.of().formatHex(md5.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public static Specification<EventEntity> empty() {

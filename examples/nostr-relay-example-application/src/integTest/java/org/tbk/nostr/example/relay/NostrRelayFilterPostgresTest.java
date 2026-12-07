@@ -29,4 +29,9 @@ class NostrRelayFilterPostgresTest {
     void itShouldFilterByIdsAuthorsAndKinds() {
         NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
     }
+
+    @Test
+    void itShouldAcceptAndFindEventsWithLargeTagValues() {
+        NostrRelayFilterTestBase.itShouldAcceptAndFindEventsWithLargeTagValues(nostrTemplate);
+    }
 }

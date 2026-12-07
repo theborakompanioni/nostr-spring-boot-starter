@@ -14,6 +14,8 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -163,5 +165,25 @@ final class NostrRelayFilterTestBase {
                 .addIds(ByteString.fromHex(randomHex()))
                 .build();
         assertThat(fetch(nostrTemplate, none), is(empty()));
+    }
+
+    /**
+     * Tag values exceeding the maximum size of btree index entries (~2.7kb in postgres) must be accepted
+     * and be queryable (random hex is used, as it is barely compressible).
+     */
+    static void itShouldAcceptAndFindEventsWithLargeTagValues(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String largeValue0 = IntStream.range(0, 94).mapToObj(i -> randomHex()).collect(Collectors.joining()).substring(0, 3000);
+        String largeValue1 = IntStream.range(0, 94).mapToObj(i -> randomHex()).collect(Collectors.joining()).substring(0, 3000);
+
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "large tags")
+                .addTags(MoreTags.named("description", largeValue0))
+                .addTags(MoreTags.named("t", largeValue1)));
+        sendAll(nostrTemplate, List.of(event));
+
+        Filter filter = Filter.newBuilder()
+                .addTags(tagFilter("t", largeValue1))
+                .build();
+        assertThat(fetch(nostrTemplate, filter), contains(event));
     }
 }

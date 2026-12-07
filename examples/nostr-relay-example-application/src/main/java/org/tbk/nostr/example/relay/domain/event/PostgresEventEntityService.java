@@ -21,4 +21,9 @@ class PostgresEventEntityService extends AbstractEventEntityService {
                 .map(EventEntitySpecifications::searchPostgres)
                 .orElseGet(EventEntitySpecifications::empty);
     }
+
+    @Override
+    protected EventEntitySpecifications.TagValueIndex tagValueIndex() {
+        return EventEntitySpecifications.TagValueIndex.MD5;
+    }
 }
