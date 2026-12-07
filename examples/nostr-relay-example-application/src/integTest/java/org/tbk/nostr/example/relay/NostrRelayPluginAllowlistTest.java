@@ -1,11 +1,15 @@
 package org.tbk.nostr.example.relay;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.tbk.nostr.identity.Identity;
@@ -21,7 +25,9 @@ import org.tbk.nostr.template.NostrTemplate;
 import org.tbk.nostr.util.MoreEvents;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -30,7 +36,7 @@ import static org.hamcrest.Matchers.notNullValue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)
-@ActiveProfiles({"test", "plugin-allowlist-test"})
+@ActiveProfiles({"test", "plugin-allowlist-test", "query-stats-test"})
 class NostrRelayPluginAllowlistTest {
 
     @Autowired
@@ -44,6 +50,12 @@ class NostrRelayPluginAllowlistTest {
 
     @Autowired
     private NostrTemplate nostrTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     @BeforeEach
     public void beforeEach() {
@@ -113,5 +125,49 @@ class NostrRelayPluginAllowlistTest {
         assertThat(ok.getEventId(), is(event.getId()));
         assertThat(ok.getMessage(), is(""));
         assertThat(ok.getSuccess(), is(true));
+    }
+
+    private void insertExpiredEntry(XonlyPublicKey publicKey) {
+        long nowMillis = Instant.now().toEpochMilli();
+        jdbcTemplate.update("insert into plugin_allowlist_entry (id, pubkey, created_at, expires_at) values (?, ?, ?, ?)",
+                UUID.randomUUID().toString(), publicKey.value.toHex(), nowMillis - 2_000, nowMillis - 1_000);
+    }
+
+    @Test
+    void itShouldDeclinePubkeyWithExpiredEntry() {
+        XonlyPublicKey publicKey = SimpleSigner.random().getPublicKey();
+        insertExpiredEntry(publicKey);
+        try {
+            assertThat(allowlist.isAllowed(publicKey), is(false));
+        } finally {
+            allowlistEntryService.remove(publicKey);
+        }
+    }
+
+    @Test
+    void itShouldAllowPubkeyWithExpiredAndActiveEntry() {
+        XonlyPublicKey publicKey = SimpleSigner.random().getPublicKey();
+        insertExpiredEntry(publicKey);
+        allowlistEntryService.create(publicKey);
+        try {
+            assertThat(allowlist.isAllowed(publicKey), is(true));
+        } finally {
+            allowlistEntryService.remove(publicKey);
+        }
+    }
+
+    @Test
+    void itShouldCheckAllowlistWithMinimalAmountOfStatements() {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+
+        statistics.clear();
+        assertThat(allowlist.isAllowed(Persona.alice().deriveAccount(0).getPublicKey()), is(true));
+        // no additional "count" query
+        assertThat(statistics.getPrepareStatementCount(), is(1L));
+
+        statistics.clear();
+        assertThat(allowlist.isAllowed(SimpleSigner.random().getPublicKey()), is(false));
+        // lookup + check if allowlist has any entries
+        assertThat(statistics.getPrepareStatementCount(), is(2L));
     }
 }

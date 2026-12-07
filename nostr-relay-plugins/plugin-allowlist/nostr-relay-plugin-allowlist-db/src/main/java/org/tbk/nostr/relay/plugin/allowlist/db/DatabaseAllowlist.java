@@ -3,11 +3,9 @@ package org.tbk.nostr.relay.plugin.allowlist.db;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import lombok.RequiredArgsConstructor;
 import org.tbk.nostr.relay.plugin.allowlist.Allowlist;
-import org.tbk.nostr.relay.plugin.allowlist.db.domain.AllowlistEntry;
 import org.tbk.nostr.relay.plugin.allowlist.db.domain.AllowlistEntryService;
 
 import java.time.Instant;
-import java.util.Optional;
 
 @RequiredArgsConstructor
 public class DatabaseAllowlist implements Allowlist {
@@ -16,16 +14,12 @@ public class DatabaseAllowlist implements Allowlist {
 
     @Override
     public boolean isAllowed(XonlyPublicKey pubkey) {
-        Optional<AllowlistEntry> allowlistEntry = allowlistEntryService.findFirstByPubkey(pubkey);
-
-        if (allowlistEntry.isEmpty()) {
-            // TODO: caching
-            if (!allowlistEntryService.hasEntries()) {
-                return true;
-            }
+        if (allowlistEntryService.findFirstNotExpiredByPubkey(pubkey, Instant.now()).isPresent()) {
+            return true;
         }
-        return allowlistEntry
-                .filter(it -> !it.isExpired(Instant.now()))
-                .isPresent();
+
+        // everyone is allowed if the allowlist is empty
+        // TODO: caching
+        return !allowlistEntryService.hasEntries();
     }
 }

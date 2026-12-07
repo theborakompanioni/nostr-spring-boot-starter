@@ -18,8 +18,9 @@ public interface AllowlistEntries extends JpaRepository<AllowlistEntry, Allowlis
         return findAll(AllowlistEntrySpecifications.hasPubkey(publicKey), pageable);
     }
 
-    // this is used in favor of "CASE WHEN COUNT(1) = 0 THEN TRUE ELSE FALSE END" as a workaround for sqlite
-    @Query(value = "SELECT COUNT(1) FROM plugin_allowlist_entry LIMIT 1", nativeQuery = true)
+    // this is used in favor of "SELECT EXISTS(...)" as a workaround for sqlite (which has no boolean type).
+    // the inner "LIMIT 1" ensures that at most one row is read (instead of counting all rows of the table).
+    @Query(value = "SELECT COUNT(1) FROM (SELECT 1 FROM plugin_allowlist_entry LIMIT 1) AS t", nativeQuery = true)
     int __hasEntriesAsInt();
 
     default boolean isEmpty() {

@@ -6,6 +6,8 @@ import fr.acinq.bitcoin.XonlyPublicKey;
 import org.springframework.data.jpa.domain.DeleteSpecification;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.Instant;
+
 public final class AllowlistEntrySpecifications {
 
     public static Specification<AllowlistEntry> hasPubkey(XonlyPublicKey pubkey) {
@@ -14,6 +16,13 @@ public final class AllowlistEntrySpecifications {
 
     public static Specification<AllowlistEntry> hasPubkey(ByteString pubkey) {
         return hasPubkey(new XonlyPublicKey(new ByteVector32(pubkey.toByteArray())));
+    }
+
+    public static Specification<AllowlistEntry> isNotExpired(Instant now) {
+        return (root, cq, cb) -> cb.or(
+                cb.isNull(root.get("expiresAt")),
+                cb.greaterThanOrEqualTo(root.get("expiresAt"), now)
+        );
     }
 
     public static DeleteSpecification<AllowlistEntry> deleteByPubkey(XonlyPublicKey pubkey) {
