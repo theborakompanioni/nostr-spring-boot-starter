@@ -7,7 +7,10 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Value;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
 import org.jmolecules.ddd.types.AggregateRoot;
 import org.jmolecules.ddd.types.Identifier;
 import org.springframework.data.domain.AbstractAggregateRoot;
@@ -36,7 +39,12 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     @Convert(converter = MoreConverter.InstantToSecondsConverter.class)
     private final Instant createdAt;
 
+    // Load tags by the ids of the fetched events (in batches). Without this, hibernate loads EAGER collections of
+    // query results via a "subselect" that repeats the original query *without* its limit, i.e. it would load the tags
+    // of all matching events in the database, even if only a few events have been requested.
     @OneToMany(fetch = FetchType.EAGER, cascade = CascadeType.ALL)
+    @Fetch(FetchMode.SELECT)
+    @BatchSize(size = 100)
     @JoinColumn(name = "event_id", updatable = false)
     @OrderColumn(name = "position", updatable = false)
     private final List<TagEntity> tags = new ArrayList<>();

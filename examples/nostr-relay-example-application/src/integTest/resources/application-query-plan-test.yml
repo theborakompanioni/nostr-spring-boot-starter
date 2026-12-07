@@ -1,0 +1,1 @@
+spring.jpa.properties.hibernate.session_factory.statement_inspector: org.tbk.nostr.example.relay.CapturingStatementInspector
