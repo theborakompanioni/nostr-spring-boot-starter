@@ -4,6 +4,7 @@ import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
@@ -23,6 +24,8 @@ import org.tbk.nostr.proto.Filter;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
@@ -31,10 +34,6 @@ import static java.util.Objects.requireNonNull;
 @Transactional
 abstract class AbstractEventEntityService implements EventEntityService {
     private static final Sort sortByCreatedAtDesc = Sort.by(Sort.Direction.DESC, "createdAt");
-
-    private static final Comparator<EventEntity> compareByCreatedAtDesc = Comparator.
-            <EventEntity>comparingLong(it -> it.getCreatedAt().getEpochSecond())
-            .reversed();
 
     private static final int UPDATE_CHUNK_SIZE = 500;
 
@@ -189,37 +188,94 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     @Override
     public List<EventEntity> findAll(Collection<Filter> filters) {
+        return query(filters, this::findLatest, EventEntity::getId, EventEntity::getCreatedAt);
+    }
+
+    @Override
+    public List<EventEntityId> findAllIds(Collection<Filter> filters) {
+        return query(filters, this::findLatestIds, IdAndCreatedAt::id, IdAndCreatedAt::createdAt).stream()
+                .map(IdAndCreatedAt::id)
+                .toList();
+    }
+
+    @Override
+    public List<EventEntity> findAllByIds(List<EventEntityId> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<EventEntityId, EventEntity> byId = events.findAll(EventEntitySpecifications.hasIdIn(ids.stream()
+                        .map(EventEntityId::getId)
+                        .toList())).stream()
+                .collect(Collectors.toMap(EventEntity::getId, it -> it, (a, b) -> a));
+
+        return ids.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    @Override
+    public long maxResultCount(Collection<Filter> filters) {
+        boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasField(limitFieldDescriptor));
+        return (hasFilterWithoutLimit ? defaultLimit : 0) + filters.stream()
+                .filter(it -> it.hasField(limitFieldDescriptor))
+                .mapToLong(Filter::getLimit)
+                .sum();
+    }
+
+    private record IdAndCreatedAt(EventEntityId id, Instant createdAt) {
+    }
+
+    /**
+     * Executes the given filters: filters without a limit are combined into a single query (with the default limit),
+     * filters with a limit are executed individually. Results are merged (distinct, newest first).
+     */
+    private <T> List<T> query(Collection<Filter> filters,
+                              BiFunction<Specification<EventEntity>, Integer, List<T>> findLatest,
+                              Function<T, EventEntityId> idFn,
+                              Function<T, Instant> createdAtFn) {
         Map<Boolean, List<Filter>> filtersByHasLimit = filters.stream()
                 .collect(Collectors.partitioningBy(it -> it.hasField(limitFieldDescriptor)));
         List<Filter> filtersWithoutLimit = filtersByHasLimit.get(false);
         List<Filter> filtersWithLimit = filtersByHasLimit.get(true);
 
-        List<List<EventEntity>> results = new ArrayList<>(filtersWithLimit.size() + 1);
+        List<List<T>> results = new ArrayList<>(filtersWithLimit.size() + 1);
 
         // filters without limits can be combined
         if (!filtersWithoutLimit.isEmpty()) {
             Specification<EventEntity> specification = Specification.anyOf(filtersWithoutLimit.stream()
                     .map(this::fromFilter)
                     .toList());
-            results.add(findLatest(specification, defaultLimit));
+            results.add(findLatest.apply(specification, defaultLimit));
         }
 
         // filters with limits must have their own queries (for the custom limit to be applied)
         for (Filter filter : filtersWithLimit) {
-            results.add(findLatest(fromFilter(filter), filter.getLimit()));
+            results.add(findLatest.apply(fromFilter(filter), filter.getLimit()));
         }
 
+        if (results.isEmpty()) {
+            return List.of();
+        }
         if (results.size() == 1) {
             // already distinct and ordered by the database
             return results.getFirst();
         }
 
-        Map<EventEntityId, EventEntity> distinctById = new LinkedHashMap<>();
-        results.forEach(result -> result.forEach(it -> distinctById.putIfAbsent(it.getId(), it)));
+        Map<EventEntityId, T> distinctById = new LinkedHashMap<>();
+        results.forEach(result -> result.forEach(it -> distinctById.putIfAbsent(idFn.apply(it), it)));
 
         return distinctById.values().stream()
-                .sorted(compareByCreatedAtDesc)
+                .sorted(Comparator.comparing(createdAtFn).reversed())
                 .toList();
+    }
+
+    private static Specification<EventEntity> notDeletedNorExpired(Specification<EventEntity> specification) {
+        return Specification.allOf(
+                specification,
+                EventEntitySpecifications.isNotDeleted(),
+                EventEntitySpecifications.isNotExpired()
+        );
     }
 
     /**
@@ -228,12 +284,29 @@ abstract class AbstractEventEntityService implements EventEntityService {
      * (possibly expensive) "count" query whenever a page is full.
      */
     private List<EventEntity> findLatest(Specification<EventEntity> specification, int limit) {
-        Specification<EventEntity> spec = Specification.allOf(
-                specification,
-                EventEntitySpecifications.isNotDeleted(),
-                EventEntitySpecifications.isNotExpired()
-        );
-        return events.findBy(spec, q -> q.sortBy(sortByCreatedAtDesc).limit(limit).all());
+        return events.findBy(notDeletedNorExpired(specification), q -> q.sortBy(sortByCreatedAtDesc).limit(limit).all());
+    }
+
+    /**
+     * Same as {@link #findLatest(Specification, int)}, but only fetches the ids (and creation timestamps).
+     */
+    private List<IdAndCreatedAt> findLatestIds(Specification<EventEntity> specification, int limit) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> query = cb.createTupleQuery();
+        Root<EventEntity> root = query.from(EventEntity.class);
+        Predicate predicate = notDeletedNorExpired(specification).toPredicate(root, query, cb);
+        query.select(cb.tuple(root.get("id").get("id"), root.get("createdAt")));
+        if (predicate != null) {
+            query.where(predicate);
+        }
+        // must be applied after the specification, which might define an order on its own
+        query.orderBy(cb.desc(root.get("createdAt")));
+
+        return entityManager.createQuery(query)
+                .setMaxResults(limit)
+                .getResultList().stream()
+                .map(it -> new IdAndCreatedAt(EventEntityId.of(it.get(0, String.class)), it.get(1, Instant.class)))
+                .toList();
     }
 
     protected Specification<EventEntity> fromFilter(Filter filter) {

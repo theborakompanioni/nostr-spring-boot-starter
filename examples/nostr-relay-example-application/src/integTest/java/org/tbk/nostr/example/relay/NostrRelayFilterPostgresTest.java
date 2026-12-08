@@ -44,4 +44,9 @@ class NostrRelayFilterPostgresTest {
     void itShouldFindEventsByNonAsciiTagValues() {
         NostrRelayFilterTestBase.itShouldFindEventsByNonAsciiTagValues(nostrTemplate);
     }
+
+    @Test
+    void itShouldReturnLargeResultsCompletelyAndInOrder() {
+        NostrRelayFilterTestBase.itShouldReturnLargeResultsCompletelyAndInOrder(nostrTemplate);
+    }
 }

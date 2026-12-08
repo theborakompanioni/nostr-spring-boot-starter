@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -220,5 +221,36 @@ final class NostrRelayFilterTestBase {
 
         assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("t", value)).build()), contains(event));
         assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("t", value, randomHex())).build()), contains(event));
+    }
+
+    /**
+     * Large results are fetched in batches - all events must still be returned exactly once and in order.
+     */
+    static void itShouldReturnLargeResultsCompletelyAndInOrder(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        int eventCount = 250;
+        List<Event> events = IntStream.range(0, eventCount)
+                .mapToObj(i -> MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM" + i)
+                        .setCreatedAt(1_000_000_000L + i)))
+                .toList();
+        sendAll(nostrTemplate, events);
+
+        List<Event> newestFirst = events.reversed();
+        Filter byAuthor = Filter.newBuilder().addAuthors(events.getFirst().getPubkey()).build();
+
+        assertThat(fetch(nostrTemplate, byAuthor.toBuilder().setLimit(eventCount).build()), is(newestFirst));
+        assertThat(fetch(nostrTemplate, byAuthor.toBuilder().setLimit(150).build()), is(newestFirst.subList(0, 150)));
+
+        // multiple (overlapping) filters
+        List<Event> fetched = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
+                        .setId(MoreSubscriptionIds.random().getId())
+                        .addFilters(byAuthor.toBuilder().setLimit(120).build())
+                        .addFilters(byAuthor.toBuilder().setUntil(1_000_000_000L + 99).setLimit(100).build())
+                        .addFilters(byAuthor.toBuilder().addKinds(1).setLimit(50).build())
+                        .build())
+                .collectList()
+                .blockOptional(Duration.ofSeconds(10))
+                .orElseThrow();
+        assertThat(fetched, is(Stream.concat(newestFirst.subList(0, 120).stream(), newestFirst.subList(150, 250).stream()).toList()));
     }
 }

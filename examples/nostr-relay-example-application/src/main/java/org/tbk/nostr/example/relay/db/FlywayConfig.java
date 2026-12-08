@@ -33,7 +33,7 @@ class FlywayConfig {
                 // use a session level advisory lock instead of holding a transaction open during migrations:
                 // indexes created concurrently (outside a transaction) would otherwise wait for this transaction forever.
                 configuration.getPluginRegister()
-                        .getPlugin(PostgreSQLConfigurationExtension.class)
+                        .getExact(PostgreSQLConfigurationExtension.class)
                         .setTransactionalLock(false);
             }
         };

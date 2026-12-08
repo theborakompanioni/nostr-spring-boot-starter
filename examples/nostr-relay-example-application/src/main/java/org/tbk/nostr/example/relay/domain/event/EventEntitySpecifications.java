@@ -75,7 +75,7 @@ public final class EventEntitySpecifications {
         return (root, cq, cb) -> root.get("pubkey").in(pubkeysHex);
     }
 
-    private static Specification<EventEntity> hasIdIn(Collection<String> idsHex) {
+    static Specification<EventEntity> hasIdIn(Collection<String> idsHex) {
         return (root, cq, cb) -> root.get("id").get("id").in(idsHex);
     }
 

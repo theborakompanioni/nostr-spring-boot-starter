@@ -29,6 +29,22 @@ public interface EventEntityService {
     List<EventEntity> findAll(Collection<Filter> filters);
 
     /**
+     * Returns the ids of the events {@link #findAll(Collection)} would return (in the same order), without loading
+     * the events themselves. Use with {@link #findAllByIds(List)} to load large results in batches.
+     */
+    List<EventEntity.EventEntityId> findAllIds(Collection<Filter> filters);
+
+    /**
+     * Returns the events with the given ids in the order of the given ids (unknown ids are skipped).
+     */
+    List<EventEntity> findAllByIds(List<EventEntity.EventEntityId> ids);
+
+    /**
+     * Returns the maximum number of events {@link #findAll(Collection)} can return for the given filters.
+     */
+    long maxResultCount(Collection<Filter> filters);
+
+    /**
      * Returns all events matching the given specification. Only use with specifications that are known
      * to match a small number of events (e.g. replaceable events of a single author and kind).
      */

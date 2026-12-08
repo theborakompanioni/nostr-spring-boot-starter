@@ -34,6 +34,8 @@ import static java.util.Objects.requireNonNull;
 
 public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Support, Nip40Support {
 
+    static final int FETCH_BATCH_SIZE = 100;
+
     private final EventEntityService eventEntityService;
 
     public NostrSupportService(EventEntityService eventEntityService) {
@@ -81,10 +83,21 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
         return okBuilder;
     }
 
+    /**
+     * Small results are fetched at once. Large results (e.g. many filters with high limits) are fetched in batches:
+     * first only the ids of the matching events, then the events themselves - batch by batch, as they are consumed.
+     * This bounds the number of events held in memory at the same time.
+     */
     @Override
     public Flux<Event> findAll(Collection<Filter> filters) {
-        return Flux.defer(() -> Flux.fromIterable(eventEntityService.findAll(filters)))
-                .map(EventEntity::toNostrEvent);
+        return Flux.defer(() -> {
+            if (eventEntityService.maxResultCount(filters) <= FETCH_BATCH_SIZE) {
+                return Flux.fromIterable(eventEntityService.findAll(filters));
+            }
+            return Flux.fromIterable(eventEntityService.findAllIds(filters))
+                    .buffer(FETCH_BATCH_SIZE)
+                    .concatMapIterable(eventEntityService::findAllByIds, 1);
+        }).map(EventEntity::toNostrEvent);
     }
 
     @Override
