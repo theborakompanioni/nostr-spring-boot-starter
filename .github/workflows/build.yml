@@ -6,22 +6,18 @@ on:
       - master
       - devel
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
 
-  validation:
-    name: "Gradle Wrapper Validation"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: gradle/actions/wrapper-validation@v6
-
   build:
-    needs: validation
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        java-version-file: [ '.sdkmanrc' ]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Code
@@ -30,11 +26,12 @@ jobs:
       - name: Setup JDK
         uses: actions/setup-java@v6
         with:
-          java-version-file: ${{ matrix.java-version-file }}
+          java-version-file: '.sdkmanrc'
 
       - name: Print Java Version
         run: java --version
 
+      # also validates the Gradle wrapper checksum
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -44,7 +41,7 @@ jobs:
         run: ./gradlew autoLintGradle --no-parallel
 
       - name: Build project
-        run: ./gradlew build spotbugsMain -x test
+        run: ./gradlew build javadoc -PjavadocEnabled -x test
 
       - name: Unit Test
         run: ./gradlew test
@@ -52,16 +49,13 @@ jobs:
       - name: Integration Test
         run: ./gradlew integrationTest --no-parallel
 
-      - name: Publish Candidate
-        if: |
-          startsWith(github.ref, 'refs/tags/v') &&
-          contains(github.ref, '-rc.')
-        run: ./gradlew --info --stacktrace -Prelease.useLastTag=true candidate
-
-      - name: Upload Artifacts
+      - name: Upload Reports
         uses: actions/upload-artifact@v7
-        if: |
-          startsWith(github.ref, 'refs/tags/v')
+        if: failure()
         with:
-          name: Package
-          path: ./**/build/libs/*.jar
+          name: reports
+          path: |
+            build/reports/
+            **/build/reports/
+            **/build/test-results/
+          retention-days: 7
