@@ -7,7 +7,7 @@ import org.tbk.nostr.proto.*;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.NostrSupport;
 
-import java.util.List;
+import java.util.stream.Stream;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -32,15 +32,15 @@ public class DefaultReqRequestHandler implements ReqRequestHandler {
     }
 
     private void handleInternal(NostrRequestContext context, ReqRequest req) {
-        List<Event> events = support.findAll(req.getFiltersList()).toStream().toList();
-
-        events.stream()
-                .map(it -> Response.newBuilder().setEvent(EventResponse.newBuilder()
-                                .setSubscriptionId(req.getId())
-                                .setEvent(it)
-                                .build())
-                        .build())
-                .forEach(context::add);
+        // stream the events (instead of collecting them first), so that not all of them must be held in memory
+        try (Stream<Event> events = support.findAll(req.getFiltersList()).toStream()) {
+            events.map(it -> Response.newBuilder().setEvent(EventResponse.newBuilder()
+                                    .setSubscriptionId(req.getId())
+                                    .setEvent(it)
+                                    .build())
+                            .build())
+                    .forEach(context::add);
+        }
 
         context.add(Response.newBuilder()
                 .setEose(EoseResponse.newBuilder()
