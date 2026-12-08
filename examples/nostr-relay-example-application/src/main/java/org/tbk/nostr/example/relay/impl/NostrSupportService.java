@@ -3,6 +3,7 @@ package org.tbk.nostr.example.relay.impl;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import lombok.NonNull;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.UncategorizedDataAccessException;
 import org.springframework.data.jpa.domain.Specification;
 import org.sqlite.SQLiteException;
@@ -25,6 +26,7 @@ import org.tbk.nostr.util.MoreTags;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -35,6 +37,9 @@ import static java.util.Objects.requireNonNull;
 public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Support, Nip40Support {
 
     static final int FETCH_BATCH_SIZE = 100;
+
+    // SQL standard: "integrity constraint violation - unique violation" (e.g. postgres)
+    private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
 
     private final EventEntityService eventEntityService;
 
@@ -74,13 +79,32 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
             } else {
                 okBuilder.setMessage("error: %s".formatted("Undefined storage error."));
             }
-        } else if (e instanceof DataIntegrityViolationException) {
+        } else if (e instanceof DataIntegrityViolationException && isUniqueViolation(e)) {
             okBuilder.setSuccess(true).setMessage("duplicate: Already have this event.");
+        } else if (e instanceof DataIntegrityViolationException) {
+            // e.g. values that cannot be stored (like strings containing NUL characters in postgres)
+            okBuilder.setMessage("error: %s".formatted("Storage error."));
         } else {
             okBuilder.setMessage("error: %s".formatted("Unknown reason."));
         }
 
         return okBuilder;
+    }
+
+    /**
+     * Returns whether the given exception has been caused by a unique constraint violation (i.e. the event is already
+     * stored): other integrity violations (e.g. invalid values) must not be acknowledged as duplicates.
+     */
+    private static boolean isUniqueViolation(Throwable e) {
+        if (e instanceof DuplicateKeyException) {
+            return true;
+        }
+        for (Throwable it = e; it != null; it = it.getCause() == it ? null : it.getCause()) {
+            if (it instanceof SQLException sqlException && UNIQUE_VIOLATION_SQL_STATE.equals(sqlException.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

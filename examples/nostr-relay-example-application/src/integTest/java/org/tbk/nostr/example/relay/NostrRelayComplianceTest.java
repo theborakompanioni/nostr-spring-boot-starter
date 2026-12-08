@@ -252,6 +252,24 @@ class NostrRelayComplianceTest {
         }
     }
 
+    // NIP-01: "duplicate:" must only be used for events that are already stored - a client will not send the event
+    // again. Events that cannot be stored (postgres cannot store strings containing NUL characters) must be answered
+    // with "false" (and must not be passed on to subscribers).
+    @Test
+    void itShouldNotAcknowledgeEventsThatCannotBeStoredAsDuplicates() {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.createFinalizedTextNote(signer, "NUL\u0000character");
+        try (RawNostrClient client = connect(); RawNostrClient subscriber = connect()) {
+            query(subscriber, "sub", "{\"ids\":[\"%s\"],\"limit\":0}".formatted(hex(event)));
+
+            OkResponse ok = publish(client, event);
+            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+            assertThat(ok.getMessage(), startsWith("error: "));
+
+            assertNoMessage(subscriber);
+        }
+    }
+
     // NIP-01: duplicates are acknowledged with "true" and the "duplicate" prefix
     // (`["OK", "b1a649ebe8...", true, "duplicate: already have this event"]`), and not passed on again.
     @Test

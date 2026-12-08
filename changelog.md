@@ -106,6 +106,9 @@ API:
   migration V5)
 
 ### Fixed
+- relay-example: only unique constraint violations are acknowledged as duplicates: other storage errors (e.g.
+  strings containing NUL characters in postgres) were answered with `["OK", <id>, true, "duplicate: ..."]`, i.e.
+  clients did not retry, although the event has not been stored
 - relay-example: `since`/`until` values that cannot be represented as `Instant` are clamped when querying stored
   events (a huge `until` matches all events, a huge `since` none) instead of answering the `REQ` with
   `CLOSED "error: Internal error."`
