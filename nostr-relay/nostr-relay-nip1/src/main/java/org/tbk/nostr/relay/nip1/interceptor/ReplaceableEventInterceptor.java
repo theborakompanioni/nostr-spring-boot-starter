@@ -52,8 +52,8 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
         if (request.getKindCase() == Request.KindCase.EVENT) {
             Event event = request.getEvent().getEvent();
             if (Nip1.isReplaceableEvent(event) || Nip1.isAddressableEvent(event)) {
-                boolean replaced = deleteAllButLatestVersion(event);
-                if (replaced) {
+                boolean latest = deleteAllButLatestVersion(event);
+                if (!latest) {
                     // a newer version has been stored concurrently: this one must not be passed on to subscribers
                     context.clearHandledEvent();
                 }
@@ -94,30 +94,27 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
      * {@code created_at} - and the lowest id, in case of equal timestamps). The latest version might be another one
      * than the given event (e.g. one stored concurrently), or none at all (e.g. if the given event has not been stored).
      *
-     * @return {@code true} if the given event has been deleted, as a newer version exists
+     * @return {@code true} if the given event is the latest stored version, {@code false} if a newer version exists
+     * (even if the given event has been deleted by another thread before)
      */
     private boolean deleteAllButLatestVersion(Event event) {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
 
         List<Event> versions = findExistingReplaceableEventsWithCreatedAfterOrEqual(event, publicKey, Instant.EPOCH);
-        if (versions.size() <= 1) {
-            return false;
-        }
-
-        Event latest = versions.stream()
-                .min(LATEST_VERSION_FIRST)
-                .orElseThrow();
+        Optional<Event> latest = versions.stream().min(LATEST_VERSION_FIRST);
 
         List<EventId> obsoleteEventIds = versions.stream()
-                .filter(it -> !it.getId().equals(latest.getId()))
+                .filter(it -> !it.getId().equals(latest.orElseThrow().getId()))
                 .map(EventId::of)
                 .distinct()
                 .toList();
 
-        support.deleteAllByEventIds(publicKey, obsoleteEventIds)
-                .block(Duration.ofSeconds(60));
+        if (!obsoleteEventIds.isEmpty()) {
+            support.deleteAllByEventIds(publicKey, obsoleteEventIds)
+                    .block(Duration.ofSeconds(60));
+        }
 
-        return obsoleteEventIds.contains(EventId.of(event));
+        return latest.filter(it -> it.getId().equals(event.getId())).isPresent();
     }
 
     private List<Event> findExistingReplaceableEventsWithCreatedAfterOrEqual(Event event, XonlyPublicKey publicKey, Instant eventCreatedAt) {
