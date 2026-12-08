@@ -40,6 +40,20 @@ class NostrRelaySqliteTest {
     private DataSource dataSource;
 
     @Test
+    void itShouldUseStrictTables() throws SQLException {
+        try (java.sql.Connection connection = dataSource.getConnection();
+             java.sql.Statement statement = connection.createStatement();
+             java.sql.ResultSet resultSet = statement.executeQuery("select name, strict from pragma_table_list where name in ('event', 'event_tag') order by name")) {
+            assertThat(resultSet.next(), is(true));
+            assertThat(resultSet.getString("name"), is("event"));
+            assertThat(resultSet.getInt("strict"), is(1));
+            assertThat(resultSet.next(), is(true));
+            assertThat(resultSet.getString("name"), is("event_tag"));
+            assertThat(resultSet.getInt("strict"), is(1));
+        }
+    }
+
+    @Test
     void itShouldOptimizeOnConnectionInit() throws SQLException {
         assertThat(dataSource.unwrap(HikariDataSource.class).getConnectionInitSql(), is("PRAGMA optimize=0x10002"));
     }
