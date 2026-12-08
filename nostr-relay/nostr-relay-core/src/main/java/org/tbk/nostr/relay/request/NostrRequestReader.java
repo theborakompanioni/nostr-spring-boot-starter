@@ -1,6 +1,7 @@
 package org.tbk.nostr.relay.request;
 
 import com.google.protobuf.ByteString;
+import org.tbk.nostr.proto.CloseRequest;
 import org.tbk.nostr.proto.CountRequest;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.ReqRequest;
@@ -41,11 +42,14 @@ import java.util.regex.Pattern;
  * <p>For compatibility with other relays, {@code null} values of {@code since}, {@code until} and {@code limit} are
  * treated like absent attributes, and integral floating point numbers (e.g. {@code 1.0}) are accepted as integers.
  *
+ * <p>The subscription id of {@code CLOSE} messages is validated like the one of {@code REQ} and {@code COUNT} messages.
+ *
  * <p>Messages violating the protocol are rejected with an {@link InvalidRequestException}.
  * All other messages are read with {@link JsonReader}.
  */
 public class NostrRequestReader {
     private static final Pattern FILTER_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"(REQ|COUNT)\"");
+    private static final Pattern CLOSE_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"CLOSE\"");
     private static final Pattern EVENT_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"EVENT\"");
     private static final Pattern HEX_64_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final Pattern TAG_FILTER_KEY_PATTERN = Pattern.compile("^#[a-zA-Z]$");
@@ -92,6 +96,9 @@ public class NostrRequestReader {
     public Request read(String message) {
         Matcher matcher = FILTER_MESSAGE_PATTERN.matcher(message);
         if (!matcher.find()) {
+            if (CLOSE_MESSAGE_PATTERN.matcher(message).find()) {
+                return readClose(message);
+            }
             try {
                 return JsonReader.fromJson(message, Request.newBuilder());
             } catch (RuntimeException e) {
@@ -142,6 +149,28 @@ public class NostrRequestReader {
                 .setCount(CountRequest.newBuilder()
                         .setId(subscriptionId)
                         .addAllFilters(filters)
+                        .build())
+                .build();
+    }
+
+    /**
+     * No {@code CLOSED} message is sent for invalid {@code CLOSE} messages (there is no subscription to end):
+     * the exception does not carry the subscription id, i.e. the client is notified with a {@code NOTICE}.
+     */
+    private static Request readClose(String message) {
+        List<?> values = readArray(message, "CLOSE");
+
+        if (values.size() != 2 || !(values.get(1) instanceof String subscriptionId)) {
+            throw new InvalidRequestException("invalid: Subscription id must be a string.", "CLOSE", null);
+        }
+        if (subscriptionId.isEmpty() || subscriptionId.length() > MAX_SUBSCRIPTION_ID_LENGTH) {
+            throw new InvalidRequestException("invalid: Subscription id must be a non-empty string of max length %d."
+                    .formatted(MAX_SUBSCRIPTION_ID_LENGTH), "CLOSE", null);
+        }
+
+        return Request.newBuilder()
+                .setClose(CloseRequest.newBuilder()
+                        .setId(subscriptionId)
                         .build())
                 .build();
     }

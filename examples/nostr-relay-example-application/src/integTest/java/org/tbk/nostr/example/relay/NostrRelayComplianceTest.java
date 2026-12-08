@@ -246,6 +246,17 @@ class NostrRelayComplianceTest {
         }
     }
 
+    // a CLOSE with an invalid subscription id is a protocol error of the client, not an internal error
+    @Test
+    void itShouldAnswerCloseWithInvalidSubscriptionIdWithNotice() {
+        try (RawNostrClient client = connect()) {
+            for (String id : List.of("", "x".repeat(65))) {
+                client.send("[\"CLOSE\",\"%s\"]".formatted(id));
+                assertThat(client.next(Response::hasNotice).getNotice().getMessage(), startsWith("invalid: "));
+            }
+        }
+    }
+
     // NIP-01: "a new REQ is sent using the same <subscription_id> (in which case a new subscription is created,
     // replacing the old one)"
     @Test

@@ -61,6 +61,25 @@ class NostrRequestReaderTest {
     }
 
     @Test
+    void itShouldRejectCloseWithInvalidSubscriptionId() {
+        assertThat(sut.read("[\"CLOSE\",\"%s\"]".formatted("a".repeat(64))).getClose().getId(), is("a".repeat(64)));
+
+        for (String message : new String[]{
+                "[\"CLOSE\"]",
+                "[\"CLOSE\",\"\"]",
+                "[\"CLOSE\",1]",
+                "[\"CLOSE\",\"%s\"]".formatted("a".repeat(65)),
+                "[\"CLOSE\",\"sub\""
+        }) {
+            InvalidRequestException e = invalid(message);
+            assertThat(e.getMessage(), startsWith("invalid: "));
+            assertThat(e.getType().orElseThrow(), is("CLOSE"));
+            // answered with a NOTICE: there is no subscription to end with a CLOSED message
+            assertThat(e.getSubscriptionId().isPresent(), is(false));
+        }
+    }
+
+    @Test
     void itShouldApplyDefaultLimit() {
         assertThat(singleFilter("{}").getLimit(), is(100));
     }

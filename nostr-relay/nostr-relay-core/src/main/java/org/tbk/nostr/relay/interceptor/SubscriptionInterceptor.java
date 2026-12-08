@@ -90,9 +90,11 @@ public class SubscriptionInterceptor implements RequestHandlerInterceptor, Conne
             log.debug("Closing subscription '{}' on CLOSE command for session '{}'", close.getId(), sessionId);
         }
 
-        SubscriptionId subscriptionId = SubscriptionId.of(close.getId());
-        SubscriptionKey key = new SubscriptionKey(sessionId, subscriptionId);
+        // invalid ids cannot denote an existing subscription (e.g. if the message has not been read by NostrRequestReader)
+        if (close.getId().isEmpty() || close.getId().length() > 64) {
+            return;
+        }
 
-        support.remove(key);
+        support.remove(new SubscriptionKey(sessionId, SubscriptionId.of(close.getId())));
     }
 }
