@@ -91,7 +91,9 @@ API:
 - relay-nip70: `ProtectedEventInterceptor` takes whether authentication (NIP-42) is supported; the no-arg constructor
   assumes it is not, i.e. rejects all protected events
 - relay: interceptors registered by the autoconfiguration have an explicit order (validation 0, max filter count 10,
-  NIP-42 100, NIP-70 200, NIP-9 300, NIP-1 replaceable events 400)
+  NIP-42 100, NIP-70 200, event stream 250, NIP-9 300, NIP-1 replaceable events 400, NIP-40 expiring events 500,
+  subscriptions last): events are passed on to subscribers (`postHandle` of `SimpleEventStreamSupport`) after the
+  `postHandle` methods of NIP-9 and NIP-1 have been invoked
 
 ### Added
 - relay: `org.tbk.nostr.relay.default-limit` property
@@ -99,6 +101,7 @@ API:
 - relay-nip42: `org.tbk.nostr.nip42.relay-hosts` property (required)
 - nostr-nip11: `RelayInfoDocument#limitation` (`RelayInfoDocument.Limitation`)
 - relay-base: `RequestCompletedHandler`
+- relay-base: `NostrRequestContext#clearHandledEvent`: the handled event is not passed on to subscribers
 - nostr-core: `MoreFilters` matches `search` (NIP-50): the content must contain all words of the query (case
   insensitive), extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored
 - relay-example: replace the feed indexes with `(created_at DESC, id)`, `(kind, created_at DESC, id)` and
@@ -106,6 +109,8 @@ API:
   migration V5)
 
 ### Fixed
+- relay: events deleted right after they have been stored (NIP-09: a deletion request stored concurrently, NIP-01: a
+  newer version stored concurrently) are not passed on to subscribers anymore
 - relay-example: the expiration of an event (NIP-40) is stored together with the event: it was stored by a separate
   update afterwards, i.e. the event never expired if the update failed (after it had been acknowledged). Expirations
   beyond the range representable in milliseconds are clamped

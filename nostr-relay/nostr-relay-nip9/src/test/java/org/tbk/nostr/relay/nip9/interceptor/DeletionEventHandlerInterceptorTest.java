@@ -184,18 +184,23 @@ class DeletionEventHandlerInterceptorTest {
         when(support.hasDeletionEvent(any(), any())).thenReturn(Mono.just(false), Mono.just(true));
 
         assertThat(sut.preHandle(context(null), eventRequest(event)), is(true));
-        sut.postHandle(context(event), eventRequest(event));
+        NostrRequestContext context = context(event);
+        sut.postHandle(context, eventRequest(event));
 
         assertThat(capturedEventIds(), contains(EventId.of(event)));
+        // the deleted event must not be passed on to subscribers
+        verify(context).clearHandledEvent();
     }
 
     @Test
     void itShouldNotDeleteStoredEventWithoutDeletionEvent() {
         Event event = MoreEvents.createFinalizedTextNote(SIGNER, "GM");
 
-        sut.postHandle(context(event), eventRequest(event));
+        NostrRequestContext context = context(event);
+        sut.postHandle(context, eventRequest(event));
 
         verify(support).hasDeletionEvent(any(), any());
         verify(support, never()).deleteAllByEventIds(any(), any());
+        verify(context, never()).clearHandledEvent();
     }
 }

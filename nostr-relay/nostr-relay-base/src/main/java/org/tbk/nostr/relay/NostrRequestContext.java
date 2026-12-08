@@ -35,6 +35,14 @@ public interface NostrRequestContext {
 
     void setHandledEvent(Event event);
 
+    /**
+     * Marks the handled event as not (or not anymore) stored, e.g. if it has been deleted after it has been stored,
+     * because a deletion request has been stored concurrently: it must not be passed on to subscribers.
+     */
+    default void clearHandledEvent() {
+        setHandledEvent(null);
+    }
+
     Optional<Event> getHandledEvent();
 
     Optional<String> getAuthenticationChallenge();

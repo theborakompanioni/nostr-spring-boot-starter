@@ -52,7 +52,11 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
         if (request.getKindCase() == Request.KindCase.EVENT) {
             Event event = request.getEvent().getEvent();
             if (Nip1.isReplaceableEvent(event) || Nip1.isAddressableEvent(event)) {
-                deleteAllButLatestVersion(event);
+                boolean replaced = deleteAllButLatestVersion(event);
+                if (replaced) {
+                    // a newer version has been stored concurrently: this one must not be passed on to subscribers
+                    context.clearHandledEvent();
+                }
             }
         }
     }
@@ -89,13 +93,15 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
      * Deletes all stored versions of the given event, except the latest one (NIP-01: the one with the highest
      * {@code created_at} - and the lowest id, in case of equal timestamps). The latest version might be another one
      * than the given event (e.g. one stored concurrently), or none at all (e.g. if the given event has not been stored).
+     *
+     * @return {@code true} if the given event has been deleted, as a newer version exists
      */
-    private void deleteAllButLatestVersion(Event event) {
+    private boolean deleteAllButLatestVersion(Event event) {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
 
         List<Event> versions = findExistingReplaceableEventsWithCreatedAfterOrEqual(event, publicKey, Instant.EPOCH);
         if (versions.size() <= 1) {
-            return;
+            return false;
         }
 
         Event latest = versions.stream()
@@ -110,6 +116,8 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
 
         support.deleteAllByEventIds(publicKey, obsoleteEventIds)
                 .block(Duration.ofSeconds(60));
+
+        return obsoleteEventIds.contains(EventId.of(event));
     }
 
     private List<Event> findExistingReplaceableEventsWithCreatedAfterOrEqual(Event event, XonlyPublicKey publicKey, Instant eventCreatedAt) {

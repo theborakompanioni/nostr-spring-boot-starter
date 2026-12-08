@@ -82,8 +82,9 @@ public class DeletionEventHandlerInterceptor implements RequestHandlerIntercepto
             context.getHandledEvent().ifPresent(event -> {
                 if (Nip9.isDeletionEvent(event)) {
                     doOnDeletionEventCreated(event);
-                } else {
-                    doOnEventCreated(event);
+                } else if (doOnEventCreated(event)) {
+                    // the event has been deleted: it must not be passed on to subscribers
+                    context.clearHandledEvent();
                 }
             });
         }
@@ -92,8 +93,10 @@ public class DeletionEventHandlerInterceptor implements RequestHandlerIntercepto
     /**
      * A deletion request might have been stored (and applied) concurrently, after the check in {@link #preHandle}
      * but before the event has been stored: the event is deleted in this case.
+     *
+     * @return {@code true} if the event has been deleted
      */
-    private void doOnEventCreated(Event event) {
+    private boolean doOnEventCreated(Event event) {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
         try {
             boolean deleted = Boolean.TRUE.equals(support.hasDeletionEvent(publicKey, event).block(TIMEOUT));
@@ -101,8 +104,10 @@ public class DeletionEventHandlerInterceptor implements RequestHandlerIntercepto
                 log.debug("Found deletion event for event {} after it has been stored.", event.getId());
                 support.deleteAllByEventIds(publicKey, Set.of(EventId.of(event))).block(TIMEOUT);
             }
+            return deleted;
         } catch (Exception e) {
             log.warn("Error while checking deletion events of event {}: {}", event.getId(), e.getMessage());
+            return false;
         }
     }
 

@@ -145,6 +145,31 @@ class ReplaceableEventInterceptorTest {
         assertThat(support.stored(), contains(older));
     }
 
+    // a newer version stored concurrently (after `preHandle`) replaces the handled event: the handled event is deleted
+    // and must not be passed on to subscribers
+    @Test
+    void itShouldClearHandledEventIfNewerVersionHasBeenStoredConcurrently() {
+        Event older = replaceable(1_000);
+        Event newer = replaceable(2_000);
+
+        Request request = eventRequest(older);
+        assertThat(sut.preHandle(context, request), is(true));
+        support.store(newer); // stored concurrently
+        support.store(older);
+        sut.postHandle(context, request);
+
+        assertThat(support.stored(), contains(newer));
+        org.mockito.Mockito.verify(context).clearHandledEvent();
+    }
+
+    @Test
+    void itShouldNotClearHandledEventWhenReplacingOlderVersion() {
+        assertThat(handle(replaceable(1_000)), is(true));
+        assertThat(handle(replaceable(2_000)), is(true));
+
+        org.mockito.Mockito.verify(context, org.mockito.Mockito.never()).clearHandledEvent();
+    }
+
     @Test
     void itShouldNotDeleteCurrentVersionWhenSentAgain() {
         Event event = replaceable(1_000);

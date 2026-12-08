@@ -25,6 +25,7 @@ public class Nip40AutoConfiguration {
     }
 
     @Bean
+    @Order(500)
     ExpiringEventHandlerInterceptor expiringEventHandlerInterceptor(Nip40Support support) {
         return new ExpiringEventHandlerInterceptor(support);
     }

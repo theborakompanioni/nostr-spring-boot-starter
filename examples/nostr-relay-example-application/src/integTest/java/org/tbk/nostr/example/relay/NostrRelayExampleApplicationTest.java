@@ -45,6 +45,32 @@ class NostrRelayExampleApplicationTest {
         assertThat(nostrTemplate, is(notNullValue()));
     }
 
+    /**
+     * Interceptors are invoked in order ({@code preHandle}) and in reverse order ({@code postHandle}). Events must be
+     * passed on to subscribers after interceptors that might delete the event have been invoked (NIP-09: a deletion
+     * request stored concurrently, NIP-01: a newer version stored concurrently). Subscriptions must be added after all
+     * other interceptors have accepted the {@code REQ}.
+     */
+    @Test
+    void itShouldInvokeInterceptorsInOrder() {
+        org.tbk.nostr.relay.NostrRequestHandlerExecutionChain chain = applicationContext
+                .getBean(org.tbk.nostr.relay.NostrRequestHandlerExecutionChain.class);
+        @SuppressWarnings("unchecked")
+        List<Class<?>> interceptors = ((List<Object>) org.springframework.test.util.ReflectionTestUtils.getField(chain, "interceptors"))
+                .stream()
+                .<Class<?>>map(Object::getClass)
+                .toList();
+
+        int eventStream = interceptors.indexOf(org.tbk.nostr.relay.support.SimpleEventStreamSupport.class);
+        int deletion = interceptors.indexOf(org.tbk.nostr.relay.nip9.interceptor.DeletionEventHandlerInterceptor.class);
+        int replaceable = interceptors.indexOf(org.tbk.nostr.relay.nip1.interceptor.ReplaceableEventInterceptor.class);
+        int subscription = interceptors.indexOf(org.tbk.nostr.relay.interceptor.SubscriptionInterceptor.class);
+
+        assertThat(interceptors.toString(), eventStream, is(org.hamcrest.Matchers.greaterThanOrEqualTo(0)));
+        assertThat(interceptors.toString(), eventStream < deletion && eventStream < replaceable, is(true));
+        assertThat(interceptors.toString(), subscription, is(interceptors.size() - 1));
+    }
+
     @Test
     void itShouldLoadProperties() {
         assertThat(applicationProperties.isStartupEventsEnabled(), is(true));

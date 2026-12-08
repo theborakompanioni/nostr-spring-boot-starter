@@ -42,6 +42,10 @@ public class NostrRelayAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(EventStreamSupport.class)
+    // passes events on to subscribers in `postHandle`, which is invoked in reverse order: i.e. after the `postHandle`
+    // methods of interceptors with a higher order value (e.g. NIP-09 and NIP-01 replaceable events, which might delete
+    // the handled event)
+    @Order(250)
     SimpleEventStreamSupport simpleEventStreamSupport() {
         return new SimpleEventStreamSupport();
     }
