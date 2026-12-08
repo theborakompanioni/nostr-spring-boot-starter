@@ -42,12 +42,20 @@ public interface EventEntityService {
     }
 
     default List<EventId> markDeletedByEventIds(XonlyPublicKey author, Collection<EventId> deletableEventIds) {
+        if (deletableEventIds.isEmpty()) {
+            // must return early: an empty `anyOf` specification would match all events of the author
+            return List.of();
+        }
         return markDeleted(author, Specification.anyOf(deletableEventIds.stream()
                 .map(EventEntitySpecifications::hasId)
                 .collect(Collectors.toList())));
     }
 
     default List<EventId> markDeletedByEventUris(XonlyPublicKey author, Collection<EventUri> deletableEventUris) {
+        if (deletableEventUris.isEmpty()) {
+            // must return early: an empty `anyOf` specification would match all events of the author
+            return List.of();
+        }
         return markDeleted(author, Specification.anyOf(deletableEventUris.stream()
                 .map(EventEntitySpecifications::matches)
                 .collect(Collectors.toList())));
