@@ -347,6 +347,45 @@ class NostrRelayComplianceTest {
         }
     }
 
+    // ephemeral events are not stored, hence cannot be recognized as duplicates: an ephemeral event sent again is
+    // accepted and passed on again (clients are expected to deduplicate events by id).
+    @Test
+    void itShouldPassOnEphemeralEventsSentAgain() {
+        Signer signer = SimpleSigner.random();
+        Event ephemeral = MoreEvents.finalize(signer, Nip1.createEphemeralEvent(signer.getPublicKey(), "ephemeral"));
+        try (RawNostrClient client = connect(); RawNostrClient subscriber = connect()) {
+            assertThat(query(subscriber, "sub", "{\"authors\":[\"%s\"]}".formatted(pubkey(signer))), is(empty()));
+
+            for (int i = 0; i < 2; i++) {
+                OkResponse ok = publish(client, ephemeral);
+                assertThat(ok.getSuccess(), is(true));
+                assertThat(ok.getMessage(), is(""));
+                assertThat(subscriber.next(Response::hasEvent).getEvent().getEvent(), is(ephemeral));
+            }
+            assertNoMessage(subscriber);
+
+            assertThat(query(client, "stored", "{\"ids\":[\"%s\"]}".formatted(hex(ephemeral))), is(empty()));
+        }
+    }
+
+    // ephemeral events are not stored: there is nothing to expire (NIP-40), but they are accepted and passed on
+    @Test
+    void itShouldPassOnEphemeralEventsWithExpiration() {
+        Signer signer = SimpleSigner.random();
+        Event ephemeral = MoreEvents.finalize(signer, Nip1.createEphemeralEvent(signer.getPublicKey(), "ephemeral")
+                .addTags(MoreTags.named("expiration", Long.toString(Instant.now().plusSeconds(3_600).getEpochSecond()))));
+        try (RawNostrClient client = connect(); RawNostrClient subscriber = connect()) {
+            assertThat(query(subscriber, "sub", "{\"authors\":[\"%s\"]}".formatted(pubkey(signer))), is(empty()));
+
+            OkResponse ok = publish(client, ephemeral);
+            assertThat(ok.getSuccess(), is(true));
+            assertThat(ok.getMessage(), is(""));
+            assertThat(subscriber.next(Response::hasEvent).getEvent().getEvent(), is(ephemeral));
+
+            assertThat(query(client, "stored", "{\"ids\":[\"%s\"]}".formatted(hex(ephemeral))), is(empty()));
+        }
+    }
+
     // NIP-42: "Relays MUST exclude kind: 22242 events from being broadcasted to any client."
     @Test
     void itShouldNotPassOnAuthEventsSentAsEvents() {
