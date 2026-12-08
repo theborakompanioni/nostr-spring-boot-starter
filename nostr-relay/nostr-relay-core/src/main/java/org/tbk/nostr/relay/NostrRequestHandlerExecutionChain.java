@@ -50,12 +50,28 @@ public class NostrRequestHandlerExecutionChain {
     }
 
     /**
-     * Apply postHandle methods of registered interceptors.
+     * Apply postHandle methods of registered interceptors (in reverse order).
+     *
+     * <p>All of them are invoked, even if one of them fails, as the request has already been handled (e.g. an event
+     * stored and acknowledged, that must still be passed on to subscribers). The first exception is rethrown after all
+     * of them have been invoked (any further exceptions are added as suppressed).
      */
     void applyPostHandle(NostrRequestContext context, Request request) throws Exception {
+        Exception error = null;
         for (int i = this.interceptors.size() - 1; i >= 0; i--) {
             RequestHandlerInterceptor interceptor = this.interceptors.get(i);
-            interceptor.postHandle(context, request);
+            try {
+                interceptor.postHandle(context, request);
+            } catch (Exception e) {
+                if (error == null) {
+                    error = e;
+                } else {
+                    error.addSuppressed(e);
+                }
+            }
+        }
+        if (error != null) {
+            throw error;
         }
     }
 }

@@ -28,7 +28,8 @@ public interface RequestHandlerInterceptor {
 
     /**
      * Interception point after successful execution of a handler.
-     * Called after HandlerAdapter actually invoked the handler.
+     * Called after HandlerAdapter actually invoked the handler, in reverse order of the interceptors. The
+     * postHandle methods of all interceptors are invoked, even if one of them throws.
      * <p>The default implementation is empty.
      *
      * @param context request context

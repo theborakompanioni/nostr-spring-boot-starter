@@ -94,6 +94,9 @@ API:
   NIP-42 100, NIP-70 200, event stream 250, NIP-9 300, NIP-1 replaceable events 400, NIP-40 expiring events 500,
   subscriptions last): events are passed on to subscribers (`postHandle` of `SimpleEventStreamSupport`) after the
   `postHandle` methods of NIP-9 and NIP-1 have been invoked
+- relay-core: the `postHandle` methods of all interceptors are invoked, even if one of them throws (the first
+  exception is rethrown afterwards): previously, a failing interceptor skipped the remaining ones (e.g. an event
+  already stored and acknowledged was not passed on to subscribers)
 
 ### Added
 - relay: `org.tbk.nostr.relay.default-limit` property
