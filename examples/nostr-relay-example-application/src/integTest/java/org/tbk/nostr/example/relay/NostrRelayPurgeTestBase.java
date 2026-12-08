@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -154,6 +155,45 @@ final class NostrRelayPurgeTestBase {
         assertThat(purged, is(greaterThanOrEqualTo(3L)));
 
         events.forEach(it -> assertThat(isPurged(service, it), is(true)));
+    }
+
+    /**
+     * Events both deleted and expired must not be counted twice: a batch must be full while more events are purgeable
+     * (otherwise the purge job would stop early).
+     */
+    static void itShouldPurgeFullBatchesOfEventsBothDeletedAndExpired(EventEntityService service) {
+        Signer deletedAndExpiredSigner = SimpleSigner.random();
+        Signer expiredSigner = SimpleSigner.random();
+        List<Event> deletedAndExpired = IntStream.range(0, 4)
+                .mapToObj(i -> createTextNote(service, deletedAndExpiredSigner, "deleted and expired" + i))
+                .toList();
+        List<Event> expired = IntStream.range(0, 4)
+                .mapToObj(i -> createTextNote(service, expiredSigner, "expired" + i))
+                .toList();
+
+        Instant now = now();
+        Stream.concat(deletedAndExpired.stream(), expired.stream())
+                .forEach(it -> service.markExpiresAt(EventId.of(it), now.minusSeconds(10)));
+        service.markDeleted(deletedAndExpiredSigner.getPublicKey(), EventEntitySpecifications.hasPubkey(deletedAndExpiredSigner.getPublicKey()));
+
+        Instant future = future();
+        assertThat(service.purge(future, future, 6), is(6));
+
+        new EventPurgeJob(service, Duration.ZERO, 6, Clock.fixed(future, ZoneOffset.UTC)).purge();
+
+        Stream.concat(deletedAndExpired.stream(), expired.stream())
+                .forEach(it -> assertThat(isPurged(service, it), is(true)));
+    }
+
+    /**
+     * Expirations beyond the range representable in milliseconds are clamped ("never"), not rejected.
+     */
+    static void itShouldMarkEventsWithHugeExpiration(EventEntityService service) {
+        Event event = createTextNote(service, SimpleSigner.random(), "never expires");
+
+        service.markExpiresAt(EventId.of(event), Instant.MAX);
+
+        assertThat(find(service, event).getExpiresAt(), is(Instant.ofEpochMilli(Long.MAX_VALUE)));
     }
 
     /**

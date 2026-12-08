@@ -68,6 +68,13 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     // expires_at is stored in milliseconds
     private static final Instant MAX_EXPIRES_AT = Instant.ofEpochMilli(Long.MAX_VALUE);
 
+    /**
+     * Clamps an expiration to the range representable in milliseconds (~292 million years): beyond is never.
+     */
+    static Instant clampExpiresAt(Instant expiresAt) {
+        return expiresAt.isAfter(MAX_EXPIRES_AT) ? MAX_EXPIRES_AT : expiresAt;
+    }
+
     @Column(name = "expires_at")
     @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
     private Instant expiresAt;
@@ -97,7 +104,7 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
         // would never expire. Clamped to the range representable in milliseconds (~292 million years): beyond is never.
         this.expiresAt = Nip40.findExpiration(event)
                 .map(Nip40.Expiration::instant)
-                .map(it -> it.isAfter(MAX_EXPIRES_AT) ? MAX_EXPIRES_AT : it)
+                .map(EventEntity::clampExpiresAt)
                 .orElse(null);
 
         for (int i = 0; i < event.getTagsCount(); i++) {

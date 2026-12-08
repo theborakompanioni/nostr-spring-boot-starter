@@ -107,7 +107,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     @Override
     public void markExpiresAt(EventId eventId, Instant expiresAt) {
-        if (events.markExpiresAt(eventId.toHex(), expiresAt) == 0) {
+        if (events.markExpiresAt(eventId.toHex(), EventEntity.clampExpiresAt(expiresAt)) == 0) {
             throw new EntityNotFoundException("Unable to find event with id " + eventId.toHex());
         }
     }
@@ -143,7 +143,9 @@ abstract class AbstractEventEntityService implements EventEntityService {
                             where e.expiresAt < :expiredBefore and e.purgedAt is null and e.kind <> :kindDeletion""", String.class)
                     .setParameter("expiredBefore", expiredBefore)
                     .setParameter("kindDeletion", Kinds.kindDeletion.getValue())
-                    .setMaxResults(limit - purgeableEventIds.size())
+                    // not just the remaining number: events both deleted and expired would otherwise be counted twice,
+                    // i.e. fewer than `limit` events might be purged while more are purgeable (ending the purge job early)
+                    .setMaxResults(limit)
                     .getResultList());
         }
 
@@ -153,7 +155,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
         long purgedAtMillis = Instant.now().toEpochMilli();
         int purged = 0;
-        for (List<String> chunk : chunked(List.copyOf(purgeableEventIds), UPDATE_CHUNK_SIZE)) {
+        for (List<String> chunk : chunked(purgeableEventIds.stream().limit(limit).toList(), UPDATE_CHUNK_SIZE)) {
             // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection,
             // and its full-text search table (a virtual table) cannot have foreign keys at all.
             entityManager.createNativeQuery("delete from event_nip50_meta_info where event_id in (:ids)")

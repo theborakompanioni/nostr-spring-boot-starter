@@ -160,9 +160,9 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
 
     @Override
     public Mono<Void> markExpiresAt(EventId eventId, Instant expiresAt) {
-        return Mono.fromRunnable(() -> {
-            eventEntityService.markExpiresAt(eventId, expiresAt);
-        });
+        // nothing to do: the expiration is stored together with the event (atomically) when it is created,
+        // see {@link EventEntity} - another update would just write the same value again.
+        return Mono.empty();
     }
 
     @Override

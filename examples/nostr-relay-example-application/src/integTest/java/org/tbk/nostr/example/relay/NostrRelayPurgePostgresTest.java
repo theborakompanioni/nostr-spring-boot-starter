@@ -44,6 +44,16 @@ class NostrRelayPurgePostgresTest {
     }
 
     @Test
+    void itShouldPurgeFullBatchesOfEventsBothDeletedAndExpired() {
+        NostrRelayPurgeTestBase.itShouldPurgeFullBatchesOfEventsBothDeletedAndExpired(eventEntityService);
+    }
+
+    @Test
+    void itShouldMarkEventsWithHugeExpiration() {
+        NostrRelayPurgeTestBase.itShouldMarkEventsWithHugeExpiration(eventEntityService);
+    }
+
+    @Test
     void itShouldNotAcceptPurgedEventsAgain() {
         NostrRelayPurgeTestBase.itShouldNotAcceptPurgedEventsAgain(nostrTemplate, eventEntityService);
     }
