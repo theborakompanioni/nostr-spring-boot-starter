@@ -49,7 +49,7 @@ fabric.properties
 
 # Log file
 *.log
-*.log.*.gz
+*.log.*
 
 # BlueJ files
 *.ctxt
