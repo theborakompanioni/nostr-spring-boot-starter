@@ -19,7 +19,6 @@ import java.io.IOException;
 import java.security.Principal;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.LinkedBlockingQueue;
 
 import static java.util.Objects.requireNonNull;
 
@@ -162,6 +161,8 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
         }
 
         WebSocketSessionWrapper sessionWrapper = new WebSocketSessionWrapper(session);
+        // messages cannot be sent anymore
+        sessionWrapper.discardMessageBuffer();
         for (ConnectionClosedHandler cch : this.connectionClosedHandler) {
             cch.afterConnectionClosed(sessionWrapper, status);
         }
@@ -250,16 +251,42 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
         }
     }
 
-    private static class WebSocketSessionWrapper extends WebSocketSessionDecorator implements NostrWebSocketSession {
+    /**
+     * A wrapper is created per message (and connection event). All messages are sent via the {@link SessionSender} of
+     * the session (shared by all its wrappers):
+     * <ul>
+     *     <li>Responses to the message being handled ({@link #queueResponse}) are buffered till the message has been
+     *     handled completely (e.g. an {@code OK} must only be sent after all interceptors have been invoked). Large
+     *     responses (e.g. many stored events of a {@code REQ}) are passed on early in batches: the handling thread
+     *     waits while the client is not able to keep up, i.e. the memory needed is bounded.</li>
+     *     <li>Messages on behalf of others ({@link #sendResponseImmediately}, e.g. live events) are enqueued without
+     *     waiting.</li>
+     * </ul>
+     * {@link #tryFlushMessageBuffer} passes on all buffered responses and waits till all enqueued messages have been sent.
+     */
+    // visible for testing
+    static class WebSocketSessionWrapper extends WebSocketSessionDecorator implements NostrWebSocketSession {
 
         private final SessionId sessionId;
 
-        private final Queue<WebSocketMessage<?>> messageQueue;
+        // visible for testing
+        static final int BUFFER_FLUSH_THRESHOLD = 64 * 1024;
+
+        private final SessionSender sender;
+
+        private final List<TextMessage> buffer = new ArrayList<>();
+
+        private long bufferedSize;
 
         public WebSocketSessionWrapper(WebSocketSession session) {
+            this(session, SessionSender.of(session));
+        }
+
+        // visible for testing
+        WebSocketSessionWrapper(WebSocketSession session, SessionSender sender) {
             super(session);
             this.sessionId = new SessionId(session.getId());
-            this.messageQueue = new LinkedBlockingQueue<>();
+            this.sender = requireNonNull(sender);
         }
 
         @Override
@@ -268,18 +295,37 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
         }
 
         @Override
-        public void sendMessage(WebSocketMessage<?> message) {
-            queueMessage(message);
+        public void sendMessage(WebSocketMessage<?> message) throws IOException {
+            if (!(message instanceof TextMessage textMessage)) {
+                throw new IllegalArgumentException("Only text messages are supported");
+            }
+            sender.enqueue(textMessage, true);
         }
 
         @Override
         public boolean queueResponse(Response response) {
-            return queueMessage(new TextMessage(JsonWriter.toJson(response)));
+            TextMessage message = new TextMessage(JsonWriter.toJson(response));
+            buffer.add(message);
+            bufferedSize += message.getPayload().length();
+            if (bufferedSize >= BUFFER_FLUSH_THRESHOLD) {
+                return passOnBuffer();
+            }
+            return true;
+        }
+
+        private boolean passOnBuffer() {
+            boolean result = true;
+            for (TextMessage message : buffer) {
+                result &= sender.enqueueAsOwner(message);
+            }
+            buffer.clear();
+            bufferedSize = 0;
+            return result;
         }
 
         @Override
         public void sendResponseImmediately(Response response) throws IOException {
-            this.getDelegate().sendMessage(new TextMessage(JsonWriter.toJson(response)));
+            sender.enqueue(new TextMessage(JsonWriter.toJson(response)), false);
         }
 
         @Override
@@ -321,15 +367,17 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
             }
         }
 
-        private boolean queueMessage(WebSocketMessage<?> message) {
-            return this.messageQueue.offer(message);
+        void tryFlushMessageBuffer() {
+            passOnBuffer();
+            if (!sender.flush() && log.isDebugEnabled()) {
+                log.debug("Not all messages have been sent, as the session is closed: {}", this.getId());
+            }
         }
 
-        private void tryFlushMessageBuffer() throws IOException {
-            while (!this.messageQueue.isEmpty()) {
-                WebSocketMessage<?> message = this.messageQueue.poll();
-                this.getDelegate().sendMessage(message);
-            }
+        void discardMessageBuffer() {
+            buffer.clear();
+            bufferedSize = 0;
+            sender.discard();
         }
 
         @Override
@@ -339,18 +387,9 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
 
         @Override
         public void close(CloseStatus status) throws IOException {
-            try {
-                tryFlushMessageBuffer();
-            } catch (IOException e) {
-                try {
-                    this.getDelegate().close(status);
-                } catch (IOException e2) {
-                    log.warn("Swallowed error while closing connection {}: {}", this.getId(), e2.getMessage());
-                }
-                throw e;
-            }
-
-            this.getDelegate().close(status);
+            // sends all buffered messages first
+            passOnBuffer();
+            sender.close(status);
         }
     }
 }

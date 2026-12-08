@@ -32,9 +32,12 @@ class NostrWebSocketHandlerDispatcherTest {
      * Messages are sent after the request has been handled completely (incl. all interceptors), e.g. so that a
      * subscription is registered before stored events and EOSE reach the client.
      */
+    // responses are sent after the message has been handled completely (e.g. an OK after all interceptors have been
+    // invoked), in order - large responses (e.g. many stored events of a REQ) are sent in batches while handling, so
+    // that they need not be held in memory completely
     @Test
-    void itShouldSendQueuedMessagesAfterHandlingInOrder() throws Exception {
-        List<String> sent = new ArrayList<>();
+    void itShouldSendResponsesInOrder() throws Exception {
+        List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         WebSocketSession session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn("session0");
         doAnswer(invocation -> {
@@ -56,15 +59,50 @@ class NostrWebSocketHandlerDispatcherTest {
 
         sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub0\",{}]"));
 
-        assertThat(sentWhileHandling.get(), is(0));
+        assertThat("small responses are buffered", sentWhileHandling.get(), is(0));
         assertThat(sent, hasSize(250));
         for (int i = 0; i < 250; i++) {
             assertThat(sent.get(i), containsString("\"notice" + i + "\""));
         }
     }
 
+    // large responses (e.g. many stored events of a REQ) are sent while handling the message, so that the memory
+    // needed is bounded (instead of buffering all responses till the message has been handled)
+    @Test
+    void itShouldSendLargeResponsesWhileHandling() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        List<String> sent = captureSentMessages(session);
+
+        String largeMessage = "x".repeat(1_000);
+        int count = 2 * NostrWebSocketHandlerDispatcher.WebSocketSessionWrapper.BUFFER_FLUSH_THRESHOLD / largeMessage.length();
+        AtomicInteger sentWhileHandling = new AtomicInteger(-1);
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        doAnswer(invocation -> {
+            NostrRequestContext context = invocation.getArgument(0);
+            for (int i = 0; i < count; i++) {
+                context.add(Response.newBuilder()
+                        .setNotice(NoticeResponse.newBuilder().setMessage(largeMessage).build())
+                        .build());
+            }
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (sent.isEmpty() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            sentWhileHandling.set(sent.size());
+            return null;
+        }).when(handler).handleReqMessage(any(), any());
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(
+                new NostrRequestReader(100, 1000), new NostrRequestHandlerExecutionChain(List.of()), handler, List.of(), List.of(), List.of());
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub0\",{}]"));
+
+        assertThat(sentWhileHandling.get(), is(greaterThan(0)));
+        assertThat(sent, hasSize(count));
+    }
+
     private static List<String> captureSentMessages(WebSocketSession session) throws Exception {
-        List<String> sent = new ArrayList<>();
+        List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         when(session.getId()).thenReturn("session0");
         when(session.isOpen()).thenReturn(true);
         doAnswer(invocation -> {

@@ -105,6 +105,17 @@ API:
   `(pubkey, kind, created_at DESC, id)` to serve the NIP-01 order from the index (postgres migration V6, sqlite
   migration V5)
 
+### Fixed
+- relay-core: messages are not sent concurrently to a websocket session anymore (e.g. a live event while the
+  responses of a `REQ` are sent), which made Tomcat throw `IllegalStateException` (`TEXT_FULL_WRITING`), drop the
+  live event and close the session. Messages of a session are sent one after another by a (virtual) sender thread
+  per session: threads passing events on to subscribers are never blocked by slow clients. Clients that cannot keep
+  up are disconnected (close code 1008 "Client is too slow."): if more than 4 MiB are buffered for them, or if no
+  message could be sent within 30 seconds
+- relay-core: large responses (e.g. many stored events of a `REQ`) are sent in batches while the message is handled
+  (the handling thread waits while more than 1 MiB is buffered), instead of buffering all responses in memory till
+  the message has been handled; other responses (e.g. `OK`) are still sent after all interceptors have been invoked
+
 ## [0.6.0] - 2026-09-09
 ### Changed
 - upgrade: update spring-boot from v3.5.8 to v4.1.1
