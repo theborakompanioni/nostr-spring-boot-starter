@@ -22,6 +22,7 @@ import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.util.MoreEvents;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.publisher.SynchronousSink;
 import reactor.core.scheduler.Schedulers;
 
@@ -63,6 +64,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final TextWebSocketHandler textWebSocketHandler;
 
     private final Map<SubscriptionId, SubscriptionContext> subscriptions;
+
+    // emits the ids of subscriptions closed by this client: relays do not respond to CLOSE messages (NIP-01)
+    private final Sinks.Many<SubscriptionId> closedSubscriptions = Sinks.many().multicast().directBestEffort();
 
     private final Scheduler heartbeatScheduler;
 
@@ -150,7 +154,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     public Flux<Response> attachTo(SubscriptionId id) {
         return attach()
                 .handle(filterSubscriptionResponses(id))
-                .handle((it, sink) -> {
+                .<Response>handle((it, sink) -> {
                     switch (it.getKindCase()) {
                         case CLOSED -> {
                             subscriptions.remove(id);
@@ -173,7 +177,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                         }
                         default -> sink.next(it);
                     }
-                });
+                })
+                // complete when the subscription is closed by this client: there will be no CLOSED message
+                .takeUntilOther(closedSubscriptions.asFlux().filter(id::equals));
     }
 
     @Override
@@ -189,6 +195,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return Mono.fromCallable(() -> {
             sendClose(id);
             subscriptions.remove(id);
+            synchronized (closedSubscriptions) {
+                closedSubscriptions.tryEmitNext(id);
+            }
             return null;
         });
     }
