@@ -26,19 +26,33 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
 /**
- * Verifies the behaviour of the relay against the (current) texts of the supported NIPs, on the wire.
+ * Verifies the behaviour of the relay against the texts of the supported NIPs, on the wire.
  * Each test cites the requirement it verifies.
+ *
+ * <p>The NIPs are pinned to the revision in {@code .github/nips.env} (see {@link #itShouldReferenceThePinnedNipsRevision()}):
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/01.md">NIP-01</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/09.md">NIP-09</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/11.md">NIP-11</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/18.md">NIP-18</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/40.md">NIP-40</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/50.md">NIP-50</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/70.md">NIP-70</a>.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)
@@ -564,6 +578,38 @@ class NostrRelayComplianceTest {
             assertThat(client.next().hasNotice(), is(true));
 
             assertThat(query(client, "sub", "{\"limit\":0}"), is(empty()));
+        }
+    }
+
+    // the NIPs referenced by the compliance tests must be the pinned revision (.github/nips.env): update both together
+    @Test
+    void itShouldReferenceThePinnedNipsRevision() throws Exception {
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.exists(root.resolve(".github/nips.env"))) {
+            root = root.getParent();
+            assertThat("repository root not found", root, is(notNullValue()));
+        }
+        String pinned = Files.readAllLines(root.resolve(".github/nips.env")).stream()
+                .filter(it -> it.startsWith("NIPS_COMMIT="))
+                .map(it -> it.substring("NIPS_COMMIT=".length()).trim())
+                .findFirst()
+                .orElseThrow();
+
+        Pattern nipsLink = Pattern.compile("github\\.com/nostr-protocol/nips/(?:blob|tree)/([0-9a-z]+)/");
+        Path tests = root.resolve("examples/nostr-relay-example-application/src/integTest/java");
+        List<Path> complianceTests;
+        try (Stream<Path> files = Files.walk(tests)) {
+            complianceTests = files.filter(it -> it.getFileName().toString().endsWith("ComplianceTest.java")).toList();
+        }
+        assertThat(complianceTests, is(not(empty())));
+        for (Path file : complianceTests) {
+            Matcher matcher = nipsLink.matcher(Files.readString(file));
+            boolean found = false;
+            while (matcher.find()) {
+                found = true;
+                assertThat(file.getFileName() + " links another NIPs revision", matcher.group(1), is(pinned));
+            }
+            assertThat(file.getFileName() + " links the NIPs", found, is(true));
         }
     }
 

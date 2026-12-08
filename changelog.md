@@ -101,6 +101,9 @@ API:
 - relay-nip42: `org.tbk.nostr.nip42.relay-hosts` property (required)
 - nostr-nip11: `RelayInfoDocument#limitation` (`RelayInfoDocument.Limitation`)
 - relay-base: `RequestCompletedHandler`
+- the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
+  2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
+  of the supported NIPs changed since
 - relay-base: `NostrRequestContext#clearHandledEvent`: the handled event is not passed on to subscribers
 - nostr-core: `MoreFilters` matches `search` (NIP-50): the content must contain all words of the query (case
   insensitive), extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored

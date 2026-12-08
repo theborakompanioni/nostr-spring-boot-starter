@@ -1,0 +1,26 @@
+name: NIPs
+on:
+  schedule:
+    # weekly, on monday morning
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/nips.env'
+      - '.github/scripts/check-nips.sh'
+      - '.github/workflows/nips.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: "Check supported NIPs for changes"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare pinned revision with latest NIPs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/check-nips.sh

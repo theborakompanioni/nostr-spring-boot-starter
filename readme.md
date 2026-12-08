@@ -22,6 +22,7 @@ need to write scalable and efficient solutions effortlessly.
 - [x] [NIP-6](https://github.com/nostr-protocol/nips/blob/master/06.md)
 - [x] [NIP-9](https://github.com/nostr-protocol/nips/blob/master/09.md)
 - [x] [NIP-10](https://github.com/nostr-protocol/nips/blob/master/10.md)
+- [x] [NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)
 - [x] [NIP-13](https://github.com/nostr-protocol/nips/blob/master/13.md)
 - [x] [NIP-18](https://github.com/nostr-protocol/nips/blob/master/18.md)
 - [x] [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md)
@@ -37,13 +38,25 @@ need to write scalable and efficient solutions effortlessly.
 - [x] [NIP-50](https://github.com/nostr-protocol/nips/blob/master/50.md)
 - [x] [NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)
 - [x] [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)
+- [x] [NIP-70](https://github.com/nostr-protocol/nips/blob/master/70.md)
 
 Planned:
 - [ ] [NIP-02](https://github.com/nostr-protocol/nips/blob/master/02.md)
-- [ ] [NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)
 - [ ] [NIP-60](https://github.com/nostr-protocol/nips/blob/master/60.md)
 - [ ] [NIP-64](https://github.com/nostr-protocol/nips/blob/master/64.md)
-- [ ] [NIP-70](https://github.com/nostr-protocol/nips/blob/master/70.md)
+
+### Relay NIP compliance
+
+The relay (`nostr-relay` modules) implements NIP-01, NIP-09, NIP-11, NIP-18, NIP-40, NIP-42, NIP-50 and NIP-70.
+It is verified against the NIPs at revision
+[`7b2b463`](https://github.com/nostr-protocol/nips/tree/7b2b4633a305db26e8356bb5454a6c190ad6083e) (2026-12-02),
+pinned in [`.github/nips.env`](.github/nips.env). The compliance tests
+(e.g. [`NostrRelayComplianceTest`](examples/nostr-relay-example-application/src/integTest/java/org/tbk/nostr/example/relay/NostrRelayComplianceTest.java))
+cite the requirements they verify and link the NIPs at this revision.
+
+The [NIPs workflow](.github/workflows/nips.yml) checks weekly whether any of the supported NIPs changed since the
+pinned revision (`.github/scripts/check-nips.sh`, also runnable locally) and fails if so: review the changes, adapt
+the relay and its compliance tests, then update the pinned revision (and the links in the tests).
 
 ### `nostr-proto`
 
