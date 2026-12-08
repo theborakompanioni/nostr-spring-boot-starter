@@ -59,8 +59,13 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
                 return false;
             }
 
-            deleteEventsBefore(event, publicKey, eventCreatedAt)
-                    .block(Duration.ofSeconds(60));
+            boolean alreadyExists = newerExistingEvents.stream().anyMatch(it -> it.getId().equals(event.getId()));
+            if (!alreadyExists) {
+                // must not be done for an event that is already stored: it would mark the current version as deleted
+                // (the event itself will be rejected as duplicate when stored)
+                deleteEventsBefore(event, publicKey, eventCreatedAt)
+                        .block(Duration.ofSeconds(60));
+            }
         }
 
         return true;
