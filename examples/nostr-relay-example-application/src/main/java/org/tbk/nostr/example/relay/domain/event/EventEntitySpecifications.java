@@ -245,14 +245,14 @@ public final class EventEntitySpecifications {
         Specification<EventEntity> sinceSpecification = Optional.of(filter)
                 .filter(it -> it.hasField(sinceFieldDescriptor))
                 .map(Filter::getSince)
-                .map(Instant::ofEpochSecond)
+                .map(EventEntitySpecifications::toInstant)
                 .map(EventEntitySpecifications::isCreatedAfterInclusive)
                 .orElseGet(EventEntitySpecifications::empty);
 
         Specification<EventEntity> untilSpecification = Optional.of(filter)
                 .filter(it -> it.hasField(untilFieldDescriptor))
                 .map(Filter::getUntil)
-                .map(Instant::ofEpochSecond)
+                .map(EventEntitySpecifications::toInstant)
                 .map(EventEntitySpecifications::isCreatedBeforeInclusive)
                 .orElseGet(EventEntitySpecifications::empty);
 
@@ -319,5 +319,14 @@ public final class EventEntitySpecifications {
 
     public static Specification<EventEntity> empty() {
         return (root, query, builder) -> null;
+    }
+
+    /**
+     * Converts the given epoch seconds of {@code since}/{@code until} to an {@link Instant}, saturating at the bounds of
+     * {@link Instant}: the timestamps of stored events are always within these bounds, so the result of a query is the
+     * same (e.g. a huge {@code until} matches all events, a huge {@code since} none).
+     */
+    private static Instant toInstant(long epochSeconds) {
+        return Instant.ofEpochSecond(Math.clamp(epochSeconds, Instant.MIN.getEpochSecond(), Instant.MAX.getEpochSecond()));
     }
 }

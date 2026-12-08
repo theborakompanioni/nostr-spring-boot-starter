@@ -49,4 +49,9 @@ class NostrRelayFilterSqliteTest {
     void itShouldReturnLargeResultsCompletelyAndInOrder() {
         NostrRelayFilterTestBase.itShouldReturnLargeResultsCompletelyAndInOrder(nostrTemplate);
     }
+
+    @Test
+    void itShouldAnswerFiltersWithHugeTimestamps() {
+        NostrRelayFilterTestBase.itShouldAnswerFiltersWithHugeTimestamps(nostrTemplate);
+    }
 }

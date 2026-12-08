@@ -12,6 +12,7 @@ import org.tbk.nostr.util.MoreTags;
 
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -253,5 +254,22 @@ final class NostrRelayFilterTestBase {
                 .blockOptional(Duration.ofSeconds(10))
                 .orElseThrow();
         assertThat(fetched, is(Stream.concat(newestFirst.subList(0, 120).stream(), newestFirst.subList(150, 250).stream()).toList()));
+    }
+
+    /**
+     * Timestamps of filters can be arbitrarily large (non-negative integers): they must not lead to errors, but be
+     * answered with the matching events (a huge {@code until} matches all events, a huge {@code since} none).
+     */
+    static void itShouldAnswerFiltersWithHugeTimestamps(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM"));
+        sendAll(nostrTemplate, List.of(event));
+
+        Filter byAuthor = Filter.newBuilder().addAuthors(event.getPubkey()).build();
+        for (long huge : List.of(253_402_300_800L /* year 10000 */, 9_224_286_393_600L /* year 294277 */,
+                Instant.MAX.getEpochSecond(), Long.MAX_VALUE)) {
+            assertThat("until " + huge, fetch(nostrTemplate, byAuthor.toBuilder().setUntil(huge).build()), is(List.of(event)));
+            assertThat("since " + huge, fetch(nostrTemplate, byAuthor.toBuilder().setSince(huge).build()), is(List.of()));
+        }
     }
 }

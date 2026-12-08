@@ -106,6 +106,9 @@ API:
   migration V5)
 
 ### Fixed
+- relay-example: `since`/`until` values that cannot be represented as `Instant` are clamped when querying stored
+  events (a huge `until` matches all events, a huge `since` none) instead of answering the `REQ` with
+  `CLOSED "error: Internal error."`
 - relay-core: messages are not sent concurrently to a websocket session anymore (e.g. a live event while the
   responses of a `REQ` are sent), which made Tomcat throw `IllegalStateException` (`TEXT_FULL_WRITING`), drop the
   live event and close the session. Messages of a session are sent one after another by a (virtual) sender thread

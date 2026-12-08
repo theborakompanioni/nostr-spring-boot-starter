@@ -178,6 +178,14 @@ class NostrRequestReaderTest {
         assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
     }
 
+    // huge timestamps are kept as they are: events are matched against the raw values (e.g. live events)
+    @Test
+    void itShouldKeepHugeTimestamps() {
+        Filter filter = singleFilter("{\"since\":%d,\"until\":%d}".formatted(Long.MAX_VALUE, Long.MAX_VALUE));
+        assertThat(filter.getSince(), is(Long.MAX_VALUE));
+        assertThat(filter.getUntil(), is(Long.MAX_VALUE));
+    }
+
     @Test
     void itShouldTreatNullLikeAbsentAttributes() {
         Filter filter = singleFilter("{\"since\":null,\"until\":null,\"limit\":null}");
