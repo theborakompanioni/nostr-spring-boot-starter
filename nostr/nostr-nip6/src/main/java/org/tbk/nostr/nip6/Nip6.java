@@ -50,7 +50,7 @@ public final class Nip6 {
     }
 
     public static PrivateKey fromMasterPrivateKey(DeterministicWallet.ExtendedPrivateKey masterPrivateKey, KeyPath keyPath) {
-        return DeterministicWallet.derivePrivateKey(masterPrivateKey, keyPath).getPrivateKey();
+        return masterPrivateKey.derivePrivateKey(keyPath).getPrivateKey();
     }
 
     public static PrivateKey testVector0() {

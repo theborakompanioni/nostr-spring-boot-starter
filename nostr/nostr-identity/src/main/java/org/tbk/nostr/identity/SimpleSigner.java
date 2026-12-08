@@ -63,7 +63,7 @@ public class SimpleSigner implements Signer {
         try {
             ByteVector32 data = ByteVector32.fromValidHex(EventId.of(builder).toHex());
             ByteVector32 auxRand = ByteVector32.fromValidHex(HexFormat.of().formatHex(MoreRandom.randomByteArray(32)));
-            ByteVector64 signature = Crypto.signSchnorr(data, this.privateKey, Crypto.SchnorrTweak.NoTweak.INSTANCE, auxRand);
+            ByteVector64 signature = Crypto.signSchnorr(data, this.privateKey, null /* no taproot tweak */, auxRand);
 
             return builder.setSig(ByteString.copyFrom(signature.toByteArray()));
         } catch (Exception e) {

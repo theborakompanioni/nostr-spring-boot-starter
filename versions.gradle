@@ -1,27 +1,27 @@
 ext {
-    jacksonJrVersion = '3.2.2'
-    guavaVersion = '33.7.1-jre'
-    grpcVersion = '1.84.0'
-    protobufVersion = '4.36.1'
+    jacksonJrVersion = '3.3.0'
+    guavaVersion = '33.8.0-jre'
+    grpcVersion = '1.86.0'
+    protobufVersion = '4.36.2'
     protocVersion = protobufVersion
-    postgresqlVersion = '42.7.13'
-    jmoleculesBomVersion = '2025.0.2'
-    bytebuddyPluginVersion = '1.18.12' // keep in sync with `jmoleculesBomVersion`
-    acinqSecp256k1KmpVersion = '0.21.0'
-    acinqBitcoinKmpVersion = '0.28.1' // keep in sync with `acinqSecp256k1KmpVersion`
-    acinqLightningKmpVersion = '1.11.2' // keep in sync with `acinqBitcoinKmpVersion`
+    postgresqlVersion = '42.7.15'
+    jmoleculesBomVersion = '2026.0.0'
+    bytebuddyPluginVersion = '1.18.17' // keep in sync with `jmoleculesBomVersion`
+    acinqSecp256k1KmpVersion = '0.24.0'
+    acinqBitcoinKmpVersion = '0.33.0' // keep in sync with `acinqSecp256k1KmpVersion`
+    acinqLightningKmpVersion = '1.13.2' // keep in sync with `acinqBitcoinKmpVersion`
     linguaVersion = '1.2.2'
-    sqliteVersion = '3.49.1.0'
+    sqliteVersion = '3.54.1.0'
     lombokVersion = '1.18.48'
-    springdocOpenApiVersion = '3.1.1'
-    checkstyleVersion = '14.1.0'
+    springdocOpenApiVersion = '3.2.1'
+    checkstyleVersion = '14.5.0'
     findsecbugsPluginVersion = '1.14.0'
     nostrProtoVersion = '0.5.0'
-    springBootGradlePluginVersion = '4.1.1'
+    springBootGradlePluginVersion = '4.2.0'
     springBootVersion = springBootGradlePluginVersion
-    springShellVersion = '4.0.3'
-    springAiVersion = '2.0.1'
-    protobufGradleVersion = '0.10.0'
+    springShellVersion = '4.0.4'
+    springAiVersion = '2.1.0'
+    protobufGradleVersion = '0.10.1'
 }
 
 // hack: 2021-11-10T00:00Z - change this timestamp to invalidate GitHub Actions gradle caches.
