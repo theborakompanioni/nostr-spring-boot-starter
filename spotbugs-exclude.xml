@@ -90,4 +90,25 @@
         <Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/>
     </Match>
 
+    <Match>
+        <!-- index keys hold protobuf ByteStrings, which are immutable -->
+        <Class name="~org\.tbk\.nostr\.relay\.support\.SimpleSubscriptionSupport\$IndexKey\$.*"/>
+        <Or>
+            <Bug pattern="EI_EXPOSE_REP"/>
+            <Bug pattern="EI_EXPOSE_REP2"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!--
+            DDL statements cannot be parameterized: index names are validated against a strict identifier pattern,
+            and index definitions are constants of the migration classes.
+        -->
+        <Class name="org.tbk.nostr.example.relay.db.migration.postgres.ConcurrentIndexes"/>
+        <Or>
+            <Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/>
+            <Bug pattern="SQL_INJECTION_JDBC"/>
+        </Or>
+    </Match>
+
 </FindBugsFilter>
