@@ -1,12 +1,10 @@
 package org.tbk.nostr.example.relay;
 
-import com.github.pemistahl.lingua.api.Language;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.example.relay.domain.event.EventEntity;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.example.relay.domain.event.EventEntitySpecifications;
-import org.tbk.nostr.example.relay.domain.event.EventNip50MetaInfoEntity;
 import org.tbk.nostr.example.relay.impl.purge.EventPurgeJob;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
@@ -69,12 +67,9 @@ final class NostrRelayPurgeTestBase {
         Signer signer = SimpleSigner.random();
         Event deleted = createTextNote(service, signer, "deleted");
         Event kept = createTextNote(service, signer, "kept");
-        service.addNip50MetaInfo(new EventNip50MetaInfoEntity(EventEntity.EventEntityId.fromEvent(deleted), Language.ENGLISH, "deleted"));
-        service.addNip50MetaInfo(new EventNip50MetaInfoEntity(EventEntity.EventEntityId.fromEvent(kept), Language.ENGLISH, "kept"));
 
         assertThat(service.markDeleted(signer.getPublicKey(), EventId.of(deleted)), hasSize(1));
         assertThat(count(jdbcTemplate, "event_tag", deleted), is(1L));
-        assertThat(count(jdbcTemplate, "event_nip50_meta_info", deleted), is(1L));
 
         // deleted after the cutoff: must not be purged yet
         Instant cutoff = now().minusSeconds(60);
@@ -89,7 +84,6 @@ final class NostrRelayPurgeTestBase {
         assertThat(tombstone.getContent(), is(""));
         assertThat(tombstone.getTags(), is(empty()));
         assertThat(count(jdbcTemplate, "event_tag", deleted), is(0L));
-        assertThat(count(jdbcTemplate, "event_nip50_meta_info", deleted), is(0L));
 
         // purged events are not purged again
         Instant purgedAt = tombstone.getPurgedAt();
@@ -100,7 +94,6 @@ final class NostrRelayPurgeTestBase {
         assertThat(keptEntity.isPurged(), is(false));
         assertThat(keptEntity.getContent(), is("kept"));
         assertThat(count(jdbcTemplate, "event_tag", kept), is(1L));
-        assertThat(count(jdbcTemplate, "event_nip50_meta_info", kept), is(1L));
     }
 
     static void itShouldPurgeExpiredEvents(EventEntityService service) {

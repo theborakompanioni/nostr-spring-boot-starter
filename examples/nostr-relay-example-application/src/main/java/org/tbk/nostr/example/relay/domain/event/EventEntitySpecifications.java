@@ -1,6 +1,5 @@
 package org.tbk.nostr.example.relay.domain.event;
 
-import com.github.pemistahl.lingua.api.Language;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.ByteVector32;
@@ -12,9 +11,7 @@ import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.base.Kind;
-import org.tbk.nostr.example.relay.db.dialect.CustomPostgresDialect;
 import org.tbk.nostr.example.relay.db.function.TagValuePrefixFunctionContributor;
-import org.tbk.nostr.example.relay.impl.nip50.Nip50SearchTerm;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
 import org.tbk.nostr.util.MoreKinds;
@@ -258,50 +255,6 @@ public final class EventEntitySpecifications {
         return (root, query, cb) -> {
             Predicate predicate = specification.toPredicate(root, query, cb);
             return predicate != null ? predicate : cb.conjunction();
-        };
-    }
-
-    static Specification<EventEntity> searchSqlite(Nip50SearchTerm term) {
-        return (root, query, criteriaBuilder) -> {
-            // TODO: What about queries without terms, and just options, e.g. "language:en"?
-            if (!term.hasSearchTerm()) {
-                return null;
-            }
-
-            Join<TagEntity, EventEntity> metaInfo = root.join("nip50MetaInfos");
-            query.orderBy(criteriaBuilder.desc(root.get("id"))); // "ORDER BY" needed to get more than one result
-            return criteriaBuilder.and(
-                    term.getOptions().getLanguage()
-                            .map(Language::getIsoCode639_1)
-                            .map(it -> criteriaBuilder.equal(metaInfo.get("language"), it.name()))
-                            .orElseGet(() -> criteriaBuilder.isNotNull(metaInfo.get("language"))),
-                    criteriaBuilder.equal(metaInfo.get("eventNip50MetaInfoEntity"), term.getSearch())
-            );
-        };
-    }
-
-    static Specification<EventEntity> searchPostgres(Nip50SearchTerm term) {
-        return (root, query, criteriaBuilder) -> {
-            // TODO: What about queries without terms, and just options, e.g. "language:en"?
-            if (!term.hasSearchTerm()) {
-                return null;
-            }
-            Join<TagEntity, EventEntity> metaInfo = root.join("nip50MetaInfos");
-
-            return criteriaBuilder.and(
-                    term.getOptions().getLanguage()
-                            .map(Language::getIsoCode639_1)
-                            .map(it -> criteriaBuilder.equal(metaInfo.get("language"), it.name()))
-                            .orElseGet(() -> criteriaBuilder.isNotNull(metaInfo.get("language"))),
-                    criteriaBuilder.isTrue(
-                            criteriaBuilder.function(
-                                    CustomPostgresDialect.FUNC_TSVECTOR_MATCH,
-                                    Boolean.class,
-                                    metaInfo.get("eventNip50MetaInfoEntity"),
-                                    criteriaBuilder.function("websearch_to_tsquery", String.class, criteriaBuilder.literal(term.getSearch()))
-                            )
-                    )
-            );
         };
     }
 

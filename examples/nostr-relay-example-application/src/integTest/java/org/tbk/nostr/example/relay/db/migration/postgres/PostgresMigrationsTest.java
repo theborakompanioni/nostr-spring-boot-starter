@@ -60,9 +60,9 @@ class PostgresMigrationsTest {
         List<Map<String, Object>> columns = jdbcTemplate.queryForList("""
                 select table_name, column_name, data_type from information_schema.columns
                 where table_schema = current_schema() and (column_name in ('id', 'pubkey', 'event_id'))
-                and table_name in ('event', 'event_tag', 'event_nip50_meta_info')
+                and table_name in ('event', 'event_tag')
                 """);
-        assertThat(columns, hasSize(4));
+        assertThat(columns, hasSize(3));
         columns.forEach(it -> assertThat(it.toString(), it.get("data_type"), is("bytea")));
     }
 
@@ -146,13 +146,14 @@ class PostgresMigrationsTest {
 
             byte[] tagEventId = template.queryForObject("select event_id from %s.event_tag where value0 = ?".formatted(schema), byte[].class, PUBKEY);
             assertThat(HexFormat.of().formatHex(tagEventId), is(EVENT_ID));
-            byte[] nip50EventId = template.queryForObject("select event_id from %s.event_nip50_meta_info".formatted(schema), byte[].class);
-            assertThat(HexFormat.of().formatHex(nip50EventId), is(EVENT_ID));
+
+            // full-text search (NIP-50) is not supported anymore
+            assertThat(template.queryForObject("select to_regclass(?)::text", String.class, schema + ".event_nip50_meta_info"), is(nullValue()));
+            assertThat(template.queryForObject("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = ? and p.proname = 'update_event_nip50_meta_info_tsvector'", Long.class, schema), is(0L));
 
             // foreign keys have been restored
             template.update("delete from %s.event".formatted(schema));
             assertThat(template.queryForObject("select count(*) from %s.event_tag".formatted(schema), Long.class), is(0L));
-            assertThat(template.queryForObject("select count(*) from %s.event_nip50_meta_info".formatted(schema), Long.class), is(0L));
         } finally {
             jdbcTemplate.execute("drop schema if exists %s cascade".formatted(schema));
         }

@@ -576,19 +576,20 @@ class NostrRelayComplianceTest {
         }
     }
 
-    // NIP-50: live events of search subscriptions must match the search query, too.
+    // NIP-01: "CLOSED messages MUST be sent in response to a REQ when the relay refuses to fulfill it."
+    // Search (NIP-50) is not supported: ignoring the query would return events not matching it.
     @Test
-    void itShouldOnlyPassOnLiveEventsMatchingTheSearchQuery() {
+    void itShouldRefuseSearchSubscriptions() {
         Signer signer = SimpleSigner.random();
-        Event matching = MoreEvents.createFinalizedTextNote(signer, "I like orange juice");
         try (RawNostrClient client = connect(); RawNostrClient subscriber = connect()) {
-            query(subscriber, "search", "{\"authors\":[\"%s\"],\"search\":\"orange\",\"limit\":0}".formatted(pubkey(signer)));
+            Response response = queryExpectingClosed(subscriber, "search",
+                    "{\"kinds\":[1]},{\"authors\":[\"%s\"],\"search\":\"orange\"}".formatted(pubkey(signer)));
+            assertThat(response.hasClosed(), is(true));
+            assertThat(response.getClosed().getSubscriptionId(), is("search"));
+            assertThat(response.getClosed().getMessage(), startsWith("error: "));
 
-            assertThat(publish(client, MoreEvents.createFinalizedTextNote(signer, "I like apple juice")).getSuccess(), is(true));
-            assertThat(publish(client, matching).getSuccess(), is(true));
-
-            Response response = subscriber.next(Response::hasEvent);
-            assertThat(response.getEvent().getEvent(), is(matching));
+            // no subscription has been registered
+            assertThat(publish(client, MoreEvents.createFinalizedTextNote(signer, "I like orange juice")).getSuccess(), is(true));
             assertNoMessage(subscriber);
         }
     }

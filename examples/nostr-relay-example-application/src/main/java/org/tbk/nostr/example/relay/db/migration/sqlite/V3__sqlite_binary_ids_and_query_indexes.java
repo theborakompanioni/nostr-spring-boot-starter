@@ -24,6 +24,8 @@ import java.util.List;
  *     <li>Adds column {@code event.purged_at} (set when the content of a deleted or expired event has been removed) and
  *     partial indexes to find purgeable events. Being partial, they only contain the (few) rows that are deleted or
  *     have an expiration and have not been purged yet.</li>
+ *     <li>Drops the full-text search (NIP-50) table {@code event_nip50_meta_info}: the relay does not support search
+ *     anymore.</li>
  * </ul>
  */
 @Component
@@ -40,6 +42,8 @@ public class V3__sqlite_binary_ids_and_query_indexes extends BaseJavaMigration {
 
     private static List<String> sql() {
         return List.of(
+                // a virtual (fts5) table: dropping it drops its shadow tables, too
+                "drop table if exists event_nip50_meta_info",
                 """
                         create table event_new (
                             id blob NOT NULL PRIMARY KEY CHECK (length(id) = 32),
@@ -84,8 +88,6 @@ public class V3__sqlite_binary_ids_and_query_indexes extends BaseJavaMigration {
                 // references to the renamed table are updated (sqlite >= 3.26, unless `legacy_alter_table` is enabled)
                 "alter table event_new rename to event",
                 "alter table event_tag_new rename to event_tag",
-                // the full-text search table (fts5) has no column types
-                "update event_nip50_meta_info set event_id = unhex(event_id)",
 
                 "create index idx_event_tag_name_value0 on event_tag (name, value0)",
                 "create index idx_event_created_at_id on event (created_at desc, id)",

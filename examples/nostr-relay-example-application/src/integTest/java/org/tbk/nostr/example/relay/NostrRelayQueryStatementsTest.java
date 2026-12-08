@@ -1,6 +1,5 @@
 package org.tbk.nostr.example.relay;
 
-import com.github.pemistahl.lingua.api.Language;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.SessionFactory;
@@ -15,7 +14,6 @@ import org.tbk.nostr.example.relay.domain.event.EventEntity;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.example.relay.domain.event.EventEntitySpecifications;
-import org.tbk.nostr.example.relay.domain.event.EventNip50MetaInfoEntity;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
@@ -149,26 +147,6 @@ class NostrRelayQueryStatementsTest {
     void itShouldFailToMarkExpiresAtOfUnknownEvent() {
         EventId unknownEventId = EventId.of(MoreEvents.createFinalizedTextNote(signer, "unknown"));
         assertThrows(EntityNotFoundException.class, () -> eventEntityService.markExpiresAt(unknownEventId, Instant.now()));
-    }
-
-    @Test
-    void itShouldAddNip50MetaInfoWithoutLoadingEvent() {
-        EventEntity eventEntity = eventEntityService.findAll(List.of(authorFilter())).getFirst();
-
-        statistics.clear();
-        eventEntityService.addNip50MetaInfo(new EventNip50MetaInfoEntity(eventEntity.getId(), Language.ENGLISH, "good morning"));
-
-        assertThat(statistics.getEntityLoadCount(), is(0L));
-        // 1 query to verify the event exists, 1 insert statement
-        assertThat(statistics.getPrepareStatementCount(), is(2L));
-        assertThat(statistics.getEntityInsertCount(), is(1L));
-    }
-
-    @Test
-    void itShouldFailToAddNip50MetaInfoOfUnknownEvent() {
-        EventEntity.EventEntityId unknownEventId = EventEntity.EventEntityId.fromEvent(MoreEvents.createFinalizedTextNote(signer, "unknown"));
-        assertThrows(EntityNotFoundException.class, () -> eventEntityService.addNip50MetaInfo(
-                new EventNip50MetaInfoEntity(unknownEventId, Language.ENGLISH, "good morning")));
     }
 
     @Test

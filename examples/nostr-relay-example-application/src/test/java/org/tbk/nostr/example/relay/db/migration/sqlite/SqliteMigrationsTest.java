@@ -77,9 +77,10 @@ class SqliteMigrationsTest {
                 assertThat(tag.next(), is(true));
                 assertThat(HexFormat.of().formatHex(tag.getBytes("event_id")), is(EVENT_ID));
             }
-            try (ResultSet search = statement.executeQuery("select event_id from event_nip50_meta_info where event_nip50_meta_info match 'morning'")) {
-                assertThat(search.next(), is(true));
-                assertThat(HexFormat.of().formatHex(search.getBytes("event_id")), is(EVENT_ID));
+            // full-text search (NIP-50) is not supported anymore: the fts5 table is dropped including its shadow tables
+            try (ResultSet search = statement.executeQuery("select count(*) from sqlite_master where name like 'event_nip50_meta_info%'")) {
+                search.next();
+                assertThat(search.getLong(1), is(0L));
             }
 
             // the foreign key references the rebuilt (and renamed) event table

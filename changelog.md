@@ -97,6 +97,10 @@ API:
 - relay-core: the `postHandle` methods of all interceptors are invoked, even if one of them throws (the first
   exception is rethrown afterwards): previously, a failing interceptor skipped the remaining ones (e.g. an event
   already stored and acknowledged was not passed on to subscribers)
+- relay-example: search (NIP-50) is not supported anymore: `REQ`/`COUNT` messages with a `search` filter are refused
+  with `CLOSED` (`SearchUnsupportedInterceptor`), NIP-50 is not advertised in `supported_nips`, and the full-text
+  search table is dropped by migration V3. Removes the dependency on lingua (language detection) and
+  `CustomPostgresDialect`: use hibernate's `PostgreSQLDialect`
 
 ### Added
 - relay: `org.tbk.nostr.relay.default-limit` property
@@ -114,7 +118,7 @@ API:
   of hex text, replaces the 52 single-letter tag indexes with a single one (postgres: `(name, substr(value0, 1, 256))`,
   sqlite: `(name, value0)`), serves the NIP-01 order from the feed indexes `(created_at DESC, id)`,
   `(kind, created_at DESC, id)` and `(pubkey, kind, created_at DESC, id)`, adds `event.purged_at` with partial indexes
-  for purging, and computes the NIP-50 tsvector in a `BEFORE INSERT` trigger (postgres). The tables are rewritten:
+  for purging, and drops the full-text search table `event_nip50_meta_info`. The tables are rewritten:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
 
 ### Fixed

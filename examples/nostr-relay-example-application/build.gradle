@@ -18,8 +18,6 @@ dependencies {
 
     implementation "tools.jackson.jr:jackson-jr-all:${rootProject.ext.jacksonJrVersion}"
 
-    // lingua: language detection for NIP-50 support
-    implementation "com.github.pemistahl:lingua:${rootProject.ext.linguaVersion}"
 
     implementation 'io.projectreactor:reactor-core'
 

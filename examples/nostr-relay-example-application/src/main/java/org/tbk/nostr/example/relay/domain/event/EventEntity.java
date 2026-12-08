@@ -85,10 +85,6 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
     private Instant purgedAt;
 
-    @OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    @JoinColumn(name = "event_id", updatable = false)
-    private final List<EventNip50MetaInfoEntity> nip50MetaInfos = new ArrayList<>();
-
     /**
      * Creates a new {@link EventEntity} for the given {@link Event}.
      *

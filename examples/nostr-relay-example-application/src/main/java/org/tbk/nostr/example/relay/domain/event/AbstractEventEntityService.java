@@ -112,17 +112,6 @@ abstract class AbstractEventEntityService implements EventEntityService {
         }
     }
 
-    /**
-     * Inserts the meta info directly, instead of loading (and then saving) the whole event including its tags.
-     */
-    @Override
-    public void addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo) {
-        if (!events.existsById(EventEntityId.of(nip50EventMetaInfo.getEventId()))) {
-            throw new EntityNotFoundException("Unable to find event with id " + nip50EventMetaInfo.getEventId());
-        }
-        entityManager.persist(nip50EventMetaInfo);
-    }
-
     @Override
     public int purge(Instant deletedBefore, Instant expiredBefore, int limit) {
         if (limit <= 0) {
@@ -161,11 +150,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
                 .map(HexFormat.of()::parseHex)
                 .toList();
         for (List<byte[]> chunk : chunked(purgeableEventIdBytes, UPDATE_CHUNK_SIZE)) {
-            // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection,
-            // and its full-text search table (a virtual table) cannot have foreign keys at all.
-            entityManager.createNativeQuery("delete from event_nip50_meta_info where event_id in (:ids)")
-                    .setParameter("ids", chunk)
-                    .executeUpdate();
+            // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection
             entityManager.createNativeQuery("delete from event_tag where event_id in (:ids)")
                     .setParameter("ids", chunk)
                     .executeUpdate();
@@ -324,10 +309,8 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     protected Specification<EventEntity> fromFilter(Filter filter) {
-        return EventEntitySpecifications.fromFilter(filter).and(search(filter));
+        return EventEntitySpecifications.fromFilter(filter);
     }
-
-    protected abstract Specification<EventEntity> search(Filter filter);
 
     @Async
     @EventListener
