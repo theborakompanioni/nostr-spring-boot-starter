@@ -16,6 +16,7 @@ import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.proto.TagValue;
 import org.tbk.nostr.util.MoreEvents;
 
+import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
@@ -81,7 +82,13 @@ class NostrRelaySlowClientTest {
                     @Override
                     public void onError(WebSocket webSocket, Throwable error) {
                         log.info("slow client error: {}", error.toString());
-                        closeCode.complete(-1);
+                        // the jdk client reports 1006 via onClose only on a clean EOF: a connection torn down by
+                        // the server (e.g. reset) surfaces as an IOException here, which is an abnormal closure too
+                        if (error instanceof IOException) {
+                            closeCode.complete(1006);
+                        } else {
+                            closeCode.completeExceptionally(error);
+                        }
                     }
                 })
                 .get(10, TimeUnit.SECONDS);
@@ -114,7 +121,7 @@ class NostrRelaySlowClientTest {
         log.info("published {} events, max OK latency {} ms", published, maxOkMillis);
 
         // start reading: the session has been closed. the close frame (1008) cannot be delivered while the socket
-        // buffer of the client is full, hence the client sees an abnormal closure (1006) most of the time
+        // buffer of the client might be full, hence the client can also see an abnormal closure (1006)
         slow.request(Long.MAX_VALUE);
         Integer code = closeCode.get(60, TimeUnit.SECONDS);
         log.info("slow client: close code {}, received {} chars", code, received.get());
