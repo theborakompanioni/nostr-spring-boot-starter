@@ -236,7 +236,7 @@ public final class EventEntitySpecifications {
                 .map(EventEntitySpecifications::isCreatedBeforeInclusive)
                 .orElseGet(EventEntitySpecifications::empty);
 
-        return Specification.allOf(
+        Specification<EventEntity> specification = Specification.allOf(
                 idsSpecification,
                 authorsSpecification,
                 kindsSpecification,
@@ -244,6 +244,13 @@ public final class EventEntitySpecifications {
                 sinceSpecification,
                 untilSpecification
         );
+
+        // an empty filter matches all events: return an explicit predicate, as a missing (null) predicate would be
+        // ignored when combined with other filters via `Specification.anyOf` (and would not match all events then).
+        return (root, query, cb) -> {
+            Predicate predicate = specification.toPredicate(root, query, cb);
+            return predicate != null ? predicate : cb.conjunction();
+        };
     }
 
     static Specification<EventEntity> searchSqlite(Nip50SearchTerm term) {

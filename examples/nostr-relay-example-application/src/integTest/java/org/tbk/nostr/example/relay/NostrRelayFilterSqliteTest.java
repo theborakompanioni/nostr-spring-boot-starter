@@ -34,4 +34,9 @@ class NostrRelayFilterSqliteTest {
     void itShouldAcceptAndFindEventsWithLargeTagValues() {
         NostrRelayFilterTestBase.itShouldAcceptAndFindEventsWithLargeTagValues(nostrTemplate);
     }
+
+    @Test
+    void itShouldMatchAllEventsWithEmptyFilter() {
+        NostrRelayFilterTestBase.itShouldMatchAllEventsWithEmptyFilter(nostrTemplate);
+    }
 }

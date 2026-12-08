@@ -186,4 +186,25 @@ final class NostrRelayFilterTestBase {
                 .build();
         assertThat(fetch(nostrTemplate, filter), contains(event));
     }
+
+    /**
+     * An empty filter matches all events - also when combined with other filters.
+     */
+    static void itShouldMatchAllEventsWithEmptyFilter(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        Event older = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "older").setCreatedAt(1_000_000_000L));
+        Event newest = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "newest").setCreatedAt(9_000_000_000L));
+        sendAll(nostrTemplate, List.of(older, newest));
+
+        List<Event> events = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
+                        .setId(MoreSubscriptionIds.random().getId())
+                        .addFilters(Filter.newBuilder().addIds(older.getId()).build())
+                        .addFilters(Filter.newBuilder().build())
+                        .build())
+                .collectList()
+                .blockOptional(Duration.ofSeconds(10))
+                .orElseThrow();
+
+        assertThat(events, hasItems(newest, older));
+    }
 }
