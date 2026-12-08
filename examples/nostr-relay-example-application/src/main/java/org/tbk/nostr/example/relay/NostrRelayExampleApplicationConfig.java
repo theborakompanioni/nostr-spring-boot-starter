@@ -7,7 +7,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.example.relay.impl.ExampleConnectionEstablishedHandler;
 import org.tbk.nostr.example.relay.impl.NostrSupportService;
@@ -36,8 +35,8 @@ class NostrRelayExampleApplicationConfig {
     }
 
     @Bean
-    NostrSupportService nipSupportService(EventEntityService eventEntityService, ThreadPoolTaskExecutor asyncThreadPoolTaskExecutor) {
-        return new NostrSupportService(eventEntityService, asyncThreadPoolTaskExecutor);
+    NostrSupportService nipSupportService(EventEntityService eventEntityService) {
+        return new NostrSupportService(eventEntityService);
     }
 
     @Bean

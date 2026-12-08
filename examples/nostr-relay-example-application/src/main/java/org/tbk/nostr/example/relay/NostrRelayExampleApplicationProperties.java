@@ -134,10 +134,19 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
         private static final int MAX_POOL_SIZE_DEFAULT = 1;
 
+        private static final int QUEUE_CAPACITY_DEFAULT = 10_000;
+
         private Integer maxPoolSize;
+
+        // tasks submitted while the queue is full are run by the submitting thread (back pressure)
+        private Integer queueCapacity;
 
         public int getMaxPoolSize() {
             return Optional.ofNullable(maxPoolSize).orElse(MAX_POOL_SIZE_DEFAULT);
+        }
+
+        public int getQueueCapacity() {
+            return Optional.ofNullable(queueCapacity).orElse(QUEUE_CAPACITY_DEFAULT);
         }
 
         @Override
@@ -152,6 +161,10 @@ public class NostrRelayExampleApplicationProperties implements Validator {
             if (properties.getMaxPoolSize() <= 0) {
                 String errorMessage = "'maxPoolSize' must be greater than zero";
                 errors.rejectValue("maxPoolSize", "maxPoolSize.invalid", errorMessage);
+            }
+            if (properties.getQueueCapacity() <= 0) {
+                String errorMessage = "'queueCapacity' must be greater than zero";
+                errors.rejectValue("queueCapacity", "queueCapacity.invalid", errorMessage);
             }
         }
     }

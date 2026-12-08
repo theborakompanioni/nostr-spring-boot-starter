@@ -2,11 +2,9 @@ package org.tbk.nostr.example.relay.impl;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
 import lombok.NonNull;
-import org.springframework.beans.factory.DisposableBean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.UncategorizedDataAccessException;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.sqlite.SQLiteException;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
@@ -24,23 +22,18 @@ import org.tbk.nostr.relay.nip40.Nip40Support;
 import org.tbk.nostr.relay.nip9.Nip9Support;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Scheduler;
-import reactor.core.scheduler.Schedulers;
 
 import java.time.Instant;
 import java.util.Collection;
 
 import static java.util.Objects.requireNonNull;
 
-public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Support, Nip40Support, DisposableBean {
+public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Support, Nip40Support {
 
     private final EventEntityService eventEntityService;
 
-    private final Scheduler asyncScheduler;
-
-    public NostrSupportService(EventEntityService eventEntityService, ThreadPoolTaskExecutor asyncThreadPoolTaskExecutor) {
+    public NostrSupportService(EventEntityService eventEntityService) {
         this.eventEntityService = requireNonNull(eventEntityService);
-        this.asyncScheduler = Schedulers.fromExecutor(requireNonNull(asyncThreadPoolTaskExecutor));
     }
 
     @Override
@@ -167,12 +160,5 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
                 .and(EventEntitySpecifications.hasKind(kind))
                 .and(EventEntitySpecifications.isCreatedBeforeInclusive(createdAt))
                 .and(EventEntitySpecifications.isNotDeleted());
-    }
-
-    @Override
-    public void destroy() throws Exception {
-        if (asyncScheduler != null) {
-            asyncScheduler.dispose();
-        }
     }
 }

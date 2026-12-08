@@ -13,6 +13,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Duration;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
 
 @Slf4j
 @EnableAsync
@@ -34,7 +35,11 @@ class NostrRelayExampleAsyncConfig implements AsyncConfigurer {
         threadPoolTaskExecutor.setThreadNamePrefix("tbk-async-");
         threadPoolTaskExecutor.setCorePoolSize(1);
         threadPoolTaskExecutor.setMaxPoolSize(properties.getAsyncExecutor().getMaxPoolSize());
-        threadPoolTaskExecutor.setQueueCapacity(Integer.MAX_VALUE);
+        // a bounded queue: an unbounded queue grows without limit if tasks are submitted faster than they complete
+        // (and the pool would never grow beyond its core size). If the queue is full, the submitting thread runs
+        // the task itself, which slows down producers instead of rejecting (and failing) the task.
+        threadPoolTaskExecutor.setQueueCapacity(properties.getAsyncExecutor().getQueueCapacity());
+        threadPoolTaskExecutor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         threadPoolTaskExecutor.setDaemon(false);
         threadPoolTaskExecutor.setWaitForTasksToCompleteOnShutdown(true);
         threadPoolTaskExecutor.setAwaitTerminationSeconds((int) Duration.ofMinutes(2).toSeconds());

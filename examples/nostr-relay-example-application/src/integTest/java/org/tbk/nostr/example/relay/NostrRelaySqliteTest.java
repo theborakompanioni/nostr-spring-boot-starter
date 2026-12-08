@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
@@ -18,8 +19,10 @@ import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ThreadPoolExecutor;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -41,9 +44,20 @@ class NostrRelaySqliteTest {
         assertThat(dataSource.unwrap(HikariDataSource.class).getConnectionInitSql(), is("PRAGMA optimize=0x10002"));
     }
 
+    @Autowired
+    private ThreadPoolTaskExecutor asyncThreadPoolTaskExecutor;
+
     @Test
     void itShouldLoadProperties() {
         assertThat(applicationProperties.getAsyncExecutor().getMaxPoolSize(), is(1));
+        assertThat(applicationProperties.getAsyncExecutor().getQueueCapacity(), is(10_000));
+    }
+
+    @Test
+    void itShouldUseBoundedAsyncExecutorQueue() {
+        assertThat(asyncThreadPoolTaskExecutor.getQueueCapacity(), is(10_000));
+        assertThat(asyncThreadPoolTaskExecutor.getThreadPoolExecutor().getRejectedExecutionHandler(),
+                is(instanceOf(ThreadPoolExecutor.CallerRunsPolicy.class)));
     }
 
     @Test
