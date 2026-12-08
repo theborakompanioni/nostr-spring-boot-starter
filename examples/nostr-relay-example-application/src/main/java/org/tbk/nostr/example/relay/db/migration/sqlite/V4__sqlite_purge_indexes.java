@@ -8,9 +8,13 @@ import java.sql.PreparedStatement;
 import java.util.List;
 
 /**
- * Adds partial indexes on {@code event(deleted_at)} and {@code event(expires_at)}, so that deleted and expired events
- * can be found (and purged) without scanning the whole table. Being partial, the indexes only contain the (few) rows
- * that are actually deleted or have an expiration, and do not need to be updated on most inserts.
+ * Prepares purging deleted and expired events:
+ * <ul>
+ *     <li>Adds column {@code event.purged_at}: set when the content of an event has been removed.</li>
+ *     <li>Adds partial indexes on {@code event(deleted_at)} and {@code event(expires_at)}, so that purgeable events
+ *     can be found without scanning the whole table. Being partial, the indexes only contain the (few) rows that are
+ *     actually deleted or have an expiration (and have not been purged yet), and are not updated on most inserts.</li>
+ * </ul>
  */
 @Component
 public class V4__sqlite_purge_indexes extends BaseJavaMigration {
@@ -26,8 +30,9 @@ public class V4__sqlite_purge_indexes extends BaseJavaMigration {
 
     private List<String> sql() {
         return List.of(
-                "create index if not exists idx_event_deleted_at ON event (deleted_at) WHERE deleted_at IS NOT NULL",
-                "create index if not exists idx_event_expires_at ON event (expires_at) WHERE expires_at IS NOT NULL"
+                "alter table event add column purged_at integer",
+                "create index if not exists idx_event_deleted_at ON event (deleted_at) WHERE deleted_at IS NOT NULL AND purged_at IS NULL",
+                "create index if not exists idx_event_expires_at ON event (expires_at) WHERE expires_at IS NOT NULL AND purged_at IS NULL"
         );
     }
 }

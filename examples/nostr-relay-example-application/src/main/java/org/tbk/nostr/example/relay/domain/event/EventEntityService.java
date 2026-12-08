@@ -87,11 +87,14 @@ public interface EventEntityService {
     void addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo);
 
     /**
-     * Permanently removes (at most {@code limit}) events that have been marked as deleted before {@code deletedBefore}
-     * or that expired before {@code expiredBefore}. Deletion events (kind 5) are never removed, as they prevent
-     * deleted events from being accepted again.
+     * Purges (at most {@code limit}) events that have been marked as deleted before {@code deletedBefore} or that
+     * expired before {@code expiredBefore}: their content, tags and full-text search info are removed permanently.
      *
-     * @return the number of removed events
+     * <p>A tombstone of each event (id, pubkey, kind, timestamps and signature) is kept: it prevents the same event from
+     * being accepted (and served) again, e.g. older versions of replaceable events or events deleted via NIP-09.
+     * Deletion events (kind 5) are never purged, as they prevent deleted events from being accepted again.
+     *
+     * @return the number of purged events
      */
     int purge(Instant deletedBefore, Instant expiredBefore, int limit);
 }

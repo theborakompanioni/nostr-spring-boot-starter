@@ -68,6 +68,11 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
     private Instant expiresAt;
 
+    // set when the content of a deleted or expired event has been removed (only a tombstone is left)
+    @Column(name = "purged_at", insertable = false, updatable = false)
+    @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
+    private Instant purgedAt;
+
     @OneToMany(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
     @JoinColumn(name = "event_id", updatable = false)
     private final List<EventNip50MetaInfoEntity> nip50MetaInfos = new ArrayList<>();
@@ -98,6 +103,10 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
 
     public boolean isDeleted() {
         return deletedAt != null;
+    }
+
+    public boolean isPurged() {
+        return purgedAt != null;
     }
 
     public boolean isExpired(Instant now) {

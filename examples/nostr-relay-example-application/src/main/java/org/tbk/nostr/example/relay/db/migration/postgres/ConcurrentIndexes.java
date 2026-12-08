@@ -11,7 +11,11 @@ import java.sql.Statement;
  * run in a transaction (see {@link org.flywaydb.core.api.migration.JavaMigration#canExecuteInTransaction()}).
  *
  * <p>A failed (or interrupted) concurrent index build leaves an INVALID index behind, which {@code IF NOT EXISTS}
- * would silently accept. Such leftovers are dropped first, so that a failed migration can simply be run again.
+ * would silently accept. Such leftovers are dropped first, so that a failed migration can be run again.
+ *
+ * <p>Note: If a non-transactional migration fails with an exception (e.g. a lock timeout), Flyway records it as failed
+ * and refuses to start until {@code flyway repair} has been run. The migrations using this class are idempotent,
+ * i.e. they can safely be run again after the repair.
  */
 final class ConcurrentIndexes {
 

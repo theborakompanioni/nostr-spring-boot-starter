@@ -54,15 +54,18 @@ class PostgresMigrationsTest {
             // on a single connection: disable sequential scans, which would be cheaper on (almost) empty tables
             String plan = jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
                 try (Statement statement = connection.createStatement()) {
+                    // generic plan of a prepared statement, like the queries issued by hibernate (bound parameters)
                     statement.execute("set enable_seqscan = off");
+                    statement.execute("set plan_cache_mode = force_generic_plan");
+                    statement.execute("prepare purge_query(bigint, integer, integer) as select e.id from event e where e.%s < $1 and e.purged_at is null and e.kind <> $2 limit $3".formatted(column));
                     StringBuilder result = new StringBuilder();
-                    try (ResultSet resultSet = statement.executeQuery(
-                            "explain select e.id from event e where e.%s < 1 and e.kind <> 5 limit 1000".formatted(column))) {
+                    try (ResultSet resultSet = statement.executeQuery("explain execute purge_query(null, null, null)")) {
                         while (resultSet.next()) {
                             result.append(resultSet.getString(1)).append('\n');
                         }
                     } finally {
-                        statement.execute("reset enable_seqscan");
+                        statement.execute("deallocate all");
+                        statement.execute("reset all");
                     }
                     return result.toString();
                 }

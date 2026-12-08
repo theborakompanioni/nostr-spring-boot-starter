@@ -41,8 +41,16 @@ final class NostrRelayPurgeTestBase {
         return Instant.now();
     }
 
-    private static boolean exists(EventEntityService service, Event event) {
-        return service.findById(EventId.of(event)).isPresent();
+    private static Instant future() {
+        return now().plusSeconds(60);
+    }
+
+    private static EventEntity find(EventEntityService service, Event event) {
+        return service.findById(EventId.of(event)).orElseThrow();
+    }
+
+    private static boolean isPurged(EventEntityService service, Event event) {
+        return find(service, event).isPurged();
     }
 
     private static long count(JdbcTemplate jdbcTemplate, String table, Event event) {
@@ -56,7 +64,7 @@ final class NostrRelayPurgeTestBase {
         return event;
     }
 
-    static void itShouldPurgeDeletedEventsIncludingDependentRows(EventEntityService service, JdbcTemplate jdbcTemplate) {
+    static void itShouldPurgeDeletedEventsKeepingTombstones(EventEntityService service, JdbcTemplate jdbcTemplate) {
         Signer signer = SimpleSigner.random();
         Event deleted = createTextNote(service, signer, "deleted");
         Event kept = createTextNote(service, signer, "kept");
@@ -67,19 +75,29 @@ final class NostrRelayPurgeTestBase {
         assertThat(count(jdbcTemplate, "event_tag", deleted), is(1L));
         assertThat(count(jdbcTemplate, "event_nip50_meta_info", deleted), is(1L));
 
-        // deleted after the cutoff: must be kept
+        // deleted after the cutoff: must not be purged yet
         Instant cutoff = now().minusSeconds(60);
         service.purge(cutoff, cutoff, 1_000);
-        assertThat(exists(service, deleted), is(true));
+        assertThat(isPurged(service, deleted), is(false));
 
-        Instant future = now().plusSeconds(60);
-        assertThat(service.purge(future, Instant.EPOCH, 1_000), is(greaterThanOrEqualTo(1)));
+        assertThat(service.purge(future(), Instant.EPOCH, 1_000), is(greaterThanOrEqualTo(1)));
 
-        assertThat(exists(service, deleted), is(false));
+        EventEntity tombstone = find(service, deleted);
+        assertThat(tombstone.isPurged(), is(true));
+        assertThat(tombstone.isDeleted(), is(true));
+        assertThat(tombstone.getContent(), is(""));
+        assertThat(tombstone.getTags(), is(empty()));
         assertThat(count(jdbcTemplate, "event_tag", deleted), is(0L));
         assertThat(count(jdbcTemplate, "event_nip50_meta_info", deleted), is(0L));
 
-        assertThat(exists(service, kept), is(true));
+        // purged events are not purged again
+        Instant purgedAt = tombstone.getPurgedAt();
+        service.purge(future(), Instant.EPOCH, 1_000);
+        assertThat(find(service, deleted).getPurgedAt(), is(purgedAt));
+
+        EventEntity keptEntity = find(service, kept);
+        assertThat(keptEntity.isPurged(), is(false));
+        assertThat(keptEntity.getContent(), is("kept"));
         assertThat(count(jdbcTemplate, "event_tag", kept), is(1L));
         assertThat(count(jdbcTemplate, "event_nip50_meta_info", kept), is(1L));
     }
@@ -96,9 +114,10 @@ final class NostrRelayPurgeTestBase {
 
         assertThat(service.purge(Instant.EPOCH, now, 1_000), is(greaterThanOrEqualTo(1)));
 
-        assertThat(exists(service, expired), is(false));
-        assertThat(exists(service, expiresLater), is(true));
-        assertThat(exists(service, neverExpires), is(true));
+        assertThat(isPurged(service, expired), is(true));
+        assertThat(find(service, expired).getContent(), is(""));
+        assertThat(isPurged(service, expiresLater), is(false));
+        assertThat(isPurged(service, neverExpires), is(false));
     }
 
     static void itShouldNeverPurgeDeletionEvents(EventEntityService service) {
@@ -112,11 +131,11 @@ final class NostrRelayPurgeTestBase {
         // ... and must not be purged even if expired
         service.markExpiresAt(EventId.of(deletionEvent), now().minusSeconds(10));
 
-        Instant future = now().plusSeconds(60);
-        service.purge(future, future, 1_000);
+        service.purge(future(), future(), 1_000);
 
-        assertThat(exists(service, event), is(false));
-        assertThat(exists(service, deletionEvent), is(true));
+        assertThat(isPurged(service, event), is(true));
+        assertThat(isPurged(service, deletionEvent), is(false));
+        assertThat(find(service, deletionEvent).getTags(), hasSize(1));
     }
 
     static void itShouldPurgeInBatches(EventEntityService service) {
@@ -126,7 +145,7 @@ final class NostrRelayPurgeTestBase {
                 .toList();
         service.markDeleted(signer.getPublicKey(), EventEntitySpecifications.hasPubkey(signer.getPublicKey()));
 
-        Instant future = now().plusSeconds(60);
+        Instant future = future();
         assertThat("respects the limit", service.purge(future, future, 2), is(2));
 
         // the job runs batches until no more events are found
@@ -134,64 +153,133 @@ final class NostrRelayPurgeTestBase {
         long purged = new EventPurgeJob(service, Duration.ZERO, 2, clock).purge();
         assertThat(purged, is(greaterThanOrEqualTo(3L)));
 
-        events.forEach(it -> assertThat(exists(service, it), is(false)));
+        events.forEach(it -> assertThat(isPurged(service, it), is(true)));
     }
 
     /**
-     * An addressable event deleted via its coordinates ("a" tag) must stay deleted, even after it has been
-     * purged and is published again.
+     * Purged events (deleted via id or coordinates, or expired) must not be accepted (and served) again.
      */
-    static void itShouldNotAcceptPurgedEventDeletedByCoordinatesAgain(NostrTemplate nostrTemplate, EventEntityService service) {
+    static void itShouldNotAcceptPurgedEventsAgain(NostrTemplate nostrTemplate, EventEntityService service) {
         Signer signer = SimpleSigner.random();
-        String dTag = "purge-test-" + System.nanoTime();
         Instant createdAt = now().minusSeconds(60);
+
+        Event textNote = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "deleted by id")
+                .setCreatedAt(createdAt.getEpochSecond()));
+        String dTag = "purge-test-" + System.nanoTime();
         Event addressable = MoreEvents.finalize(signer, Nip1.createAddressableEvent(signer.getPublicKey(), "addressable", dTag)
                 .setCreatedAt(createdAt.getEpochSecond()));
         Event replaceable = MoreEvents.finalize(signer, Nip1.createReplaceableEvent(signer.getPublicKey(), "replaceable")
                 .setCreatedAt(createdAt.getEpochSecond()));
+        Event expiring = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "expired")
+                .setCreatedAt(createdAt.getEpochSecond()));
 
-        send(nostrTemplate, addressable);
-        send(nostrTemplate, replaceable);
-        send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForAddressableEvent(signer.getPublicKey(), addressable.getKind(), dTag)));
-        send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForReplaceableEvent(signer.getPublicKey(), replaceable.getKind())));
+        List.of(textNote, addressable, replaceable, expiring).forEach(it -> assertThat(send(nostrTemplate, it).getSuccess(), is(true)));
+        assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(textNote))).getSuccess(), is(true));
+        assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForAddressableEvent(signer.getPublicKey(), addressable.getKind(), dTag))).getSuccess(), is(true));
+        assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForReplaceableEvent(signer.getPublicKey(), replaceable.getKind()))).getSuccess(), is(true));
+        service.markExpiresAt(EventId.of(expiring), now().minusSeconds(1));
 
         // deletion is handled asynchronously
-        awaitDeleted(service, addressable);
-        Instant future = now().plusSeconds(60);
-        service.purge(future, future, 1_000);
-        assertThat(exists(service, addressable), is(false));
-
-        send(nostrTemplate, addressable);
-        send(nostrTemplate, replaceable);
+        awaitDeleted(service, textNote);
         awaitDeleted(service, addressable);
         awaitDeleted(service, replaceable);
 
+        service.purge(future(), future(), 1_000);
+        List.of(textNote, addressable, replaceable, expiring).forEach(it -> assertThat(isPurged(service, it), is(true)));
+
+        for (Event event : List.of(textNote, addressable, replaceable, expiring)) {
+            OkResponse ok = send(nostrTemplate, event);
+            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+        }
+
+        assertThat(fetchByAuthor(nostrTemplate, signer), is(empty()));
+    }
+
+    /**
+     * An older version of a replaceable event must not be accepted again after it has been purged - even if the
+     * newer version has been deleted afterwards.
+     */
+    static void itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain(NostrTemplate nostrTemplate, EventEntityService service) {
+        Signer signer = SimpleSigner.random();
+        Instant createdAt = now().minusSeconds(60);
+        Event v1 = MoreEvents.finalize(signer, Nip1.createReplaceableEvent(signer.getPublicKey(), "v1")
+                .setCreatedAt(createdAt.getEpochSecond()));
+        Event v2 = MoreEvents.finalize(signer, Nip1.createReplaceableEvent(signer.getPublicKey(), "v2")
+                .setCreatedAt(createdAt.getEpochSecond() + 1));
+
+        assertThat(send(nostrTemplate, v1).getSuccess(), is(true));
+        assertThat(send(nostrTemplate, v2).getSuccess(), is(true));
+        assertThat("v1 has been replaced", find(service, v1).isDeleted(), is(true));
+
+        service.purge(future(), future(), 1_000);
+        assertThat(isPurged(service, v1), is(true));
+
+        // delete v2 by its id
+        assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(v2))).getSuccess(), is(true));
+        awaitDeleted(service, v2);
+
+        OkResponse ok = send(nostrTemplate, v1);
+        assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+        assertThat(fetchByAuthor(nostrTemplate, signer).stream().filter(it -> it.getKind() == v1.getKind()).toList(), is(empty()));
+    }
+
+    /**
+     * Sending the current version of a replaceable event again must not delete it.
+     */
+    static void itShouldKeepCurrentReplaceableEventWhenSentAgain(NostrTemplate nostrTemplate, EventEntityService service) {
+        Signer signer = SimpleSigner.random();
+        Event replaceable = MoreEvents.finalize(signer, Nip1.createReplaceableEvent(signer.getPublicKey(), "current"));
+        String dTag = "current-" + System.nanoTime();
+        Event addressable = MoreEvents.finalize(signer, Nip1.createAddressableEvent(signer.getPublicKey(), "current", dTag));
+
+        for (Event event : List.of(replaceable, addressable)) {
+            assertThat(send(nostrTemplate, event).getSuccess(), is(true));
+            OkResponse ok = send(nostrTemplate, event);
+            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+            assertThat(find(service, event).isDeleted(), is(false));
+        }
+
+        assertThat(fetchByAuthor(nostrTemplate, signer), containsInAnyOrder(replaceable, addressable));
+    }
+
+    /**
+     * Newer versions of an event deleted via its coordinates must still be accepted.
+     */
+    static void itShouldAcceptNewerVersionAfterDeletionByCoordinates(NostrTemplate nostrTemplate, EventEntityService service) {
+        Signer signer = SimpleSigner.random();
+        String dTag = "newer-" + System.nanoTime();
+        Event addressable = MoreEvents.finalize(signer, Nip1.createAddressableEvent(signer.getPublicKey(), "old", dTag)
+                .setCreatedAt(now().minusSeconds(60).getEpochSecond()));
+        assertThat(send(nostrTemplate, addressable).getSuccess(), is(true));
+        assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForAddressableEvent(signer.getPublicKey(), addressable.getKind(), dTag))).getSuccess(), is(true));
+        awaitDeleted(service, addressable);
+
+        Event newer = MoreEvents.finalize(signer, Nip1.createAddressableEvent(signer.getPublicKey(), "newer", dTag)
+                .setCreatedAt(now().plusSeconds(10).getEpochSecond()));
+        assertThat(send(nostrTemplate, newer).getSuccess(), is(true));
+        assertThat(find(service, newer).isDeleted(), is(false));
+    }
+
+    private static List<Event> fetchByAuthor(NostrTemplate nostrTemplate, Signer signer) {
         Filter filter = Filter.newBuilder()
-                .addAuthors(addressable.getPubkey())
-                .addKinds(addressable.getKind())
-                .addKinds(replaceable.getKind())
+                .addAuthors(MoreEvents.createFinalizedTextNote(signer, "").getPubkey())
                 .build();
-        List<Event> events = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
+        return nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(filter)
                         .build())
                 .collectList()
                 .blockOptional(Duration.ofSeconds(10))
-                .orElseThrow();
-        assertThat(events, is(empty()));
-
-        // newer versions published after the deletion must still be accepted
-        Event newerAddressable = MoreEvents.finalize(signer, Nip1.createAddressableEvent(signer.getPublicKey(), "newer", dTag)
-                .setCreatedAt(now().plusSeconds(10).getEpochSecond()));
-        send(nostrTemplate, newerAddressable);
-        assertThat(service.findById(EventId.of(newerAddressable)).orElseThrow().isDeleted(), is(false));
+                .orElseThrow()
+                .stream()
+                .filter(it -> it.getKind() != 5)
+                .toList();
     }
 
-    private static void send(NostrTemplate nostrTemplate, Event event) {
-        OkResponse ok = nostrTemplate.send(event)
+    private static OkResponse send(NostrTemplate nostrTemplate, Event event) {
+        return nostrTemplate.send(event)
                 .blockOptional(Duration.ofSeconds(10))
                 .orElseThrow();
-        assertThat(ok.getMessage(), ok.getSuccess(), is(true));
     }
 
     private static void awaitDeleted(EventEntityService service, Event event) {

@@ -129,7 +129,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
         // two separate queries (instead of a single query with "or"), so that each can use its (partial) index
         Set<String> purgeableEventIds = new LinkedHashSet<>(entityManager.createQuery("""
                         select e.id.id from EventEntity e
-                        where e.deletedAt < :deletedBefore and e.kind <> :kindDeletion""", String.class)
+                        where e.deletedAt < :deletedBefore and e.purgedAt is null and e.kind <> :kindDeletion""", String.class)
                 .setParameter("deletedBefore", deletedBefore)
                 .setParameter("kindDeletion", Kinds.kindDeletion.getValue())
                 .setMaxResults(limit)
@@ -138,7 +138,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
         if (purgeableEventIds.size() < limit) {
             purgeableEventIds.addAll(entityManager.createQuery("""
                             select e.id.id from EventEntity e
-                            where e.expiresAt < :expiredBefore and e.kind <> :kindDeletion""", String.class)
+                            where e.expiresAt < :expiredBefore and e.purgedAt is null and e.kind <> :kindDeletion""", String.class)
                     .setParameter("expiredBefore", expiredBefore)
                     .setParameter("kindDeletion", Kinds.kindDeletion.getValue())
                     .setMaxResults(limit - purgeableEventIds.size())
@@ -149,6 +149,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
             return 0;
         }
 
+        long purgedAtMillis = Instant.now().toEpochMilli();
         int purged = 0;
         for (List<String> chunk : chunked(List.copyOf(purgeableEventIds), UPDATE_CHUNK_SIZE)) {
             // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection,
@@ -159,7 +160,10 @@ abstract class AbstractEventEntityService implements EventEntityService {
             entityManager.createNativeQuery("delete from event_tag where event_id in (:ids)")
                     .setParameter("ids", chunk)
                     .executeUpdate();
-            purged += entityManager.createNativeQuery("delete from event where id in (:ids)")
+            // the event row itself is kept (as tombstone): it rejects the same event from being stored again,
+            // and keeps older versions of replaceable events from being accepted again.
+            purged += entityManager.createNativeQuery("update event set content = '', purged_at = :purgedAt where id in (:ids)")
+                    .setParameter("purgedAt", purgedAtMillis)
                     .setParameter("ids", chunk)
                     .executeUpdate();
         }
@@ -203,9 +207,10 @@ abstract class AbstractEventEntityService implements EventEntityService {
         if (ids.isEmpty()) {
             return List.of();
         }
-        Map<EventEntityId, EventEntity> byId = events.findAll(EventEntitySpecifications.hasIdIn(ids.stream()
+        // events might have been deleted (or expired) since their ids have been queried
+        Map<EventEntityId, EventEntity> byId = events.findAll(notDeletedNorExpired(EventEntitySpecifications.hasIdIn(ids.stream()
                         .map(EventEntityId::getId)
-                        .toList())).stream()
+                        .toList()))).stream()
                 .collect(Collectors.toMap(EventEntity::getId, it -> it, (a, b) -> a));
 
         return ids.stream()

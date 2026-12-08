@@ -45,10 +45,16 @@ class NostrRelaySqliteTest {
              java.sql.Statement statement = connection.createStatement()) {
             for (String column : List.of("deleted_at", "expires_at")) {
                 StringBuilder plan = new StringBuilder();
-                try (java.sql.ResultSet resultSet = statement.executeQuery(
-                        "explain query plan select e.id from event e where e.%s < 1 and e.kind <> 5 limit 1000".formatted(column))) {
-                    while (resultSet.next()) {
-                        plan.append(resultSet.getString("detail")).append('\n');
+                // with bound parameters, like the queries issued by hibernate
+                try (java.sql.PreparedStatement prepared = connection.prepareStatement(
+                        "explain query plan select e.id from event e where e.%s < ? and e.purged_at is null and e.kind <> ? limit ?".formatted(column))) {
+                    prepared.setLong(1, 1L);
+                    prepared.setInt(2, 5);
+                    prepared.setInt(3, 1000);
+                    try (java.sql.ResultSet resultSet = prepared.executeQuery()) {
+                        while (resultSet.next()) {
+                            plan.append(resultSet.getString("detail")).append('\n');
+                        }
                     }
                 }
                 assertThat(plan.toString(), plan.toString().contains("USING INDEX idx_event_%s".formatted(column)), is(true));

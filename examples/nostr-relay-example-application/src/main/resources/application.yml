@@ -43,7 +43,7 @@ org.tbk.nostr.example.relay:
   purge:
     enabled: true
     interval: 1h # how often to look for deleted or expired events
-    retention: 1d # how long deleted or expired events are kept before being removed permanently
+    retention: 1d # how long deleted or expired events are kept before their content is removed (a tombstone is kept)
     batch-size: 1000
 
 org.tbk.nostr.relay:

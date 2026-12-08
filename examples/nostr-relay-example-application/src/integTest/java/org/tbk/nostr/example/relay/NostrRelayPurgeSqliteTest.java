@@ -24,8 +24,8 @@ class NostrRelayPurgeSqliteTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void itShouldPurgeDeletedEventsIncludingDependentRows() {
-        NostrRelayPurgeTestBase.itShouldPurgeDeletedEventsIncludingDependentRows(eventEntityService, jdbcTemplate);
+    void itShouldPurgeDeletedEventsKeepingTombstones() {
+        NostrRelayPurgeTestBase.itShouldPurgeDeletedEventsKeepingTombstones(eventEntityService, jdbcTemplate);
     }
 
     @Test
@@ -44,7 +44,22 @@ class NostrRelayPurgeSqliteTest {
     }
 
     @Test
-    void itShouldNotAcceptPurgedEventDeletedByCoordinatesAgain() {
-        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedEventDeletedByCoordinatesAgain(nostrTemplate, eventEntityService);
+    void itShouldNotAcceptPurgedEventsAgain() {
+        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedEventsAgain(nostrTemplate, eventEntityService);
+    }
+
+    @Test
+    void itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain() {
+        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain(nostrTemplate, eventEntityService);
+    }
+
+    @Test
+    void itShouldKeepCurrentReplaceableEventWhenSentAgain() {
+        NostrRelayPurgeTestBase.itShouldKeepCurrentReplaceableEventWhenSentAgain(nostrTemplate, eventEntityService);
+    }
+
+    @Test
+    void itShouldAcceptNewerVersionAfterDeletionByCoordinates() {
+        NostrRelayPurgeTestBase.itShouldAcceptNewerVersionAfterDeletionByCoordinates(nostrTemplate, eventEntityService);
     }
 }

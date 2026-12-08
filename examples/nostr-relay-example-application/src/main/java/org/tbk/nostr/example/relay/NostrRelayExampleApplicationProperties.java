@@ -185,7 +185,8 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
     /**
      * Deleted and expired events are not served, but kept in the database (marked as deleted/expired). If enabled,
-     * they are periodically removed permanently after the given retention period.
+     * their content, tags and full-text search info are periodically removed after the given retention period
+     * (a small tombstone of each event is kept, so that the same events are not accepted again).
      */
     @Getter
     @NoArgsConstructor
