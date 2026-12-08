@@ -192,8 +192,10 @@ final class NostrRelayFilterTestBase {
      */
     static void itShouldMatchAllEventsWithEmptyFilter(NostrTemplate nostrTemplate) {
         Signer signer = SimpleSigner.random();
-        Event older = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "older").setCreatedAt(1_000_000_000L));
-        Event newest = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "newest").setCreatedAt(9_000_000_000L));
+        // far in the future and unique: both events must be among the newest events, regardless of existing data
+        long createdAt = 9_000_000_000L + random.nextInt(1_000_000_000);
+        Event older = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "older").setCreatedAt(createdAt));
+        Event newest = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "newest").setCreatedAt(createdAt + 1));
         sendAll(nostrTemplate, List.of(older, newest));
 
         List<Event> events = nostrTemplate.fetchEvents(ReqRequest.newBuilder()

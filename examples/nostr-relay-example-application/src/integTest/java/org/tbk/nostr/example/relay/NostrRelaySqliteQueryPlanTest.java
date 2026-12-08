@@ -136,13 +136,20 @@ class NostrRelaySqliteQueryPlanTest {
         jdbcTemplate.execute("PRAGMA optimize=0x10002");
         CapturingStatementInspector.clear();
 
-        String plan = queryPlanOf(Filter.newBuilder()
-                .addKinds(1)
-                .addKinds(6)
-                .addKinds(7)
-                .addTags(TagFilter.newBuilder().setName("e").addValues("00".repeat(32)))
-                .setLimit(100)
-                .build());
+        String plan;
+        try {
+            plan = queryPlanOf(Filter.newBuilder()
+                    .addKinds(1)
+                    .addKinds(6)
+                    .addKinds(7)
+                    .addTags(TagFilter.newBuilder().setName("e").addValues("00".repeat(32)))
+                    .setLimit(100)
+                    .build());
+        } finally {
+            // do not influence the plans of other tests
+            jdbcTemplate.execute("DELETE FROM sqlite_stat1");
+            jdbcTemplate.execute("ANALYZE sqlite_schema");
+        }
 
         assertThat(plan, containsString("idx_event_tag_name_value0"));
         assertThat(plan, not(containsString("SCAN ee1_0")));
