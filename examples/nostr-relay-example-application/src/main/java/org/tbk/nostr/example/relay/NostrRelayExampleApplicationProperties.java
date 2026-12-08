@@ -11,6 +11,7 @@ import org.springframework.validation.ValidationUtils;
 import org.springframework.validation.Validator;
 
 import javax.annotation.Nullable;
+import java.time.Duration;
 import java.util.Optional;
 
 @ConfigurationProperties(
@@ -24,6 +25,8 @@ public class NostrRelayExampleApplicationProperties implements Validator {
     private static final int INITIAL_QUERY_LIMIT_DEFAULT = 100;
 
     private static final AsyncExecutorProperties DEFAULT_ASYNC_EXECUTOR = new AsyncExecutorProperties();
+
+    private static final PurgeProperties DEFAULT_PURGE = new PurgeProperties();
 
     @Nullable
     private IdentityProperties identity;
@@ -40,6 +43,9 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
     @Nullable
     private AsyncExecutorProperties asyncExecutor;
+
+    @Nullable
+    private PurgeProperties purge;
 
     public Optional<IdentityProperties> getIdentity() {
         return Optional.ofNullable(identity);
@@ -60,6 +66,10 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
     public AsyncExecutorProperties getAsyncExecutor() {
         return Optional.ofNullable(asyncExecutor).orElse(DEFAULT_ASYNC_EXECUTOR);
+    }
+
+    public PurgeProperties getPurge() {
+        return Optional.ofNullable(purge).orElse(DEFAULT_PURGE);
     }
 
     public boolean isStartupEventsEnabled() {
@@ -83,6 +93,10 @@ public class NostrRelayExampleApplicationProperties implements Validator {
             String errorMessage = "'initialQueryLimit' must be greater than zero";
             errors.rejectValue("initialQueryLimit", "initialQueryLimit.invalid", errorMessage);
         }
+
+        errors.pushNestedPath("purge");
+        ValidationUtils.invokeValidator(properties.getPurge(), properties.getPurge(), errors);
+        errors.popNestedPath();
 
         properties.getIdentity().ifPresent(it -> {
             errors.pushNestedPath("identity");
@@ -165,6 +179,70 @@ public class NostrRelayExampleApplicationProperties implements Validator {
             if (properties.getQueueCapacity() <= 0) {
                 String errorMessage = "'queueCapacity' must be greater than zero";
                 errors.rejectValue("queueCapacity", "queueCapacity.invalid", errorMessage);
+            }
+        }
+    }
+
+    /**
+     * Deleted and expired events are not served, but kept in the database (marked as deleted/expired). If enabled,
+     * they are periodically removed permanently after the given retention period.
+     */
+    @Getter
+    @NoArgsConstructor
+    @AllArgsConstructor(onConstructor = @__(@ConstructorBinding))
+    public static class PurgeProperties implements Validator {
+
+        private static final Duration INTERVAL_DEFAULT = Duration.ofHours(1);
+
+        private static final Duration RETENTION_DEFAULT = Duration.ofDays(1);
+
+        private static final int BATCH_SIZE_DEFAULT = 1_000;
+
+        @Nullable
+        private Boolean enabled;
+
+        @Nullable
+        private Duration interval;
+
+        @Nullable
+        private Duration retention;
+
+        @Nullable
+        private Integer batchSize;
+
+        public boolean isEnabled() {
+            return Optional.ofNullable(enabled).orElse(true);
+        }
+
+        public Duration getInterval() {
+            return Optional.ofNullable(interval).orElse(INTERVAL_DEFAULT);
+        }
+
+        public Duration getRetention() {
+            return Optional.ofNullable(retention).orElse(RETENTION_DEFAULT);
+        }
+
+        public int getBatchSize() {
+            return Optional.ofNullable(batchSize).orElse(BATCH_SIZE_DEFAULT);
+        }
+
+        @Override
+        public boolean supports(Class<?> clazz) {
+            return clazz == PurgeProperties.class;
+        }
+
+        @Override
+        public void validate(Object target, Errors errors) {
+            PurgeProperties properties = (PurgeProperties) target;
+
+            if (!properties.getInterval().isPositive()) {
+                errors.rejectValue("interval", "interval.invalid", "'interval' must be positive");
+            }
+            if (properties.getRetention().isNegative()) {
+                errors.rejectValue("retention", "retention.invalid", "'retention' must not be negative");
+            }
+            if (properties.getBatchSize() <= 0) {
+                errors.rejectValue("batchSize", "batchSize.invalid", "'batchSize' must be greater than zero");
             }
         }
     }

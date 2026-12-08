@@ -69,4 +69,13 @@ public interface EventEntityService {
     void markExpiresAt(EventId eventId, Instant expiresAt);
 
     void addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo);
+
+    /**
+     * Permanently removes (at most {@code limit}) events that have been marked as deleted before {@code deletedBefore}
+     * or that expired before {@code expiredBefore}. Deletion events (kind 5) are never removed, as they prevent
+     * deleted events from being accepted again.
+     *
+     * @return the number of removed events
+     */
+    int purge(Instant deletedBefore, Instant expiredBefore, int limit);
 }

@@ -122,6 +122,51 @@ abstract class AbstractEventEntityService implements EventEntityService {
         entityManager.persist(nip50EventMetaInfo);
     }
 
+    @Override
+    public int purge(Instant deletedBefore, Instant expiredBefore, int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("'limit' must be greater than zero");
+        }
+        // two separate queries (instead of a single query with "or"), so that each can use its (partial) index
+        Set<String> purgeableEventIds = new LinkedHashSet<>(entityManager.createQuery("""
+                        select e.id.id from EventEntity e
+                        where e.deletedAt < :deletedBefore and e.kind <> :kindDeletion""", String.class)
+                .setParameter("deletedBefore", deletedBefore)
+                .setParameter("kindDeletion", Kinds.kindDeletion.getValue())
+                .setMaxResults(limit)
+                .getResultList());
+
+        if (purgeableEventIds.size() < limit) {
+            purgeableEventIds.addAll(entityManager.createQuery("""
+                            select e.id.id from EventEntity e
+                            where e.expiresAt < :expiredBefore and e.kind <> :kindDeletion""", String.class)
+                    .setParameter("expiredBefore", expiredBefore)
+                    .setParameter("kindDeletion", Kinds.kindDeletion.getValue())
+                    .setMaxResults(limit - purgeableEventIds.size())
+                    .getResultList());
+        }
+
+        if (purgeableEventIds.isEmpty()) {
+            return 0;
+        }
+
+        int purged = 0;
+        for (List<String> chunk : chunked(List.copyOf(purgeableEventIds), UPDATE_CHUNK_SIZE)) {
+            // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection,
+            // and its full-text search table (a virtual table) cannot have foreign keys at all.
+            entityManager.createNativeQuery("delete from event_nip50_meta_info where event_id in (:ids)")
+                    .setParameter("ids", chunk)
+                    .executeUpdate();
+            entityManager.createNativeQuery("delete from event_tag where event_id in (:ids)")
+                    .setParameter("ids", chunk)
+                    .executeUpdate();
+            purged += entityManager.createNativeQuery("delete from event where id in (:ids)")
+                    .setParameter("ids", chunk)
+                    .executeUpdate();
+        }
+        return purged;
+    }
+
     private List<String> findIds(Specification<EventEntity> specs) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<String> query = cb.createQuery(String.class);

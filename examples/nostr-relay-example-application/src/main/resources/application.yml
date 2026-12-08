@@ -40,6 +40,11 @@ org.tbk.nostr.example.relay:
     max-pool-size: 1 # sqlite needs a single thread
   greeting: 'GM'
   initial-query-limit: 100
+  purge:
+    enabled: true
+    interval: 1h # how often to look for deleted or expired events
+    retention: 1d # how long deleted or expired events are kept before being removed permanently
+    batch-size: 1000
 
 org.tbk.nostr.relay:
   websocket-path: '/'

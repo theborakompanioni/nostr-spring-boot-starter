@@ -13,6 +13,7 @@ import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.example.relay.domain.event.EventEntity;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.example.relay.domain.event.EventEntitySpecifications;
+import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.OkResponse;
@@ -20,11 +21,14 @@ import org.tbk.nostr.relay.NostrSupport;
 import org.tbk.nostr.relay.nip1.Nip1Support;
 import org.tbk.nostr.relay.nip40.Nip40Support;
 import org.tbk.nostr.relay.nip9.Nip9Support;
+import org.tbk.nostr.util.MoreTags;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HexFormat;
+import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 
@@ -138,11 +142,51 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
         });
     }
 
+    /**
+     * Checks for deletion events referencing the given event by its id ("e" tag) or - for replaceable and addressable
+     * events - by its coordinates ("a" tag), if the deletion event is not older than the event (NIP-09).
+     *
+     * <p>Without the latter, an event deleted via its coordinates could be published again after it has been purged.
+     */
     @Override
     public Mono<Boolean> hasDeletionEvent(XonlyPublicKey author, Event event) {
-        return Mono.fromCallable(() -> eventEntityService.exists(EventEntitySpecifications.hasPubkey(author)
-                .and(EventEntitySpecifications.hasKind(Kinds.kindDeletion))
-                .and(EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.e, EventId.of(event).toHex()))));
+        return Mono.fromCallable(() -> {
+            Specification<EventEntity> deletionEventsOfAuthor = EventEntitySpecifications.hasPubkey(author)
+                    .and(EventEntitySpecifications.hasKind(Kinds.kindDeletion));
+
+            Specification<EventEntity> referencingId = EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.e, EventId.of(event).toHex());
+
+            List<String> coordinates = coordinates(event);
+            Specification<EventEntity> referencing = coordinates.isEmpty() ? referencingId : Specification.anyOf(
+                    referencingId,
+                    Specification.anyOf(coordinates.stream()
+                                    .map(it -> EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.a, it))
+                                    .toList())
+                            .and(EventEntitySpecifications.isCreatedAfterInclusive(Instant.ofEpochSecond(event.getCreatedAt())))
+            );
+
+            return eventEntityService.exists(deletionEventsOfAuthor.and(referencing));
+        });
+    }
+
+    /**
+     * Returns the possible values of "a" tags referencing the given event: "<kind>:<pubkey>:<d-tag>" for addressable
+     * events and "<kind>:<pubkey>" (or "<kind>:<pubkey>:") for replaceable events.
+     */
+    static List<String> coordinates(Event event) {
+        String prefix = "%d:%s".formatted(event.getKind(), HexFormat.of().formatHex(event.getPubkey().toByteArray()));
+        if (Nip1.isAddressableEvent(event)) {
+            String identifier = MoreTags.findByName(event, IndexedTag.d).stream()
+                    .findFirst()
+                    .filter(it -> it.getValuesCount() > 0)
+                    .map(it -> it.getValues(0))
+                    .orElse("");
+            return List.of(prefix + ":" + identifier);
+        }
+        if (Nip1.isReplaceableEvent(event)) {
+            return List.of(prefix, prefix + ":");
+        }
+        return List.of();
     }
 
     @NonNull
