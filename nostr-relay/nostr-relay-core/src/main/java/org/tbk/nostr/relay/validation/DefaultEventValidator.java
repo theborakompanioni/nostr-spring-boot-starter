@@ -32,10 +32,16 @@ public class DefaultEventValidator implements EventValidator {
             errors.popNestedPath();
         }
 
-        try {
-            MoreEvents.verifySignature(event);
-        } catch (IllegalArgumentException e) {
-            errors.rejectValue("sig", "event.sig.invalid", e.getMessage());
+        if (event.getSig().size() != 64) {
+            // must be checked upfront: verifying a signature of invalid length throws a (non-IllegalArgumentException)
+            // exception, which would abort the request instead of rejecting the event
+            errors.rejectValue("sig", "event.sig.invalid", "Invalid signature.");
+        } else {
+            try {
+                MoreEvents.verifySignature(event);
+            } catch (IllegalArgumentException e) {
+                errors.rejectValue("sig", "event.sig.invalid", e.getMessage());
+            }
         }
     }
 
