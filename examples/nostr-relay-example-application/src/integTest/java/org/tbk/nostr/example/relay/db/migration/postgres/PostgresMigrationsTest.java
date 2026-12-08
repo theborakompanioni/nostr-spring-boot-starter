@@ -3,11 +3,13 @@ package org.tbk.nostr.example.relay.db.migration.postgres;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -44,6 +46,29 @@ class PostgresMigrationsTest {
 
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_lower_e"), is(nullValue()));
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_upper_Z"), is(nullValue()));
+    }
+
+    @Test
+    void itShouldUsePartialIndexesToFindPurgeableEvents() {
+        for (String column : List.of("deleted_at", "expires_at")) {
+            // on a single connection: disable sequential scans, which would be cheaper on (almost) empty tables
+            String plan = jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("set enable_seqscan = off");
+                    StringBuilder result = new StringBuilder();
+                    try (ResultSet resultSet = statement.executeQuery(
+                            "explain select e.id from event e where e.%s < 1 and e.kind <> 5 limit 1000".formatted(column))) {
+                        while (resultSet.next()) {
+                            result.append(resultSet.getString(1)).append('\n');
+                        }
+                    } finally {
+                        statement.execute("reset enable_seqscan");
+                    }
+                    return result.toString();
+                }
+            });
+            assertThat(plan, containsString("idx_event_%s".formatted(column)));
+        }
     }
 
     @Test

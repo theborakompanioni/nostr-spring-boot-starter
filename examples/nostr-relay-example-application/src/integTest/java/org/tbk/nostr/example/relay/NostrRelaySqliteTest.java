@@ -40,6 +40,23 @@ class NostrRelaySqliteTest {
     private DataSource dataSource;
 
     @Test
+    void itShouldUsePartialIndexesToFindPurgeableEvents() throws SQLException {
+        try (java.sql.Connection connection = dataSource.getConnection();
+             java.sql.Statement statement = connection.createStatement()) {
+            for (String column : List.of("deleted_at", "expires_at")) {
+                StringBuilder plan = new StringBuilder();
+                try (java.sql.ResultSet resultSet = statement.executeQuery(
+                        "explain query plan select e.id from event e where e.%s < 1 and e.kind <> 5 limit 1000".formatted(column))) {
+                    while (resultSet.next()) {
+                        plan.append(resultSet.getString("detail")).append('\n');
+                    }
+                }
+                assertThat(plan.toString(), plan.toString().contains("USING INDEX idx_event_%s".formatted(column)), is(true));
+            }
+        }
+    }
+
+    @Test
     void itShouldUseStrictTables() throws SQLException {
         try (java.sql.Connection connection = dataSource.getConnection();
              java.sql.Statement statement = connection.createStatement();
