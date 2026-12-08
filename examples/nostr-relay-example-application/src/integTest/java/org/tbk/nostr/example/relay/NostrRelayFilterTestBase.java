@@ -39,9 +39,10 @@ final class NostrRelayFilterTestBase {
     }
 
     private static void sendAll(NostrTemplate nostrTemplate, List<Event> events) {
+        // events are sent (and stored) one after another: allow enough time for large batches on slow machines
         List<OkResponse> oks = nostrTemplate.send(events)
                 .collectList()
-                .blockOptional(Duration.ofSeconds(10))
+                .blockOptional(Duration.ofSeconds(60))
                 .orElseThrow();
         assertThat(oks.stream().filter(OkResponse::getSuccess).count(), is((long) events.size()));
     }
