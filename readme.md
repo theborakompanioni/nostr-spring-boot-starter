@@ -47,7 +47,7 @@ Planned:
 
 ### Relay NIP compliance
 
-The relay (`nostr-relay` modules) implements NIP-01, NIP-09, NIP-11, NIP-18, NIP-40, NIP-42, NIP-50 and NIP-70.
+The relay (`nostr-relay` modules) implements NIP-01, NIP-09, NIP-11, NIP-13, NIP-18, NIP-40, NIP-42, NIP-50 and NIP-70.
 It is verified against the NIPs at revision
 [`7b2b463`](https://github.com/nostr-protocol/nips/tree/7b2b4633a305db26e8356bb5454a6c190ad6083e) (2026-12-02),
 pinned in [`.github/nips.env`](.github/nips.env). The compliance tests

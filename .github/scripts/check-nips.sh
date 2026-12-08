@@ -13,7 +13,8 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
   auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
-response="$(curl -fsSL "${auth[@]}" -H "Accept: application/vnd.github+json" "${api}")"
+# "${auth[@]+...}": expanding an empty array fails with "set -u" in bash < 4.4 (e.g. macOS)
+response="$(curl -fsSL ${auth[@]+"${auth[@]}"} -H "Accept: application/vnd.github+json" "${api}")"
 
 changed_files="$(printf '%s' "${response}" | python3 -c '
 import json, sys
@@ -23,15 +24,10 @@ for f in data.get("files", []):
     if f.get("previous_filename"):
         print(f["previous_filename"])
 ')"
-head_commit="$(printf '%s' "${response}" | python3 -c '
-import json, sys
-commits = json.load(sys.stdin).get("commits", [])
-print(commits[-1]["sha"] if commits else "")
-')"
 
 changed=()
 for nip in ${NIPS_SUPPORTED}; do
-  if grep -qx "${nip}.md" <<< "${changed_files}"; then
+  if grep -qxF "${nip}.md" <<< "${changed_files}"; then
     changed+=("${nip}")
   fi
 done
@@ -42,7 +38,7 @@ if [[ ${#changed[@]} -eq 0 ]]; then
 fi
 
 for nip in "${changed[@]}"; do
-  url="https://github.com/nostr-protocol/nips/compare/${NIPS_COMMIT}...${head_commit:-master}"
+  url="https://github.com/nostr-protocol/nips/compare/${NIPS_COMMIT}...master"
   message="NIP-${nip} changed since the pinned revision ${NIPS_COMMIT:0:10} (${NIPS_COMMIT_DATE}): review ${url} and update .github/nips.env"
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
     echo "::warning file=.github/nips.env,title=NIP-${nip} changed::${message}"
