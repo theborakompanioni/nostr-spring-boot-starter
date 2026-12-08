@@ -1,5 +1,6 @@
 package org.tbk.nostr.example.relay;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,6 +13,8 @@ import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.util.MoreEvents;
 
+import javax.sql.DataSource;
+import java.sql.SQLException;
 import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -24,6 +27,14 @@ class NostrRelayEventEntityServiceTest {
 
     @Autowired
     private EventEntityService eventEntityService;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Test
+    void itShouldNotApplySqliteSpecificConnectionInitSql() throws SQLException {
+        assertThat(dataSource.unwrap(HikariDataSource.class).getConnectionInitSql(), is(nullValue()));
+    }
 
     @Test
     void itShouldNotMarkAnyEventDeletedWhenGivenNoEventIdsOrUris() {

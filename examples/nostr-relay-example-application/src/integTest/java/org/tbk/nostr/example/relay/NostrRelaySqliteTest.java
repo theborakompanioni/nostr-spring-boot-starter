@@ -1,5 +1,6 @@
 package org.tbk.nostr.example.relay;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,6 +14,8 @@ import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.template.NostrTemplate;
 import org.tbk.nostr.util.MoreEvents;
 
+import javax.sql.DataSource;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 
@@ -29,6 +32,14 @@ class NostrRelaySqliteTest {
 
     @Autowired
     private NostrTemplate nostrTemplate;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Test
+    void itShouldOptimizeOnConnectionInit() throws SQLException {
+        assertThat(dataSource.unwrap(HikariDataSource.class).getConnectionInitSql(), is("PRAGMA optimize=0x10002"));
+    }
 
     @Test
     void itShouldLoadProperties() {

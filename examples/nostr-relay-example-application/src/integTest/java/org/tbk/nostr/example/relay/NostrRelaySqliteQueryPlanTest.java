@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
@@ -19,6 +20,7 @@ import org.tbk.nostr.util.MoreTags;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -121,5 +123,29 @@ class NostrRelaySqliteQueryPlanTest {
 
         assertThat(plan, containsString("idx_event_pubkey_kind_created_at"));
         assertThat(plan, not(containsString("SCAN ee1_0")));
+    }
+
+    @Test
+    void itShouldUseIndexForTagsWithKinds() {
+        // without statistics, sqlite prefers the kind index (and scans all events of the given kinds).
+        // statistics are gathered via "PRAGMA optimize" (configured as connection init sql) once data exists.
+        Signer signer = SimpleSigner.random();
+        IntStream.range(0, 200).forEach(i -> eventEntityService.createEvent(MoreEvents.finalize(signer,
+                Nip1.createTextNote(signer.getPublicKey(), "GM" + i)
+                        .addTags(MoreTags.e(EventId.fromHex("%064x".formatted(i)))))));
+        jdbcTemplate.execute("PRAGMA optimize=0x10002");
+        CapturingStatementInspector.clear();
+
+        String plan = queryPlanOf(Filter.newBuilder()
+                .addKinds(1)
+                .addKinds(6)
+                .addKinds(7)
+                .addTags(TagFilter.newBuilder().setName("e").addValues("00".repeat(32)))
+                .setLimit(100)
+                .build());
+
+        assertThat(plan, containsString("idx_event_tag_name_value0"));
+        assertThat(plan, not(containsString("SCAN ee1_0")));
+        assertThat(plan, containsString("USING PRIMARY KEY (id=?)"));
     }
 }
