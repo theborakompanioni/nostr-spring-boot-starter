@@ -7,6 +7,7 @@ import org.tbk.nostr.proto.*;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.NostrSupport;
 
+import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -50,12 +51,19 @@ public class DefaultReqRequestHandler implements ReqRequestHandler {
         if (!filters.isEmpty()) {
             // stream the events (instead of collecting them first), so that not all of them must be held in memory
             try (Stream<Event> events = support.findAll(filters).toStream()) {
-                events.map(it -> Response.newBuilder().setEvent(EventResponse.newBuilder()
-                                        .setSubscriptionId(req.getId())
-                                        .setEvent(it)
-                                        .build())
-                                .build())
-                        .forEach(context::add);
+                Iterator<Event> iterator = events.iterator();
+                while (iterator.hasNext()) {
+                    boolean added = context.add(Response.newBuilder().setEvent(EventResponse.newBuilder()
+                                    .setSubscriptionId(req.getId())
+                                    .setEvent(iterator.next())
+                                    .build())
+                            .build());
+                    if (!added) {
+                        // the session is closed: do not fetch (and serialize) the remaining events
+                        log.debug("Stop sending stored events of subscription '{}': session is closed", req.getId());
+                        return;
+                    }
+                }
             }
         }
 

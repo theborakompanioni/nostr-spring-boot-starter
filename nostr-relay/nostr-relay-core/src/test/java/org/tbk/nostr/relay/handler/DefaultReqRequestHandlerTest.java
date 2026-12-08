@@ -91,6 +91,30 @@ class DefaultReqRequestHandlerTest {
     }
 
     @Test
+    void itShouldStopFetchingEventsWhenSessionIsClosed() {
+        AtomicInteger produced = new AtomicInteger();
+        NostrSupport support = mock(NostrSupport.class);
+        when(support.findAll(any())).thenReturn(Flux.range(0, 100_000)
+                .doOnNext(it -> produced.incrementAndGet())
+                .map(i -> Event.newBuilder().setCreatedAt(i).build()));
+
+        List<Response> responses = new ArrayList<>();
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        when(context.add(any())).thenAnswer(invocation -> {
+            responses.add(invocation.getArgument(0));
+            // the session is closed while the third event is added
+            return responses.size() < 3;
+        });
+
+        new DefaultReqRequestHandler(support).handleReqMessage(context, REQ);
+
+        // neither the remaining events nor EOSE are added
+        assertThat(responses, hasSize(3));
+        assertThat(responses.getLast().getKindCase(), is(Response.KindCase.EVENT));
+        assertThat(produced.get(), is(lessThan(100_000)));
+    }
+
+    @Test
     void itShouldSendEoseForReqWithoutFilters() {
         NostrSupport support = mock(NostrSupport.class);
 
