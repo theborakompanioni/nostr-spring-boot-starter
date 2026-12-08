@@ -5,6 +5,105 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Breaking
+NIP-01 compliance (relay behaviour visible to clients):
+- relay: duplicate events are acknowledged with `["OK", <id>, true, "duplicate: ..."]` (was `false`)
+- relay-nip1: replaced versions of replaceable/addressable events are deleted after the new version has been handled
+  (stored), instead of before: previously both versions were lost if the new version was not stored (e.g. refused by
+  a subsequent interceptor or on storage errors)
+- relay-nip1: older versions of replaceable/addressable events (and versions with the same `created_at` but a
+  greater id) are acknowledged with `true` and a `duplicate:` prefix (was `false` with an `error:` prefix)
+- relay: `CLOSE` messages are not answered anymore (NIP-01 defines no response, `CLOSED` is only sent when the relay
+  refuses or ends a subscription)
+- relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids) are refused with `CLOSED`
+  (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` messages with a readable id are answered with
+  `["OK", <id>, false, "invalid: Cannot read event."]` instead of `NOTICE`
+- relay: filters are read from the raw JSON and follow NIP-01 strictly: empty lists (e.g. `"ids": []`, `"#e": []`)
+  match nothing, `limit: 0` returns no stored events (but the subscription stays active), `ids`/`authors`/`#e`/`#p`
+  must be 64-character lowercase hex strings, kinds must be between 0 and 65535, subscription ids must have
+  1 to 64 characters; `null` values of `since`/`until`/`limit` are treated as absent and integral floating point
+  numbers (e.g. `1.0`) are accepted (read exactly: `10.0000000000000001` is refused)
+- relay: limits above `max-limit-per-filter` are clamped instead of refused, filters without `limit` get the new
+  `default-limit` (defaults to `min(100, max-limit-per-filter)`), or the number of their `ids` if greater (i.e. a
+  filter with more `ids` than the advertised NIP-11 `default_limit` returns all of them, up to `max_limit`)
+- relay: events with the same `created_at` are returned by lowest id first
+- relay: unhandled errors are answered with the response the message requires (`OK` for `EVENT`/`AUTH`, `CLOSED` for
+  `REQ`/`COUNT`) with message `error: Internal error.` instead of closing the session - unless a response has already
+  been sent (e.g. an `OK` for an event stored before a subsequent interceptor failed); errors while loading stored
+  events of a `REQ` are answered with `CLOSED` instead of `NOTICE`
+- relay: a refused `REQ` (invalid, refused by an interceptor or failed) removes an existing subscription with the same
+  id (NIP-01: a `REQ` replaces the subscription with the same id)
+- relay: subscriptions are registered before the stored events are queried (previously after `EOSE`, i.e. events
+  stored in the meantime were missed): live events may be sent before `EOSE`, and an event may be sent twice (as
+  stored and as live event) - clients must deduplicate events by id
+- relay: live subscriptions are filtered by `search` (NIP-50, previously ignored, i.e. every event matched)
+- relay: events with `created_at` <= 0 are rejected; values of `k` tags are not validated anymore (NIP-22 and NIP-73
+  use non-numeric values)
+- relay: ephemeral events are acknowledged with `true` and passed on to subscribers without being stored (was handled
+  by `EphemeralEventInterceptor`)
+- relay: `AUTH` events (kind 22242) sent via `EVENT` are rejected
+- relay: `OK` messages keep all standardized machine-readable prefixes (`duplicate:`, `pow:`, `blocked:`,
+  `rate-limited:`, `invalid:`, `restricted:`, `mute:`, `error:`, `auth-required:`)
+- relay-nip9: deletion requests delete referenced `a` coordinates only up to their own `created_at`, are never applied
+  to other deletion requests, and events with an existing deletion request are rejected with `blocked:` (or deleted,
+  if the deletion request has been stored concurrently); deletion is performed synchronously
+- relay-nip11: the relay information document advertises `limitation.max_limit`, `limitation.default_limit` and
+  `limitation.max_subid_length`
+- relay-nip11: the relay information document is served with content type `application/nostr+json` and CORS headers,
+  `OPTIONS` preflight requests are answered with `204`, `HEAD` requests are supported and the `Accept` header is
+  parsed as list of media types
+- relay-nip18: reposts with empty content are accepted (requiring an `e` tag, or an `a` tag for generic reposts);
+  unreadable reposts are rejected with `invalid:` (was `error:`)
+- relay-nip40: expired events (`expiration` <= now) are rejected with `invalid: Event has expired.` (was accepted and
+  expired immediately); expiring events are marked synchronously (before the `OK` message is sent); `expiration`
+  values that cannot be represented as `Instant` are ignored
+- relay-nip42: the new property `org.tbk.nostr.nip42.relay-hosts` is required when NIP-42 is enabled (the
+  application fails to start otherwise): the host of the `relay` tag of auth events must match one of them (the host
+  the client connected to is not used, as the Host header is controlled by the client and would allow replaying auth
+  events created for other relays); authentication errors use the `invalid:` prefix; multiple public keys may be
+  authenticated per connection; a failed authentication does not revoke previous authentications; entries of
+  `relay-hosts` must be host names (without scheme, port or path) - the property is validated also if a custom
+  `AuthRequestHandler` is provided
+- relay-nip70: protected events are rejected with `auth-required:` when the client is not authenticated,
+  `restricted:` when authenticated with another key, and `blocked:` when NIP-42 is disabled; reposts embedding a
+  protected event are rejected
+
+API:
+- relay-core: remove `MaxLimitPerFilterInterceptor` (limits are clamped by `NostrRequestReader`)
+- relay-nip1: remove `EphemeralEventInterceptor` (handled by `DefaultEventRequestHandler`)
+- relay-core: `NostrWebSocketHandlerDispatcher` requires a `NostrRequestReader` (bean provided by the
+  autoconfiguration, configured via `default-limit` and `max-limit-per-filter`) and a list of
+  `RequestCompletedHandler`s (new interface, invoked after every message; `SubscriptionInterceptor` implements it)
+- relay-base: `NostrRequestContext#setAuthentication` and `NostrWebSocketSession#getAuthentication/setAuthentication`
+  are replaced by `getAuthentications`, `addAuthentication` and `clearAuthentication`;
+  `NostrRequestContext#getAuthentication` returns the most recently authenticated principal
+- relay-base: add `NostrRequestContext#getClosedSubscriptionIds` (implementations must provide it) and
+  `NostrRequestContext#isSubscriptionClosed`
+- relay-nip9: `Nip9Support#deleteAllByEventUris` takes the `created_at` of the deletion request
+  (`Instant createdBeforeInclusive`)
+- relay-nip42: `SimpleAuthRequestHandler` requires the (non-empty) relay hosts, and optionally takes the max timestamp
+  offset and a `Clock`; the constructor without relay hosts is removed
+- relay-nip1: add `Nip1Support#deleteAllByEventIds` (implementations must provide it); `ReplaceableEventInterceptor`
+  deletes replaced versions in `postHandle`
+- relay-core: `NostrRequestReader.MAX_SUBSCRIPTION_ID_LENGTH` is public
+- relay-core: `SubscriptionInterceptor` adds subscriptions in `preHandle` (was `postHandle`) and is registered with the
+  lowest precedence; interceptors refusing a `REQ` must respond with `CLOSED`
+- relay-nip70: `ProtectedEventInterceptor` takes whether authentication (NIP-42) is supported; the no-arg constructor
+  assumes it is not, i.e. rejects all protected events
+- relay: interceptors registered by the autoconfiguration have an explicit order (validation 0, max filter count 10,
+  NIP-42 100, NIP-70 200, NIP-9 300, NIP-1 replaceable events 400)
+
+### Added
+- relay: `org.tbk.nostr.relay.default-limit` property
+- relay-nip40: `ExpiredEventValidator`
+- relay-nip42: `org.tbk.nostr.nip42.relay-hosts` property (required)
+- nostr-nip11: `RelayInfoDocument#limitation` (`RelayInfoDocument.Limitation`)
+- relay-base: `RequestCompletedHandler`
+- nostr-core: `MoreFilters` matches `search` (NIP-50): the content must contain all words of the query (case
+  insensitive), extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored
+- relay-example: replace the feed indexes with `(created_at DESC, id)`, `(kind, created_at DESC, id)` and
+  `(pubkey, kind, created_at DESC, id)` to serve the NIP-01 order from the index (postgres migration V6, sqlite
+  migration V5)
 
 ## [0.6.0] - 2026-09-09
 ### Changed

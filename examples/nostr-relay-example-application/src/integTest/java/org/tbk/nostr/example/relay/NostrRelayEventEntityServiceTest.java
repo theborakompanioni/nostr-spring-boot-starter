@@ -15,6 +15,7 @@ import org.tbk.nostr.util.MoreEvents;
 
 import javax.sql.DataSource;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -43,7 +44,7 @@ class NostrRelayEventEntityServiceTest {
         eventEntityService.createEvent(event);
 
         assertThat(eventEntityService.markDeletedByEventIds(signer.getPublicKey(), List.of()), is(empty()));
-        assertThat(eventEntityService.markDeletedByEventUris(signer.getPublicKey(), List.of()), is(empty()));
+        assertThat(eventEntityService.markDeletedByEventUris(signer.getPublicKey(), List.of(), Instant.now()), is(empty()));
 
         assertThat(eventEntityService.findById(EventId.of(event)).orElseThrow().isDeleted(), is(false));
     }

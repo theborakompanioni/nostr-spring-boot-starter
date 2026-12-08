@@ -36,14 +36,16 @@ class SubscriptionInterceptorTest {
         return context;
     }
 
+    // the subscription must be added before the stored events are queried: otherwise events stored in the meantime
+    // would be missed (neither returned as stored event, nor sent as live event)
     @Test
-    void itShouldAddSubscriptionOnReq() {
+    void itShouldAddSubscriptionOnReqBeforeHandling() throws Exception {
         ReqRequest req = ReqRequest.newBuilder()
                 .setId("sub0")
                 .addFilters(Filter.newBuilder().addKinds(1).build())
                 .build();
 
-        sut.postHandle(context(), Request.newBuilder().setReq(req).build());
+        assertThat(sut.preHandle(context(), Request.newBuilder().setReq(req).build()), is(true));
 
         SubscriptionKey expectedKey = new SubscriptionKey(SESSION_ID, SubscriptionId.of("sub0"));
         verify(support).add(expectedKey, new SessionSubscription(session, req));
@@ -71,17 +73,28 @@ class SubscriptionInterceptorTest {
     }
 
     @Test
-    void itShouldNotAddSubscriptionInPreHandle() throws Exception {
+    void itShouldNotAddSubscriptionInPostHandle() {
         Request req = Request.newBuilder()
                 .setReq(ReqRequest.newBuilder().setId("sub0").build())
                 .build();
 
-        assertThat(sut.preHandle(context(), req), is(true));
+        sut.postHandle(context(), req);
         verifyNoInteractions(support);
     }
 
     @Test
-    void itShouldIgnoreOtherRequests() {
+    void itShouldRemoveClosedSubscriptionsAfterRequestCompleted() {
+        NostrRequestContext context = context();
+        when(context.getClosedSubscriptionIds()).thenReturn(java.util.Set.of("sub0", "", "x".repeat(65)));
+
+        sut.afterRequestCompleted(context);
+
+        verify(support).remove(new SubscriptionKey(SESSION_ID, SubscriptionId.of("sub0")));
+        verifyNoMoreInteractions(support);
+    }
+
+    @Test
+    void itShouldIgnoreOtherRequests() throws Exception {
         Request event = Request.newBuilder()
                 .setEvent(EventRequest.newBuilder().setEvent(Event.newBuilder().setKind(1).build()).build())
                 .build();
@@ -91,6 +104,8 @@ class SubscriptionInterceptorTest {
 
         sut.postHandle(context(), event);
         sut.postHandle(context(), count);
+        assertThat(sut.preHandle(context(), event), is(true));
+        assertThat(sut.preHandle(context(), count), is(true));
 
         verifyNoInteractions(support);
     }

@@ -38,14 +38,17 @@ class PostgresMigrationsTest {
     void itShouldCreateValidIndexes() {
         List.of(
                 "idx_event_tag_name_md5_value0",
-                "idx_event_created_at",
-                "idx_event_kind_created_at",
+                "idx_event_created_at_id",
+                "idx_event_kind_created_at_id",
+                "idx_event_pubkey_kind_created_at_id",
                 "idx_event_deleted_at",
                 "idx_event_expires_at"
         ).forEach(indexName -> assertThat(indexName, isValid(indexName), is(true)));
 
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_lower_e"), is(nullValue()));
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_upper_Z"), is(nullValue()));
+        assertThat("feed indexes without tie order are dropped", isValid("idx_event_created_at"), is(nullValue()));
+        assertThat("feed indexes without tie order are dropped", isValid("idx_event_kind_created_at"), is(nullValue()));
     }
 
     @Test

@@ -111,4 +111,31 @@ class RelayInfoDocumentTest {
 
         assertThat(RelayInfoDocument.fromJson(json), is(expected));
     }
+
+    @Test
+    void limitationToJsonAndBack() {
+        RelayInfoDocument sut = RelayInfoDocument.newBuilder()
+                .limitation(RelayInfoDocument.Limitation.newBuilder()
+                        .maxLimit(1000)
+                        .defaultLimit(100)
+                        .maxSubidLength(64)
+                        .authRequired(false)
+                        .createdAtLowerLimit(31_536_000L)
+                        .build())
+                .build();
+
+        assertThat(JSON.std.anyFrom(sut.toJson()), is(JSON.std.anyFrom("""
+                {
+                  "supported_nips": [ ],
+                  "limitation": {
+                    "max_limit": 1000,
+                    "default_limit": 100,
+                    "max_subid_length": 64,
+                    "auth_required": false,
+                    "created_at_lower_limit": 31536000
+                  }
+                }
+                """)));
+        assertThat(RelayInfoDocument.fromJson(sut.toJson()), is(sut));
+    }
 }

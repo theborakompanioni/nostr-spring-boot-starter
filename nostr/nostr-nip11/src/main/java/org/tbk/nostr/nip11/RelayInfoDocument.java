@@ -12,6 +12,7 @@ import javax.annotation.Nullable;
 import java.net.URI;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -94,6 +95,154 @@ public class RelayInfoDocument {
     @Nullable
     String icon;
 
+    /**
+     * Limitations imposed by the relay on clients ("limitation" object of NIP-11).
+     */
+    @Nullable
+    Limitation limitation;
+
+    /**
+     * Server limitations ("limitation" object of NIP-11). Only attributes that are set are serialized.
+     */
+    @Value
+    @lombok.Builder(builderClassName = "Builder", builderMethodName = "newBuilder")
+    public static class Limitation {
+        /**
+         * The maximum number of bytes for incoming JSON that the relay will attempt to decode and act upon.
+         */
+        @Nullable
+        Integer maxMessageLength;
+
+        /**
+         * The total number of subscriptions that may be active on a single websocket connection.
+         */
+        @Nullable
+        Integer maxSubscriptions;
+
+        /**
+         * The relay server will clamp each filter's {@code limit} value to this number.
+         */
+        @Nullable
+        Integer maxLimit;
+
+        /**
+         * The maximum length of a subscription id.
+         */
+        @Nullable
+        Integer maxSubidLength;
+
+        /**
+         * The maximum number of elements in the tags list of an event.
+         */
+        @Nullable
+        Integer maxEventTags;
+
+        /**
+         * The maximum number of characters in the content field of an event.
+         */
+        @Nullable
+        Integer maxContentLength;
+
+        /**
+         * New events will require at least this difficulty of PoW (NIP-13).
+         */
+        @Nullable
+        Integer minPowDifficulty;
+
+        /**
+         * The relay requires NIP-42 authentication to happen before a new connection may perform any other action.
+         */
+        @Nullable
+        Boolean authRequired;
+
+        /**
+         * The relay requires payment before a new connection may perform any action.
+         */
+        @Nullable
+        Boolean paymentRequired;
+
+        /**
+         * The relay requires some kind of condition to be fulfilled to accept events.
+         */
+        @Nullable
+        Boolean restrictedWrites;
+
+        /**
+         * Events with a {@code created_at} older than "now minus this number of seconds" are rejected.
+         */
+        @Nullable
+        Long createdAtLowerLimit;
+
+        /**
+         * Events with a {@code created_at} newer than "now plus this number of seconds" are rejected.
+         */
+        @Nullable
+        Long createdAtUpperLimit;
+
+        /**
+         * The maximum returned events if a filter has no {@code limit}.
+         */
+        @Nullable
+        Integer defaultLimit;
+
+        Map<String, Object> toMap() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            putIfNotNull(map, "max_message_length", maxMessageLength);
+            putIfNotNull(map, "max_subscriptions", maxSubscriptions);
+            putIfNotNull(map, "max_limit", maxLimit);
+            putIfNotNull(map, "max_subid_length", maxSubidLength);
+            putIfNotNull(map, "max_event_tags", maxEventTags);
+            putIfNotNull(map, "max_content_length", maxContentLength);
+            putIfNotNull(map, "min_pow_difficulty", minPowDifficulty);
+            putIfNotNull(map, "auth_required", authRequired);
+            putIfNotNull(map, "payment_required", paymentRequired);
+            putIfNotNull(map, "restricted_writes", restrictedWrites);
+            putIfNotNull(map, "created_at_lower_limit", createdAtLowerLimit);
+            putIfNotNull(map, "created_at_upper_limit", createdAtUpperLimit);
+            putIfNotNull(map, "default_limit", defaultLimit);
+            return map;
+        }
+
+        static Limitation fromMap(Map<?, ?> map) {
+            return Limitation.newBuilder()
+                    .maxMessageLength(toInteger(map.get("max_message_length")))
+                    .maxSubscriptions(toInteger(map.get("max_subscriptions")))
+                    .maxLimit(toInteger(map.get("max_limit")))
+                    .maxSubidLength(toInteger(map.get("max_subid_length")))
+                    .maxEventTags(toInteger(map.get("max_event_tags")))
+                    .maxContentLength(toInteger(map.get("max_content_length")))
+                    .minPowDifficulty(toInteger(map.get("min_pow_difficulty")))
+                    .authRequired(toBoolean(map.get("auth_required")))
+                    .paymentRequired(toBoolean(map.get("payment_required")))
+                    .restrictedWrites(toBoolean(map.get("restricted_writes")))
+                    .createdAtLowerLimit(toLong(map.get("created_at_lower_limit")))
+                    .createdAtUpperLimit(toLong(map.get("created_at_upper_limit")))
+                    .defaultLimit(toInteger(map.get("default_limit")))
+                    .build();
+        }
+
+        private static void putIfNotNull(Map<String, Object> map, String key, @Nullable Object value) {
+            if (value != null) {
+                map.put(key, value);
+            }
+        }
+
+        @Nullable
+        private static Integer toInteger(@Nullable Object value) {
+            return value instanceof Number number ? number.intValue() : null;
+        }
+
+        @Nullable
+        private static Long toLong(@Nullable Object value) {
+            return value instanceof Number number ? number.longValue() : null;
+        }
+
+        @Nullable
+        private static Boolean toBoolean(@Nullable Object value) {
+            return value instanceof Boolean bool ? bool : null;
+        }
+    }
+
     public String toJson() {
         return RelayInfoDocument.toJson(this);
     }
@@ -126,6 +275,9 @@ public class RelayInfoDocument {
             if (doc.icon != null) {
                 jsonComposer.put("icon", doc.icon);
             }
+            if (doc.limitation != null) {
+                jsonComposer.putObject("limitation", doc.limitation.toMap());
+            }
             return jsonComposer.end().finish();
         } catch (Exception e) {
             throw new RuntimeException("Error while serializing object to json", e);
@@ -154,6 +306,7 @@ public class RelayInfoDocument {
         Object software = map.get("software");
         Object version = map.get("version");
         Object icon = map.get("icon");
+        Object limitation = map.get("limitation");
 
         return builder
                 .name(name == null ? null : String.valueOf(name))
@@ -166,6 +319,7 @@ public class RelayInfoDocument {
                 .software(software == null ? null : URI.create(String.valueOf(software)))
                 .version(version == null ? null : String.valueOf(version))
                 .icon(icon == null ? null : String.valueOf(icon))
+                .limitation(limitation instanceof Map<?, ?> limitationMap ? Limitation.fromMap(limitationMap) : null)
                 .build();
     }
 }

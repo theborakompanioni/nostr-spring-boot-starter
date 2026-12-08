@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.handler.AuthRequestHandler;
 import org.tbk.nostr.relay.nip42.Nip42Support;
@@ -19,6 +20,8 @@ import org.tbk.nostr.relay.nip42.impl.SimpleNip42Support;
 import org.tbk.nostr.relay.nip42.interceptor.AuthenticationInterceptor;
 import org.tbk.nostr.relay.nip42.interceptor.SimpleAuthenticationInterceptor;
 import org.tbk.nostr.relay.nip42.validation.AuthEventValidator;
+
+import java.time.Clock;
 
 @AutoConfiguration
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
@@ -50,10 +53,17 @@ class Nip42AutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(AuthRequestHandler.class)
     AuthRequestHandler simpleAuthRequestHandler(Nip42Support nip42Support, ApplicationEventPublisher eventPublisher) {
-        return new SimpleAuthRequestHandler(nip42Support, eventPublisher);
+        return new SimpleAuthRequestHandler(
+                nip42Support,
+                eventPublisher,
+                properties.getMaxChallengeTimestampOffsetInterval(),
+                properties.getRelayHosts(),
+                Clock.systemUTC()
+        );
     }
 
     @Bean
+    @Order(100)
     @ConditionalOnMissingBean(AuthenticationInterceptor.class)
     AuthenticationInterceptor simpleAuthenticationInterceptor(Nip42Support nip42Support) {
         return new SimpleAuthenticationInterceptor(nip42Support);

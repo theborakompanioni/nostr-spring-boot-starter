@@ -8,6 +8,7 @@ import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.nips.Nip10;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.TagFilter;
 
 import java.util.List;
 
@@ -207,5 +208,36 @@ class MoreFiltersTest {
                 .addTags(MoreTags.filter(MoreTags.e(event0, Nip10.Marker.MENTION)))
                 .addTags(MoreTags.filter(MoreTags.p(testSigner0.getPublicKey())))
                 .build()), is(true));
+    }
+
+    @Test
+    void itShouldMatchSearch() {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "Best Nostr apps of 2026"));
+
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr").build()), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("best apps").build()), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("BEST  NOSTR ").build()), is(true));
+        // extensions are ignored
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr language:en").build()), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("include:spam").build()), is(true));
+
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("bitcoin").build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr bitcoin").build()), is(false));
+        // tokens containing a colon that are not NIP-50 extensions are search terms
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("https://example.org").build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr:npub1test").build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("nostr").build()), is(false));
+    }
+
+    @Test
+    void itShouldNotMatchEmptyTagFilter() {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM")
+                .addTags(MoreTags.named("t", "nostr")));
+
+        assertThat(MoreFilters.matches(event, Filter.newBuilder()
+                .addTags(TagFilter.newBuilder().setName("t").build())
+                .build()), is(false));
     }
 }

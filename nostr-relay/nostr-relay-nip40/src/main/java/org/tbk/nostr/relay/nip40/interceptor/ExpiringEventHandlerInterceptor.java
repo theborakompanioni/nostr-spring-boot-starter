@@ -10,7 +10,13 @@ import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
 import org.tbk.nostr.relay.nip40.Nip40Support;
+import org.tbk.nostr.util.MoreKinds;
 
+import java.time.Duration;
+
+/**
+ * Marks stored events with an expiration tag (NIP-40) as expiring, before the {@code OK} response is sent.
+ */
 @Slf4j
 @RequiredArgsConstructor
 public class ExpiringEventHandlerInterceptor implements RequestHandlerInterceptor {
@@ -21,17 +27,21 @@ public class ExpiringEventHandlerInterceptor implements RequestHandlerIntercepto
     @Override
     public void postHandle(NostrRequestContext context, Request request) {
         if (request.getKindCase() == Request.KindCase.EVENT) {
-            handleEvent(request.getEvent().getEvent());
+            context.getHandledEvent()
+                    // ephemeral events are not stored
+                    .filter(it -> !MoreKinds.isEphemeral(it.getKind()))
+                    .ifPresent(this::handleEvent);
         }
     }
 
     private void handleEvent(Event event) {
         Nip40.findExpiration(event).ifPresent(expiresAt -> {
-            support.markExpiresAt(EventId.of(event), expiresAt.instant()).subscribe(unused -> {
-                log.debug("Successfully marked event {} as expired.", event.getId());
-            }, e -> {
-                log.warn("Error while marking event {} as expired: {}", event.getId(), e.getMessage());
-            });
+            try {
+                support.markExpiresAt(EventId.of(event), expiresAt.instant()).block(Duration.ofSeconds(60));
+                log.debug("Successfully marked event {} as expiring.", event.getId());
+            } catch (Exception e) {
+                log.warn("Error while marking event {} as expiring: {}", event.getId(), e.getMessage());
+            }
         });
     }
 }

@@ -51,4 +51,14 @@ class Nip40Test {
                 .build();
         assertThat(Nip40.findExpiration(event), is(Optional.empty()));
     }
+
+    @Test
+    void itShouldIgnoreExpirationsOutOfRange() {
+        Event event = Nip1.createTextNote(testPubkey, "GM")
+                .addTags(MoreTags.named("expiration", String.valueOf(Long.MAX_VALUE)))
+                .addTags(MoreTags.named("expiration", "-1"))
+                .addTags(MoreTags.named("expiration", "invalid"))
+                .build();
+        assertThat(Nip40.findExpiration(event), is(Optional.empty()));
+    }
 }

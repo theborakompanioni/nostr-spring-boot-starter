@@ -1,0 +1,244 @@
+package org.tbk.nostr.relay.request;
+
+import com.google.protobuf.ByteString;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.Request;
+import org.tbk.nostr.proto.TagFilter;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class NostrRequestReaderTest {
+
+    private static final String HEX0 = "0000000000000000000000000000000000000000000000000000000000000000";
+    private static final String HEX1 = "1111111111111111111111111111111111111111111111111111111111111111";
+
+    private final NostrRequestReader sut = new NostrRequestReader(100, 1_000);
+
+    private Filter singleFilter(String filterJson) {
+        Request request = sut.read("[\"REQ\",\"sub\",%s]".formatted(filterJson));
+        assertThat(request.getReq().getFiltersList(), hasSize(1));
+        return request.getReq().getFilters(0);
+    }
+
+    private int filterCount(String filtersJson) {
+        return sut.read("[\"REQ\",\"sub\",%s]".formatted(filtersJson)).getReq().getFiltersCount();
+    }
+
+    private InvalidRequestException invalid(String message) {
+        return assertThrows(InvalidRequestException.class, () -> sut.read(message));
+    }
+
+    @Test
+    void itShouldReadReq() {
+        Request request = sut.read("[\"REQ\",\"sub\",{\"ids\":[\"%s\"],\"authors\":[\"%s\"],\"kinds\":[1,7],\"#e\":[\"%s\"],\"#t\":[\"nostr\"],\"since\":1,\"until\":2,\"limit\":3,\"search\":\"GM\"}]"
+                .formatted(HEX0, HEX1, HEX0));
+
+        assertThat(request.getKindCase(), is(Request.KindCase.REQ));
+        assertThat(request.getReq().getId(), is("sub"));
+
+        Filter filter = request.getReq().getFilters(0);
+        assertThat(filter.getIdsList(), contains(ByteString.fromHex(HEX0)));
+        assertThat(filter.getAuthorsList(), contains(ByteString.fromHex(HEX1)));
+        assertThat(filter.getKindsList(), contains(1, 7));
+        assertThat(filter.getTagsList(), containsInAnyOrder(
+                TagFilter.newBuilder().setName("e").addValues(HEX0).build(),
+                TagFilter.newBuilder().setName("t").addValues("nostr").build()
+        ));
+        assertThat(filter.getSince(), is(1L));
+        assertThat(filter.getUntil(), is(2L));
+        assertThat(filter.getLimit(), is(3));
+        assertThat(filter.getSearch(), is("GM"));
+    }
+
+    @Test
+    void itShouldReadOtherMessagesAsUsual() {
+        assertThat(sut.read("[\"CLOSE\",\"sub\"]").getClose().getId(), is("sub"));
+    }
+
+    @Test
+    void itShouldApplyDefaultLimit() {
+        assertThat(singleFilter("{}").getLimit(), is(100));
+    }
+
+    @Test
+    void itShouldNotTruncateIdsWithDefaultLimit() {
+        String ids = java.util.stream.IntStream.range(0, 1_500)
+                .mapToObj(i -> "\"%064x\"".formatted(i))
+                .collect(java.util.stream.Collectors.joining(","));
+        String someIds = java.util.stream.IntStream.range(0, 150)
+                .mapToObj(i -> "\"%064x\"".formatted(i))
+                .collect(java.util.stream.Collectors.joining(","));
+
+        assertThat(singleFilter("{\"ids\":[%s]}".formatted(someIds)).getLimit(), is(150));
+        assertThat("clamped to max limit", singleFilter("{\"ids\":[%s]}".formatted(ids)).getLimit(), is(1_000));
+        assertThat("explicit limit is kept", singleFilter("{\"ids\":[%s],\"limit\":10}".formatted(someIds)).getLimit(), is(10));
+        assertThat(singleFilter("{\"ids\":[\"%s\"]}".formatted(HEX0)).getLimit(), is(100));
+    }
+
+    @Test
+    void itShouldClampLimit() {
+        assertThat(singleFilter("{\"limit\":1001}").getLimit(), is(1_000));
+        assertThat(singleFilter("{\"limit\":99999999999999}").getLimit(), is(1_000));
+        assertThat(singleFilter("{\"limit\":1000}").getLimit(), is(1_000));
+    }
+
+    @Test
+    void itShouldKeepLimitZero() {
+        assertThat(singleFilter("{\"limit\":0}").getLimit(), is(0));
+    }
+
+    @Test
+    void itShouldNotApplyLimitsToCount() {
+        Request request = sut.read("[\"COUNT\",\"sub\",{\"kinds\":[1]},{\"limit\":5000}]");
+        assertThat(request.getKindCase(), is(Request.KindCase.COUNT));
+        assertThat(request.getCount().getFiltersList(), hasSize(2));
+        assertThat(request.getCount().getFilters(0).getLimit(), is(0));
+        assertThat(request.getCount().getFilters(1).getLimit(), is(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"ids\":[]}",
+            "{\"authors\":[]}",
+            "{\"kinds\":[]}",
+            "{\"#e\":[]}",
+            "{\"#t\":[]}",
+            "{\"kinds\":[1],\"#t\":[]}",
+            "{\"until\":0}",
+            "{\"since\":2,\"until\":1}",
+    })
+    void itShouldRemoveFiltersThatCannotMatch(String filter) {
+        assertThat(filterCount(filter), is(0));
+        assertThat(filterCount(filter + ",{\"kinds\":[1]}"), is(1));
+    }
+
+    @Test
+    void itShouldKeepFiltersWithSinceEqualToUntil() {
+        assertThat(filterCount("{\"since\":1,\"until\":1}"), is(1));
+    }
+
+    @Test
+    void itShouldReadReqWithoutFilters() {
+        assertThat(sut.read("[\"REQ\",\"sub\"]").getReq().getFiltersList(), is(empty()));
+    }
+
+    @Test
+    void itShouldDeduplicateValues() {
+        Filter filter = singleFilter("{\"ids\":[\"%s\",\"%s\"],\"kinds\":[1,1],\"#t\":[\"a\",\"a\"]}".formatted(HEX0, HEX0));
+        assertThat(filter.getIdsList(), hasSize(1));
+        assertThat(filter.getKindsList(), contains(1));
+        assertThat(filter.getTags(0).getValuesList(), contains("a"));
+    }
+
+    @Test
+    void itShouldIgnoreUnknownAttributes() {
+        Filter filter = singleFilter("{\"kinds\":[1],\"#emoji\":[\"x\"],\"unknown\":true}");
+        assertThat(filter.getKindsList(), contains(1));
+        assertThat(filter.getTagsList(), is(empty()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"ids\":[\"abcd\"]}", // prefix
+            "{\"ids\":[\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"]}", // uppercase
+            "{\"ids\":[\"00000000000000000000000000000000000000000000000000000000000000000\"]}",
+            "{\"ids\":[1]}",
+            "{\"ids\":\"0000000000000000000000000000000000000000000000000000000000000000\"}",
+            "{\"authors\":[\"xyz\"]}",
+            "{\"#e\":[\"abcd\"]}",
+            "{\"#p\":[\"abcd\"]}",
+            "{\"#t\":[1]}",
+            "{\"kinds\":[-1]}",
+            "{\"kinds\":[65536]}",
+            "{\"kinds\":[1.5]}",
+            "{\"kinds\":[\"1\"]}",
+            "{\"since\":-1}",
+            "{\"until\":\"1\"}",
+            "{\"limit\":-1}",
+            "{\"limit\":1.5}",
+            "{\"limit\":-1.0}",
+            "{\"since\":1e30}",
+            "{\"since\":1e999999999}",
+            "{\"limit\":10.0000000000000001}",
+            "{\"until\":1e-400}",
+            "{\"kinds\":[null]}",
+            "{\"ids\":null}",
+            "{\"search\":1}",
+            "{\"since\":99999999999999999999999}",
+    })
+    void itShouldRejectInvalidFilters(String filter) {
+        InvalidRequestException e = invalid("[\"REQ\",\"sub\",%s]".formatted(filter));
+        assertThat(e.getMessage(), startsWith("invalid: "));
+        assertThat(e.getType().orElseThrow(), is("REQ"));
+        assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
+    }
+
+    @Test
+    void itShouldTreatNullLikeAbsentAttributes() {
+        Filter filter = singleFilter("{\"since\":null,\"until\":null,\"limit\":null}");
+        assertThat(filter.getSince(), is(0L));
+        assertThat(filter.getUntil(), is(0L));
+        assertThat("default limit", filter.getLimit(), is(100));
+    }
+
+    @Test
+    void itShouldAcceptIntegralFloatingPointNumbers() {
+        Filter filter = singleFilter("{\"since\":0e999999999,\"until\":2e3,\"limit\":10.00,\"kinds\":[1.0]}");
+        assertThat(filter.getSince(), is(0L));
+        assertThat(filter.getUntil(), is(2000L));
+        assertThat(filter.getLimit(), is(10));
+        assertThat(filter.getKindsList(), is(java.util.List.of(1)));
+    }
+
+    @Test
+    void itShouldRejectNonObjectFilters() {
+        InvalidRequestException e = invalid("[\"REQ\",\"sub\",[]]");
+        assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
+    }
+
+    @Test
+    void itShouldRejectDuplicateKeys() {
+        InvalidRequestException e = invalid("[\"REQ\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]");
+        assertThat(e.getMessage(), startsWith("invalid: "));
+    }
+
+    @Test
+    void itShouldRejectInvalidSubscriptionIds() {
+        assertThat(invalid("[\"REQ\",\"\",{}]").getSubscriptionId().orElseThrow(), is(""));
+        assertThat(invalid("[\"REQ\",\"%s\",{}]".formatted("x".repeat(65))).getSubscriptionId().orElseThrow(), is("x".repeat(65)));
+        assertThat(invalid("[\"REQ\",1,{}]").getSubscriptionId().isPresent(), is(false));
+        assertThat(invalid("[\"COUNT\"]").getType().orElseThrow(), is("COUNT"));
+
+        assertThat(sut.read("[\"REQ\",\"%s\",{}]".formatted("x".repeat(64))).getReq().getId(), is("x".repeat(64)));
+    }
+
+    @Test
+    void itShouldRejectMalformedJson() {
+        InvalidRequestException e = invalid("[\"REQ\",\"sub\",{]");
+        assertThat(e.getSubscriptionId().isPresent(), is(false));
+    }
+
+    @Test
+    void itShouldExposeEventIdOfUnreadableEvents() {
+        InvalidRequestException e = invalid("[\"EVENT\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(HEX0));
+        assertThat(e.getEventId().orElseThrow(), is(HEX0));
+        assertThat(e.getType().orElseThrow(), is("EVENT"));
+    }
+
+    @Test
+    void itShouldNotExposeInvalidEventIds() {
+        assertThrows(RuntimeException.class, () -> sut.read("[\"EVENT\",{\"id\":\"abc\",\"kind\":\"invalid\"}]"));
+    }
+
+    @Test
+    void itShouldValidateLimits() {
+        assertThrows(IllegalArgumentException.class, () -> new NostrRequestReader(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new NostrRequestReader(2, 1));
+        assertThrows(IllegalArgumentException.class, () -> new NostrRequestReader(1, 0));
+    }
+}

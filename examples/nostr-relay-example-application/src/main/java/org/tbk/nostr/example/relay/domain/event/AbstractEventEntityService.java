@@ -33,7 +33,9 @@ import static java.util.Objects.requireNonNull;
 @Slf4j
 @Transactional
 abstract class AbstractEventEntityService implements EventEntityService {
-    private static final Sort sortByCreatedAtDesc = Sort.by(Sort.Direction.DESC, "createdAt");
+    // NIP-01: "Newer events should appear first, and in the case of ties the event with the lowest id
+    // (first in lexical order) should be first."
+    private static final Sort sortByCreatedAtDesc = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id.id"));
 
     private static final int UPDATE_CHUNK_SIZE = 500;
 
@@ -271,7 +273,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
         results.forEach(result -> result.forEach(it -> distinctById.putIfAbsent(idFn.apply(it), it)));
 
         return distinctById.values().stream()
-                .sorted(Comparator.comparing(createdAtFn).reversed())
+                .sorted(Comparator.comparing(createdAtFn).reversed().thenComparing(it -> idFn.apply(it).getId()))
                 .toList();
     }
 
@@ -305,7 +307,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
             query.where(predicate);
         }
         // must be applied after the specification, which might define an order on its own
-        query.orderBy(cb.desc(root.get("createdAt")));
+        query.orderBy(cb.desc(root.get("createdAt")), cb.asc(root.get("id").get("id")));
 
         return entityManager.createQuery(query)
                 .setMaxResults(limit)

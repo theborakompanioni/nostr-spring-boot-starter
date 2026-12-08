@@ -5,6 +5,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
+import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 
@@ -56,8 +57,8 @@ public interface EventEntityService {
         return markDeletedByEventIds(author, List.of(deletableEventId));
     }
 
-    default List<EventId> markDeleted(XonlyPublicKey author, EventUri deletableEventUri) {
-        return markDeletedByEventUris(author, List.of(deletableEventUri));
+    default List<EventId> markDeleted(XonlyPublicKey author, EventUri deletableEventUri, Instant createdBeforeInclusive) {
+        return markDeletedByEventUris(author, List.of(deletableEventUri), createdBeforeInclusive);
     }
 
     default List<EventId> markDeletedByEventIds(XonlyPublicKey author, Collection<EventId> deletableEventIds) {
@@ -65,19 +66,26 @@ public interface EventEntityService {
             // must return early: an empty `anyOf` specification would match all events of the author
             return List.of();
         }
+        // NIP-09: "Publishing a deletion request event against a deletion request has no effect."
         return markDeleted(author, Specification.anyOf(deletableEventIds.stream()
-                .map(EventEntitySpecifications::hasId)
-                .collect(Collectors.toList())));
+                        .map(EventEntitySpecifications::hasId)
+                        .collect(Collectors.toList()))
+                .and(Specification.not(EventEntitySpecifications.hasKind(Kinds.kindDeletion))));
     }
 
-    default List<EventId> markDeletedByEventUris(XonlyPublicKey author, Collection<EventUri> deletableEventUris) {
+    /**
+     * Marks all versions of the events referenced by the given coordinates as deleted, that have been created before
+     * (or at) the given instant (NIP-09).
+     */
+    default List<EventId> markDeletedByEventUris(XonlyPublicKey author, Collection<EventUri> deletableEventUris, Instant createdBeforeInclusive) {
         if (deletableEventUris.isEmpty()) {
             // must return early: an empty `anyOf` specification would match all events of the author
             return List.of();
         }
         return markDeleted(author, Specification.anyOf(deletableEventUris.stream()
-                .map(EventEntitySpecifications::matches)
-                .collect(Collectors.toList())));
+                        .map(EventEntitySpecifications::matches)
+                        .collect(Collectors.toList()))
+                .and(EventEntitySpecifications.isCreatedBeforeInclusive(createdBeforeInclusive)));
     }
 
     List<EventId> markDeleted(XonlyPublicKey author, Specification<EventEntity> specs);

@@ -93,10 +93,23 @@ class ValidatingEventInterceptorTest {
 
     @Test
     void itShouldAddPrefixForUnknownPrefix() {
-        ValidatingEventInterceptor sut = new ValidatingEventInterceptor(List.of(rejecting("test.code", "restricted: nope")), messageSource);
+        ValidatingEventInterceptor sut = new ValidatingEventInterceptor(List.of(rejecting("test.code", "unknown: nope")), messageSource);
 
         assertThat(sut.preHandle(context(), eventRequest(EVENT)), is(false));
-        assertThat(responses.getFirst().getOk().getMessage(), is("invalid: restricted: nope"));
+        assertThat(responses.getFirst().getOk().getMessage(), is("invalid: unknown: nope"));
+    }
+
+    @Test
+    void itShouldKeepAllStandardizedPrefixes() {
+        List<String> prefixes = List.of("duplicate", "pow", "blocked", "rate-limited", "invalid", "restricted", "mute", "error", "auth-required");
+        for (String prefix : prefixes) {
+            responses.clear();
+            String message = "%s: test".formatted(prefix);
+            ValidatingEventInterceptor sut = new ValidatingEventInterceptor(List.of(rejecting("test.code", message)), messageSource);
+
+            assertThat(sut.preHandle(context(), eventRequest(EVENT)), is(false));
+            assertThat(responses.getFirst().getOk().getMessage(), is(message));
+        }
     }
 
     @Test

@@ -16,11 +16,17 @@ public class AuthEventValidator implements EventValidator {
                         "Missing ''{0}'' tag.");
             });
 
-            Nip42.getRelay(event).ifPresentOrElse(AuthEventValidator::noop, () -> {
-                errors.rejectValue("kind", "event.tags.missing.invalid",
+            try {
+                Nip42.getRelay(event).ifPresentOrElse(AuthEventValidator::noop, () -> {
+                    errors.rejectValue("kind", "event.tags.missing.invalid",
+                            new Object[]{"relay"},
+                            "Missing ''{0}'' tag.");
+                });
+            } catch (Exception e) {
+                errors.rejectValue("kind", "event.tags.invalid",
                         new Object[]{"relay"},
-                        "Missing ''{0}'' tag.");
-            });
+                        "Invalid ''{0}'' tag.");
+            }
         }
     }
 

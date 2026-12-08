@@ -9,9 +9,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.nip11.RelayInfoWriterFilter;
+import org.tbk.nostr.relay.request.NostrRequestReader;
 
 @AutoConfiguration
 @AutoConfigureAfter(NostrRelayAutoConfiguration.class)
@@ -32,6 +34,11 @@ class Nip11AutoConfiguration {
     RelayInfoWriterFilter relayInfoWriterFilter() {
         return new RelayInfoWriterFilter(relayProperties.getWebsocketPath(), properties.getRelayInfo()
                 .toRelayInfoDocument()
+                .limitation(RelayInfoDocument.Limitation.newBuilder()
+                        .maxLimit(relayProperties.getMaxLimitPerFilter())
+                        .defaultLimit(relayProperties.getDefaultLimit())
+                        .maxSubidLength(NostrRequestReader.MAX_SUBSCRIPTION_ID_LENGTH)
+                        .build())
                 .build());
     }
 }

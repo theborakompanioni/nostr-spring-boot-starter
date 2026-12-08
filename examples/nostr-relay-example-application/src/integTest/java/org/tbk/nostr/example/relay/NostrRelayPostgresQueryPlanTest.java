@@ -100,7 +100,7 @@ class NostrRelayPostgresQueryPlanTest {
     void itShouldUseIndexForKindFeed() {
         String plan = genericQueryPlanOf(Filter.newBuilder().addKinds(1).setLimit(100).build());
 
-        assertThat(plan, anyOf(containsString("idx_event_kind_created_at"), containsString("idx_event_created_at")));
+        assertThat(plan, anyOf(containsString("idx_event_kind_created_at_id"), containsString("idx_event_created_at_id")));
         assertThat(plan, not(containsString("Seq Scan")));
     }
 
@@ -108,7 +108,7 @@ class NostrRelayPostgresQueryPlanTest {
     void itShouldUseIndexForGlobalFeed() {
         String plan = genericQueryPlanOf(Filter.newBuilder().setLimit(100).build());
 
-        assertThat(plan, containsString("idx_event_created_at"));
+        assertThat(plan, containsString("idx_event_created_at_id"));
         assertThat(plan, not(containsString("Sort")));
     }
 }

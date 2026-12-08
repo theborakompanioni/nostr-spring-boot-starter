@@ -6,6 +6,7 @@ import org.tbk.nostr.proto.Response;
 
 import java.io.IOException;
 import java.security.Principal;
+import java.util.List;
 import java.util.Optional;
 
 public interface NostrWebSocketSession extends WebSocketSession {
@@ -26,13 +27,21 @@ public interface NostrWebSocketSession extends WebSocketSession {
 
     void sendResponseImmediately(Response message) throws IOException;
 
-    Optional<Principal> getAuthentication();
+    /**
+     * Returns all authenticated principals: clients may authenticate multiple public keys (NIP-42).
+     *
+     * @return all authenticated principals (in order of authentication)
+     */
+    List<Principal> getAuthentications();
 
-    void setAuthentication(Principal principal);
+    /**
+     * Adds an authenticated principal. Principals authenticated before stay authenticated.
+     *
+     * @param principal the authenticated principal
+     */
+    void addAuthentication(Principal principal);
 
-    default void clearAuthentication() {
-        setAuthentication(null);
-    }
+    void clearAuthentication();
 
     void setAuthenticationChallenge(String challenge);
 

@@ -10,6 +10,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.base.Kind;
+import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
@@ -42,6 +43,9 @@ class NostrRelaySpecTest {
 
     @Autowired
     private NostrTemplate nostrTemplate;
+
+    @Autowired
+    private RelayUri relayUri;
 
     @Test
     void itShouldPublishSimpleEventSuccessfully0() {
@@ -97,8 +101,9 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(ok1.getEventId(), is(event.getId()));
+        // NIP-01: duplicates are acknowledged with `true` and the "duplicate:" prefix
         assertThat(ok1.getMessage(), is("duplicate: Already have this event."));
-        assertThat(ok1.getSuccess(), is(false));
+        assertThat(ok1.getSuccess(), is(true));
     }
 
     @Test
@@ -362,7 +367,7 @@ class NostrRelaySpecTest {
     }
 
     @Test
-    void itShouldNotifyOnInvalidEvent7InvalidKTag() {
+    void itShouldAcceptArbitraryKTagValues() {
         Signer signer = SimpleSigner.random();
 
         Event invalidEvent0 = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM0")
@@ -382,9 +387,10 @@ class NostrRelaySpecTest {
 
         assertThat(oks, hasSize(events.size()));
 
+        // `k` tags are not restricted to (valid) kinds, e.g. NIP-22 and NIP-73 use values like "web" or "isbn"
         for (OkResponse ok : oks) {
-            assertThat(ok.getMessage(), is("invalid: Invalid tag 'k'."));
-            assertThat(ok.getSuccess(), is(false));
+            assertThat(ok.getMessage(), is(""));
+            assertThat(ok.getSuccess(), is(true));
         }
     }
 
@@ -935,8 +941,8 @@ class NostrRelaySpecTest {
         OkResponse ok2 = nostrTemplate.send(event2Older)
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
-        assertThat(ok2.getMessage(), is("error: A newer version of this replaceable event already exists."));
-        assertThat(ok2.getSuccess(), is(false));
+        assertThat(ok2.getMessage(), is("duplicate: A newer version of this event already exists."));
+        assertThat(ok2.getSuccess(), is(true));
 
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
@@ -1025,8 +1031,8 @@ class NostrRelaySpecTest {
         OkResponse ok2 = nostrTemplate.send(event1)
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
-        assertThat(ok2.getMessage(), is("error: A version of this replaceable event with same timestamp and lower id already exists."));
-        assertThat(ok2.getSuccess(), is(false));
+        assertThat(ok2.getMessage(), is("duplicate: A version of this event with the same timestamp and a lower id already exists."));
+        assertThat(ok2.getSuccess(), is(true));
 
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
@@ -1110,8 +1116,8 @@ class NostrRelaySpecTest {
         OkResponse ok2 = nostrTemplate.send(event1Older)
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
-        assertThat(ok2.getMessage(), is("error: A newer version of this replaceable event already exists."));
-        assertThat(ok2.getSuccess(), is(false));
+        assertThat(ok2.getMessage(), is("duplicate: A newer version of this event already exists."));
+        assertThat(ok2.getSuccess(), is(true));
 
         OkResponse ok3 = nostrTemplate.send(event2DifferentTag)
                 .blockOptional(Duration.ofSeconds(5))
@@ -1159,8 +1165,8 @@ class NostrRelaySpecTest {
         OkResponse ok2 = nostrTemplate.send(event2Older)
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
-        assertThat(ok2.getMessage(), is("error: A newer version of this replaceable event already exists."));
-        assertThat(ok2.getSuccess(), is(false));
+        assertThat(ok2.getMessage(), is("duplicate: A newer version of this event already exists."));
+        assertThat(ok2.getSuccess(), is(true));
 
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
@@ -1225,8 +1231,11 @@ class NostrRelaySpecTest {
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
 
-        assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Element at index 0 is null."));
+        // NIP-01: "OK messages MUST be sent in response to EVENT messages" - also to unreadable ones (if possible)
+        assertThat(response.getKindCase(), is(Response.KindCase.OK));
+        assertThat(response.getOk().getEventId(), is(ByteString.fromHex("0cd5d30f035482835ffaeb8bb6ac0b77f0d3cafd310f2067323027715ed61f6f")));
+        assertThat(response.getOk().getSuccess(), is(false));
+        assertThat(response.getOk().getMessage(), is("invalid: Cannot read event."));
     }
 
     @Test
@@ -1354,27 +1363,21 @@ class NostrRelaySpecTest {
     }
 
     /**
-     * What to do on unknown subscriptions?
-     * Current implementation takes a client friendly approach and just signals it removed it successfully by sending
-     * a "CLOSED" message.
+     * NIP-01 defines no response to "CLOSE" messages ("CLOSED" is sent when the relay refuses or ends a subscription).
+     * Closing unknown subscriptions is silently ignored.
      */
     @Test
-    void itShouldSendClosedMessageForUnknownSubscriptions() {
+    void itShouldNotRespondToCloseMessagesForUnknownSubscriptions() {
         SubscriptionId subscriptionId = MoreSubscriptionIds.random();
-        Response response = nostrTemplate.publishPlainMono("""
-                        [
-                          "CLOSE",
-                          "%s"
-                        ]
-                        """.formatted(subscriptionId.getId()))
-                .blockOptional(Duration.ofSeconds(5))
-                .orElseThrow();
+        try (RawNostrClient client = RawNostrClient.connect(relayUri)) {
+            client.send("[\"CLOSE\",\"%s\"]".formatted(subscriptionId.getId()));
+            client.send("[\"REQ\",\"%s\",{\"limit\":0}]".formatted(subscriptionId.getId()));
 
-        assertThat(response.getKindCase(), is(Response.KindCase.CLOSED));
-        assertThat(response.getClosed().getSubscriptionId(), is(subscriptionId.getId()));
-        assertThat(response.getClosed().getMessage(), is(""));
+            Response response = client.next();
+            assertThat(response.getKindCase(), is(Response.KindCase.EOSE));
+            assertThat(response.getEose().getSubscriptionId(), is(subscriptionId.getId()));
+        }
     }
-
 
     @Test
     void itShouldVerifyErrorResponseIfAuthIsNotSupported() {

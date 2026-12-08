@@ -9,7 +9,9 @@ import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.nips.Nip9;
 import org.tbk.nostr.proto.Event;
+import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.Request;
+import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.proto.TagValue;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
@@ -17,87 +19,120 @@ import org.tbk.nostr.relay.nip9.Nip9Support;
 import org.tbk.nostr.util.MorePublicKeys;
 import org.tbk.nostr.util.MoreTags;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * Applies deletion requests (NIP-09).
+ *
+ * <ul>
+ *     <li>Events that have been deleted are rejected when they are published (again), so that they are neither
+ *     stored nor passed on to subscribers ("Relays SHOULD delete or stop publishing any referenced events").</li>
+ *     <li>Once a deletion request has been accepted, the referenced events of the same author are deleted: events
+ *     referenced by id ({@code e} tags) and all versions of events referenced by their coordinates ({@code a} tags)
+ *     up to the {@code created_at} of the deletion request. Deletion requests themselves are never deleted.</li>
+ * </ul>
+ *
+ * <p>Deletions are applied before the {@code OK} response is sent, so that clients will not receive deleted events
+ * after their deletion request has been acknowledged.
+ */
 @Slf4j
 @RequiredArgsConstructor
 public class DeletionEventHandlerInterceptor implements RequestHandlerInterceptor {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(60);
 
     @NonNull
     private final Nip9Support support;
 
     @Override
+    public boolean preHandle(NostrRequestContext context, Request request) {
+        if (request.getKindCase() != Request.KindCase.EVENT) {
+            return true;
+        }
+
+        Event event = request.getEvent().getEvent();
+        if (Nip9.isDeletionEvent(event)) {
+            return true;
+        }
+
+        boolean deleted = Boolean.TRUE.equals(support.hasDeletionEvent(MorePublicKeys.fromEvent(event), event).block(TIMEOUT));
+        if (deleted) {
+            log.debug("Rejecting event {}: Found deletion event.", event.getId());
+
+            context.add(Response.newBuilder()
+                    .setOk(OkResponse.newBuilder()
+                            .setEventId(event.getId())
+                            .setSuccess(false)
+                            .setMessage("blocked: This event has been deleted.")
+                            .build())
+                    .build());
+            return false;
+        }
+
+        return true;
+    }
+
+    @Override
     public void postHandle(NostrRequestContext context, Request request) {
         if (request.getKindCase() == Request.KindCase.EVENT) {
-            handleEvent(request.getEvent().getEvent());
+            context.getHandledEvent().ifPresent(event -> {
+                if (Nip9.isDeletionEvent(event)) {
+                    doOnDeletionEventCreated(event);
+                } else {
+                    doOnEventCreated(event);
+                }
+            });
         }
     }
 
-    private void handleEvent(Event event) {
+    /**
+     * A deletion request might have been stored (and applied) concurrently, after the check in {@link #preHandle}
+     * but before the event has been stored: the event is deleted in this case.
+     */
+    private void doOnEventCreated(Event event) {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
-        if (Nip9.isDeletionEvent(event)) {
-            doOnDeletionEventCreated(publicKey, event);
-        } else {
-            onNonDeletionEventCreated(publicKey, event);
+        try {
+            boolean deleted = Boolean.TRUE.equals(support.hasDeletionEvent(publicKey, event).block(TIMEOUT));
+            if (deleted) {
+                log.debug("Found deletion event for event {} after it has been stored.", event.getId());
+                support.deleteAllByEventIds(publicKey, Set.of(EventId.of(event))).block(TIMEOUT);
+            }
+        } catch (Exception e) {
+            log.warn("Error while checking deletion events of event {}: {}", event.getId(), e.getMessage());
         }
     }
 
-    private void doOnDeletionEventCreated(XonlyPublicKey publicKey, Event event) {
-        List<TagValue> eTags = MoreTags.findByName(event, IndexedTag.e);
-        List<TagValue> aTags = MoreTags.findByName(event, IndexedTag.a);
+    private void doOnDeletionEventCreated(Event event) {
+        XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
 
-        if (eTags.isEmpty() && aTags.isEmpty()) {
-            log.warn("Invalid state - missing `e` or `a` tag of deletion event: Did the validator not run?");
-        } else {
-            if (!eTags.isEmpty()) {
-                Set<EventId> deletableEventIds = eTags.stream()
-                        .map(it -> it.getValues(0))
-                        .map(EventId::fromHex)
-                        .collect(Collectors.toSet());
+        Set<EventId> deletableEventIds = MoreTags.findByName(event, IndexedTag.e).stream()
+                .filter(it -> it.getValuesCount() > 0)
+                .map(it -> it.getValues(0))
+                .map(EventId::fromHex)
+                .collect(Collectors.toSet());
 
-                if (deletableEventIds.isEmpty()) {
-                    log.warn("Invalid state - invalid `e` tag of deletion event: Did the validator not run?");
-                } else {
-                    support.deleteAllByEventIds(publicKey, deletableEventIds).subscribe(unused -> {
-                        log.debug("Marked events as deleted based on deletion event {}.", event.getId());
-                    }, e -> {
-                        log.warn("Error while marking events as deleted based on deletion event {}: {}", event.getId(), e.getMessage());
-                    });
-                }
+        Set<EventUri> deletableEventUris = MoreTags.findByName(event, IndexedTag.a).stream()
+                .filter(it -> it.getValuesCount() > 0)
+                .map(TagValue::getValuesList)
+                .map(List::getFirst)
+                .map(EventUri::parse)
+                .collect(Collectors.toSet());
+
+        try {
+            if (!deletableEventIds.isEmpty()) {
+                support.deleteAllByEventIds(publicKey, deletableEventIds).block(TIMEOUT);
             }
-
-            if (!aTags.isEmpty()) {
-                Set<EventUri> deletableEventUris = aTags.stream()
-                        .map(it -> it.getValues(0))
-                        .map(EventUri::parse)
-                        .collect(Collectors.toSet());
-
-                if (deletableEventUris.isEmpty()) {
-                    log.warn("Invalid state - invalid `a` tag of deletion event: Did the validator not run?");
-                } else {
-                    support.deleteAllByEventUris(publicKey, deletableEventUris).subscribe(unused -> {
-                        log.debug("Marked events as deleted based on deletion event {}.", event.getId());
-                    }, e -> {
-                        log.warn("Error while marking events as deleted based on deletion event {}: {}", event.getId(), e.getMessage());
-                    });
-                }
+            if (!deletableEventUris.isEmpty()) {
+                Instant createdAt = Instant.ofEpochSecond(event.getCreatedAt());
+                support.deleteAllByEventUris(publicKey, deletableEventUris, createdAt).block(TIMEOUT);
             }
+            log.debug("Marked events as deleted based on deletion event {}.", event.getId());
+        } catch (Exception e) {
+            log.warn("Error while marking events as deleted based on deletion event {}: {}", event.getId(), e.getMessage());
         }
-    }
-
-    private void onNonDeletionEventCreated(XonlyPublicKey publicKey, Event event) {
-        support.hasDeletionEvent(publicKey, event)
-                .filter(it -> it)
-                .doOnNext(it -> {
-                    log.debug("Found existing deletion event for incoming event {}", event.getId());
-                })
-                .flatMap(it -> support.deleteAllByEventIds(publicKey, List.of(EventId.of(event))))
-                .subscribe(unused -> {
-                    log.debug("Successfully marked event {} as deleted.", event.getId());
-                }, e -> {
-                    log.warn("Error while marking event {} as deleted: {}", event.getId(), e.getMessage());
-                });
     }
 }

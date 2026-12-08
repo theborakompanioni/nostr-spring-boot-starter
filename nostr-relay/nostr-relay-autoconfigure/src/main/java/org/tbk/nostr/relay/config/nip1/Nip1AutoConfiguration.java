@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.nip1.Nip1Support;
-import org.tbk.nostr.relay.nip1.interceptor.EphemeralEventInterceptor;
 import org.tbk.nostr.relay.nip1.interceptor.ReplaceableEventInterceptor;
 import org.tbk.nostr.relay.nip1.validation.AddressableEventValidator;
 
@@ -28,14 +27,10 @@ public class Nip1AutoConfiguration {
     // validators - end
 
     @Bean
+    @Order(400)
     @ConditionalOnBean(Nip1Support.class)
     ReplaceableEventInterceptor replaceableEventRequestHandlerInterceptor(Nip1Support support) {
         return new ReplaceableEventInterceptor(support);
     }
 
-    @Bean
-    @ConditionalOnBean(Nip1Support.class)
-    EphemeralEventInterceptor ephemeralEventRequestHandlerInterceptor(Nip1Support support) {
-        return new EphemeralEventInterceptor(support);
-    }
 }

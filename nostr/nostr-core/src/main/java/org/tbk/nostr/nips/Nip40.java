@@ -58,7 +58,8 @@ public final class Nip40 {
                         return Stream.empty();
                     }
                 })
-                .filter(it -> it >= 0)
+                // values that cannot be represented as instant are ignored (like other invalid values)
+                .filter(it -> it >= 0 && it <= Instant.MAX.getEpochSecond())
                 .min(Comparator.comparingLong(value -> value))
                 .map(Expiration::of);
     }

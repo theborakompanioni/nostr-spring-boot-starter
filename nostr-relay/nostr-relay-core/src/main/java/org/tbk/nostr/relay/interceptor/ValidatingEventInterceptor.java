@@ -20,6 +20,11 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
 
+    // standardized machine-readable prefixes of NIP-01 and NIP-42 ("auth-required")
+    private static final List<String> MACHINE_READABLE_PREFIXES = List.of(
+            "duplicate:", "pow:", "blocked:", "rate-limited:", "invalid:", "restricted:", "mute:", "error:", "auth-required:"
+    );
+
     @NonNull
     private final List<EventValidator> validators;
 
@@ -75,11 +80,6 @@ public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
     }
 
     private boolean hasOkResponseErrorMessagePrefix(String errorMessage) {
-        return errorMessage.startsWith("error:")
-               || errorMessage.startsWith("invalid:")
-               || errorMessage.startsWith("duplicate:")
-               || errorMessage.startsWith("rate-limited:")
-               || errorMessage.startsWith("pow:")
-               || errorMessage.startsWith("blocked:");
+        return MACHINE_READABLE_PREFIXES.stream().anyMatch(errorMessage::startsWith);
     }
 }

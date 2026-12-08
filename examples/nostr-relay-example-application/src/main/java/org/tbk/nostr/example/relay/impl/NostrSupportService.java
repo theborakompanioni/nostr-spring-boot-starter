@@ -66,7 +66,7 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
             if (mostSpecificCause instanceof SQLiteException sqliteException) {
                 switch (sqliteException.getResultCode()) {
                     case SQLITE_CONSTRAINT_UNIQUE, SQLITE_CONSTRAINT_PRIMARYKEY ->
-                            okBuilder.setMessage("duplicate: Already have this event.");
+                            okBuilder.setSuccess(true).setMessage("duplicate: Already have this event.");
                     case SQLITE_CONSTRAINT_CHECK -> okBuilder.setMessage("error: %s".formatted("Check failed."));
                     default ->
                             okBuilder.setMessage("error: %s".formatted("Storage error (%d).".formatted(sqliteException.getResultCode().code)));
@@ -75,7 +75,7 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
                 okBuilder.setMessage("error: %s".formatted("Undefined storage error."));
             }
         } else if (e instanceof DataIntegrityViolationException) {
-            okBuilder.setMessage("duplicate: Already have this event.");
+            okBuilder.setSuccess(true).setMessage("duplicate: Already have this event.");
         } else {
             okBuilder.setMessage("error: %s".formatted("Unknown reason."));
         }
@@ -149,9 +149,9 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
     }
 
     @Override
-    public Mono<Void> deleteAllByEventUris(XonlyPublicKey author, Collection<EventUri> deletableEventUris) {
+    public Mono<Void> deleteAllByEventUris(XonlyPublicKey author, Collection<EventUri> deletableEventUris, Instant createdBeforeInclusive) {
         return Mono.fromRunnable(() -> {
-            eventEntityService.markDeletedByEventUris(author, deletableEventUris);
+            eventEntityService.markDeletedByEventUris(author, deletableEventUris, createdBeforeInclusive);
         });
     }
 

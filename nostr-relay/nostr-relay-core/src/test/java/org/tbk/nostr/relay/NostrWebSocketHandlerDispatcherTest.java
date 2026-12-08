@@ -1,11 +1,16 @@
 package org.tbk.nostr.relay;
 
 import org.junit.jupiter.api.Test;
+import org.tbk.nostr.relay.request.NostrRequestReader;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.tbk.nostr.proto.NoticeResponse;
-import org.tbk.nostr.proto.Response;
+import org.tbk.nostr.identity.SimpleSigner;
+import org.tbk.nostr.proto.*;
+import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
+import org.tbk.nostr.relay.interceptor.SubscriptionInterceptor;
+import org.tbk.nostr.relay.support.SimpleSubscriptionSupport;
+import org.tbk.nostr.util.MoreEvents;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +52,7 @@ class NostrWebSocketHandlerDispatcherTest {
         }).when(handler).handleReqMessage(any(), any());
 
         NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(
-                new NostrRequestHandlerExecutionChain(List.of()), handler, List.of(), List.of());
+                new NostrRequestReader(100, 1000), new NostrRequestHandlerExecutionChain(List.of()), handler, List.of(), List.of(), List.of());
 
         sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub0\",{}]"));
 
@@ -56,5 +61,154 @@ class NostrWebSocketHandlerDispatcherTest {
         for (int i = 0; i < 250; i++) {
             assertThat(sent.get(i), containsString("\"notice" + i + "\""));
         }
+    }
+
+    private static List<String> captureSentMessages(WebSocketSession session) throws Exception {
+        List<String> sent = new ArrayList<>();
+        when(session.getId()).thenReturn("session0");
+        when(session.isOpen()).thenReturn(true);
+        doAnswer(invocation -> {
+            sent.add(((TextMessage) invocation.getArgument(0)).getPayload());
+            return null;
+        }).when(session).sendMessage(any());
+        return sent;
+    }
+
+    private static Response closed(String subscriptionId, String message) {
+        return Response.newBuilder()
+                .setClosed(ClosedResponse.newBuilder().setSubscriptionId(subscriptionId).setMessage(message).build())
+                .build();
+    }
+
+    private static long countMatching(SimpleSubscriptionSupport support) {
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "GM");
+        return support.findMatching(event).count().blockOptional().orElseThrow();
+    }
+
+    /**
+     * An error occurring after a response has been added (e.g. in an interceptor invoked after the event has been
+     * stored) must not lead to a second, contradicting OK message.
+     */
+    @Test
+    void itShouldNotContradictAnOkMessageOnErrorsAfterHandling() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        List<String> sent = captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        doAnswer(invocation -> {
+            NostrRequestContext context = invocation.getArgument(0);
+            EventRequest request = invocation.getArgument(1);
+            context.add(Response.newBuilder().setOk(OkResponse.newBuilder()
+                    .setEventId(request.getEvent().getId())
+                    .setSuccess(true)
+                    .build()).build());
+            return null;
+        }).when(handler).handleEventMessage(any(), any());
+
+        RequestHandlerInterceptor failingInterceptor = new RequestHandlerInterceptor() {
+            @Override
+            public void postHandle(NostrRequestContext context, Request request) {
+                throw new IllegalStateException("Test");
+            }
+        };
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(new NostrRequestReader(100, 1000),
+                new NostrRequestHandlerExecutionChain(List.of(failingInterceptor)), handler, List.of(), List.of(), List.of());
+
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "GM");
+        sut.handleMessage(session, new TextMessage("[\"EVENT\",%s]".formatted(org.tbk.nostr.proto.json.JsonWriter.toJson(event))));
+
+        assertThat(sent, hasSize(1));
+        assertThat(sent.getFirst(), org.hamcrest.Matchers.startsWith("[\"OK\""));
+        assertThat(sent.getFirst(), containsString("true"));
+    }
+
+    /**
+     * An error occurring without a response having been added must lead to the response required by NIP-01.
+     */
+    @Test
+    void itShouldRespondWithOkOnErrorsWhileHandlingEvents() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        List<String> sent = captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        doThrow(new IllegalStateException("Test")).when(handler).handleEventMessage(any(), any());
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(new NostrRequestReader(100, 1000),
+                new NostrRequestHandlerExecutionChain(List.of()), handler, List.of(), List.of(), List.of());
+
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "GM");
+        sut.handleMessage(session, new TextMessage("[\"EVENT\",%s]".formatted(org.tbk.nostr.proto.json.JsonWriter.toJson(event))));
+
+        assertThat(sent, hasSize(1));
+        assertThat(sent.getFirst(), containsString("false"));
+        assertThat(sent.getFirst(), containsString("error: Internal error."));
+    }
+
+    /**
+     * NIP-01: a REQ with the id of an existing subscription replaces it - a refused REQ (here: unreadable filter)
+     * must not leave the former subscription active.
+     */
+    @Test
+    void itShouldRemoveFormerSubscriptionOnUnreadableReqWithSameId() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        List<String> sent = captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        doAnswer(invocation -> {
+            NostrRequestContext context = invocation.getArgument(0);
+            Exception e = invocation.getArgument(2);
+            context.add(closed("sub", e.getMessage()));
+            return null;
+        }).when(handler).handleParseError(any(), any(), any());
+
+        SimpleSubscriptionSupport support = new SimpleSubscriptionSupport();
+        SubscriptionInterceptor subscriptionInterceptor = new SubscriptionInterceptor(support);
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(new NostrRequestReader(100, 1000),
+                new NostrRequestHandlerExecutionChain(List.of(subscriptionInterceptor)), handler,
+                List.of(), List.of(subscriptionInterceptor), List.of(subscriptionInterceptor));
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub\",{\"kinds\":[1]}]"));
+        assertThat(countMatching(support), is(1L));
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub\",{\"ids\":[\"XYZ\"]}]"));
+        assertThat(sent, hasItem(org.hamcrest.Matchers.startsWith("[\"CLOSED\",\"sub\",\"invalid:")));
+        assertThat(countMatching(support), is(0L));
+    }
+
+    /**
+     * NIP-01: a REQ with the id of an existing subscription replaces it - a REQ refused by an interceptor must not
+     * leave the former subscription active.
+     */
+    @Test
+    void itShouldRemoveFormerSubscriptionOnRefusedReqWithSameId() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+
+        SimpleSubscriptionSupport support = new SimpleSubscriptionSupport();
+        SubscriptionInterceptor subscriptionInterceptor = new SubscriptionInterceptor(support);
+        RequestHandlerInterceptor refusingInterceptor = new RequestHandlerInterceptor() {
+            @Override
+            public boolean preHandle(NostrRequestContext context, Request request) {
+                if (request.getReq().getFilters(0).getKindsList().contains(2)) {
+                    context.add(closed(request.getReq().getId(), "restricted: Test"));
+                    return false;
+                }
+                return true;
+            }
+        };
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(new NostrRequestReader(100, 1000),
+                new NostrRequestHandlerExecutionChain(List.of(refusingInterceptor, subscriptionInterceptor)), handler,
+                List.of(), List.of(subscriptionInterceptor), List.of(subscriptionInterceptor));
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub\",{\"kinds\":[1]}]"));
+        assertThat(countMatching(support), is(1L));
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub\",{\"kinds\":[2]}]"));
+        assertThat(countMatching(support), is(0L));
     }
 }

@@ -7,8 +7,18 @@ import org.tbk.nostr.proto.*;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.NostrSupport;
 
+import java.util.List;
 import java.util.stream.Stream;
 
+/**
+ * Sends the stored events matching the filters of a {@code REQ} message, followed by {@code EOSE}.
+ *
+ * <p>Filters with a {@code limit} of zero are skipped: NIP-01 forbids returning stored events for them
+ * (they are still part of the subscription, i.e. they match live events). See
+ * {@link org.tbk.nostr.relay.request.NostrRequestReader} for how filters are normalized.
+ *
+ * <p>If the stored events cannot be fetched, the subscription is ended with a {@code CLOSED} message.
+ */
 @Slf4j
 @RequiredArgsConstructor
 public class DefaultReqRequestHandler implements ReqRequestHandler {
@@ -21,25 +31,32 @@ public class DefaultReqRequestHandler implements ReqRequestHandler {
         try {
             handleInternal(context, req);
         } catch (Exception e) {
-            log.debug("Error while handling REQ message: {}", e.getMessage());
+            log.warn("Error while handling REQ message: {}", e.getMessage());
 
             context.add(Response.newBuilder()
-                    .setNotice(NoticeResponse.newBuilder()
-                            .setMessage("error: %s".formatted("Internal error."))
+                    .setClosed(ClosedResponse.newBuilder()
+                            .setSubscriptionId(req.getId())
+                            .setMessage("error: Internal error.")
                             .build())
                     .build());
         }
     }
 
     private void handleInternal(NostrRequestContext context, ReqRequest req) {
-        // stream the events (instead of collecting them first), so that not all of them must be held in memory
-        try (Stream<Event> events = support.findAll(req.getFiltersList()).toStream()) {
-            events.map(it -> Response.newBuilder().setEvent(EventResponse.newBuilder()
-                                    .setSubscriptionId(req.getId())
-                                    .setEvent(it)
-                                    .build())
-                            .build())
-                    .forEach(context::add);
+        List<Filter> filters = req.getFiltersList().stream()
+                .filter(it -> it.getLimit() > 0)
+                .toList();
+
+        if (!filters.isEmpty()) {
+            // stream the events (instead of collecting them first), so that not all of them must be held in memory
+            try (Stream<Event> events = support.findAll(filters).toStream()) {
+                events.map(it -> Response.newBuilder().setEvent(EventResponse.newBuilder()
+                                        .setSubscriptionId(req.getId())
+                                        .setEvent(it)
+                                        .build())
+                                .build())
+                        .forEach(context::add);
+            }
         }
 
         context.add(Response.newBuilder()

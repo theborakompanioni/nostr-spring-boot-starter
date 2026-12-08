@@ -4,3 +4,4 @@ logging.file.name: application-nip-test.log
 
 org.tbk.nostr.nip42:
   enabled: true
+  relay-hosts: [localhost]

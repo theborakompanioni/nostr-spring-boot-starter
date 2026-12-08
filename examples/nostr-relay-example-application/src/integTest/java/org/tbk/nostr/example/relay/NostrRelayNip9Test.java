@@ -224,7 +224,10 @@ class NostrRelayNip9Test {
                 .orElseThrow();
 
         assertThat(ok1.getEventId(), is(event0.getId()));
-        assertThat(ok1.getSuccess(), is(true));
+        // NIP-09: "Relays SHOULD continue to publish/share the deletion request events indefinitely, as clients may
+        // already have the event that's being deleted." - the deleted event itself is not accepted (again).
+        assertThat(ok1.getSuccess(), is(false));
+        assertThat(ok1.getMessage(), is("blocked: This event has been deleted."));
 
         Optional<Event> refetchedEvent0 = nostrTemplate.fetchEventById(event0Id)
                 .blockOptional(Duration.ofSeconds(5));

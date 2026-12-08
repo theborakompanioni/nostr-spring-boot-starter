@@ -188,8 +188,7 @@ final class NostrRelayPurgeTestBase {
         List.of(textNote, addressable, replaceable, expiring).forEach(it -> assertThat(isPurged(service, it), is(true)));
 
         for (Event event : List.of(textNote, addressable, replaceable, expiring)) {
-            OkResponse ok = send(nostrTemplate, event);
-            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+            assertNotStoredAgain(send(nostrTemplate, event));
         }
 
         assertThat(fetchByAuthor(nostrTemplate, signer), is(empty()));
@@ -218,8 +217,7 @@ final class NostrRelayPurgeTestBase {
         assertThat(send(nostrTemplate, MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(v2))).getSuccess(), is(true));
         awaitDeleted(service, v2);
 
-        OkResponse ok = send(nostrTemplate, v1);
-        assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+        assertNotStoredAgain(send(nostrTemplate, v1));
         assertThat(fetchByAuthor(nostrTemplate, signer).stream().filter(it -> it.getKind() == v1.getKind()).toList(), is(empty()));
     }
 
@@ -235,7 +233,9 @@ final class NostrRelayPurgeTestBase {
         for (Event event : List.of(replaceable, addressable)) {
             assertThat(send(nostrTemplate, event).getSuccess(), is(true));
             OkResponse ok = send(nostrTemplate, event);
-            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
+            // NIP-01: duplicates are acknowledged with "duplicate:"
+            assertThat(ok.getMessage(), ok.getSuccess(), is(true));
+            assertThat(ok.getMessage(), startsWith("duplicate:"));
             assertThat(find(service, event).isDeleted(), is(false));
         }
 
@@ -296,5 +296,17 @@ final class NostrRelayPurgeTestBase {
             }
         }
         throw new AssertionError("Event has not been marked as deleted: " + EventId.of(event).toHex());
+    }
+
+    /**
+     * Events that have been seen before must not be stored (and served) again: either they are rejected (e.g. with
+     * "blocked:", if a deletion request exists) or acknowledged as duplicates (NIP-01: "duplicate:").
+     */
+    private static void assertNotStoredAgain(OkResponse ok) {
+        if (ok.getSuccess()) {
+            assertThat(ok.getMessage(), startsWith("duplicate:"));
+        } else {
+            assertThat(ok.getMessage(), anyOf(startsWith("blocked:"), startsWith("duplicate:"), startsWith("invalid:")));
+        }
     }
 }

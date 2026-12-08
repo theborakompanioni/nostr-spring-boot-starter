@@ -17,6 +17,7 @@ import org.tbk.nostr.example.relay.db.function.Md5HexFunctionContributor;
 import org.tbk.nostr.example.relay.impl.nip50.Nip50SearchTerm;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
+import org.tbk.nostr.util.MoreKinds;
 
 import javax.annotation.Nullable;
 import java.time.Instant;
@@ -54,13 +55,27 @@ public final class EventEntitySpecifications {
         return hasKind(kind.getValue());
     }
 
+    /**
+     * Matches the events referenced by the given coordinates ("a" tag): all versions of a replaceable event
+     * ({@code <kind>:<pubkey>:}) or of an addressable event ({@code <kind>:<pubkey>:<d tag value>}).
+     * Coordinates of other kinds (e.g. regular events or deletion events) do not match any event.
+     */
     public static Specification<EventEntity> matches(EventUri eventUri) {
+        int kind = eventUri.getKind().getValue();
         Specification<EventEntity> spec = hasPubkey(ByteString.fromHex(eventUri.getPublicKeyHex()))
-                .and(hasKind(eventUri.getKind()));
+                .and(hasKind(kind));
 
-        return eventUri.getIdentifier()
-                .map(id -> spec.and(hasTagWithFirstValue(IndexedTag.d, id)))
-                .orElse(spec);
+        if (MoreKinds.isReplaceable(kind)) {
+            return spec;
+        }
+        if (MoreKinds.isAddressable(kind)) {
+            String identifier = eventUri.getIdentifier().orElse("");
+            Specification<EventEntity> identifierSpec = identifier.isEmpty()
+                    ? Specification.anyOf(hasTagWithFirstValue(IndexedTag.d, ""), hasTagWithoutValues(IndexedTag.d))
+                    : hasTagWithFirstValue(IndexedTag.d, identifier);
+            return spec.and(identifierSpec);
+        }
+        return (root, query, cb) -> cb.disjunction();
     }
 
     public static Specification<EventEntity> hasKind(int kind) {
@@ -112,7 +127,7 @@ public final class EventEntitySpecifications {
     }
 
     public static Specification<EventEntity> isExpired(Instant now) {
-        return (root, query, cb) -> cb.and(cb.isNotNull(root.get("expiresAt")), cb.lessThan(root.get("expiresAt"), now));
+        return (root, query, cb) -> cb.and(cb.isNotNull(root.get("expiresAt")), cb.lessThanOrEqualTo(root.get("expiresAt"), now));
     }
 
     public static Specification<EventEntity> isNotDeleted() {
@@ -139,7 +154,11 @@ public final class EventEntitySpecifications {
      * Both variants never produce duplicate rows, unlike a plain join on the tags table.
      */
     private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated, TagValueIndex tagValueIndex) {
-        if (tagFilter.getName().length() != 1 || tagFilter.getValuesCount() == 0) {
+        if (tagFilter.getValuesCount() == 0) {
+            // NIP-01: "If any of these lists is empty, no event can satisfy that condition"
+            return (root, query, cb) -> cb.disjunction();
+        }
+        if (tagFilter.getName().length() != 1) {
             return empty();
         }
 

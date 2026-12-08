@@ -21,13 +21,24 @@ public class NostrRelayProperties implements Validator {
 
     private static final int MAX_LIMIT_PER_FILTER_DEFAULT = 1_000;
 
+    private static final int DEFAULT_LIMIT_DEFAULT = 100;
+
     private static final int MAX_FILTER_COUNT_DEFAULT = 21;
 
     @Nullable
     private String websocketPath;
 
+    /**
+     * The maximum {@code limit} of a filter: higher limits are clamped to this value (NIP-11 {@code max_limit}).
+     */
     @Nullable
     private Integer maxLimitPerFilter;
+
+    /**
+     * The {@code limit} of filters without a limit (NIP-11 {@code default_limit}).
+     */
+    @Nullable
+    private Integer defaultLimit;
 
     @Nullable
     private Integer maxFilterCount;
@@ -48,6 +59,10 @@ public class NostrRelayProperties implements Validator {
         return Optional.ofNullable(maxLimitPerFilter).orElse(MAX_LIMIT_PER_FILTER_DEFAULT);
     }
 
+    public int getDefaultLimit() {
+        return Optional.ofNullable(defaultLimit).orElse(Math.min(DEFAULT_LIMIT_DEFAULT, getMaxLimitPerFilter()));
+    }
+
     public int getMaxFilterCount() {
         return Optional.ofNullable(maxFilterCount).orElse(MAX_FILTER_COUNT_DEFAULT);
     }
@@ -64,6 +79,13 @@ public class NostrRelayProperties implements Validator {
         if (properties.getMaxLimitPerFilter() <= 0) {
             String errorMessage = "'maxLimitPerFilter' must be greater than zero";
             errors.rejectValue("maxLimitPerFilter", "maxLimitPerFilter.invalid", errorMessage);
+        }
+        if (properties.getDefaultLimit() <= 0) {
+            String errorMessage = "'defaultLimit' must be greater than zero";
+            errors.rejectValue("defaultLimit", "defaultLimit.invalid", errorMessage);
+        } else if (properties.getDefaultLimit() > properties.getMaxLimitPerFilter()) {
+            String errorMessage = "'defaultLimit' must be less than or equal to 'maxLimitPerFilter'";
+            errors.rejectValue("defaultLimit", "defaultLimit.invalid", errorMessage);
         }
         if (properties.getMaxFilterCount() <= 0) {
             String errorMessage = "'maxFilterCount' must be greater than zero";

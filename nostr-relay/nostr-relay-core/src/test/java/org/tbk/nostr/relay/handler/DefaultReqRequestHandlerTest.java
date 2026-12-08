@@ -22,7 +22,7 @@ class DefaultReqRequestHandlerTest {
 
     private static final ReqRequest REQ = ReqRequest.newBuilder()
             .setId("sub0")
-            .addFilters(Filter.newBuilder().build())
+            .addFilters(Filter.newBuilder().setLimit(10_000).build())
             .build();
 
     @Test
@@ -57,7 +57,56 @@ class DefaultReqRequestHandlerTest {
     }
 
     @Test
-    void itShouldSendNoticeOnError() {
+    void itShouldNotQueryFiltersWithLimitZero() {
+        NostrSupport support = mock(NostrSupport.class);
+
+        List<Response> responses = new ArrayList<>();
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        when(context.add(any())).thenAnswer(invocation -> responses.add(invocation.getArgument(0)));
+
+        ReqRequest req = ReqRequest.newBuilder()
+                .setId("sub0")
+                .addFilters(Filter.newBuilder().addKinds(1).setLimit(0).build())
+                .build();
+        new DefaultReqRequestHandler(support).handleReqMessage(context, req);
+
+        verifyNoInteractions(support);
+        assertThat(responses, hasSize(1));
+        assertThat(responses.getFirst().getEose().getSubscriptionId(), is("sub0"));
+    }
+
+    @Test
+    void itShouldOnlyQueryFiltersWithLimitGreaterThanZero() {
+        NostrSupport support = mock(NostrSupport.class);
+        when(support.findAll(any())).thenReturn(Flux.empty());
+
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        Filter limitZero = Filter.newBuilder().addKinds(1).setLimit(0).build();
+        Filter limitOne = Filter.newBuilder().addKinds(2).setLimit(1).build();
+        ReqRequest req = ReqRequest.newBuilder().setId("sub0").addFilters(limitZero).addFilters(limitOne).build();
+
+        new DefaultReqRequestHandler(support).handleReqMessage(context, req);
+
+        verify(support).findAll(List.of(limitOne));
+    }
+
+    @Test
+    void itShouldSendEoseForReqWithoutFilters() {
+        NostrSupport support = mock(NostrSupport.class);
+
+        List<Response> responses = new ArrayList<>();
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        when(context.add(any())).thenAnswer(invocation -> responses.add(invocation.getArgument(0)));
+
+        new DefaultReqRequestHandler(support).handleReqMessage(context, ReqRequest.newBuilder().setId("sub0").build());
+
+        verifyNoInteractions(support);
+        assertThat(responses, hasSize(1));
+        assertThat(responses.getFirst().getEose().getSubscriptionId(), is("sub0"));
+    }
+
+    @Test
+    void itShouldSendClosedOnError() {
         NostrSupport support = mock(NostrSupport.class);
         when(support.findAll(any())).thenReturn(Flux.error(new IllegalStateException("test")));
 
@@ -68,6 +117,7 @@ class DefaultReqRequestHandlerTest {
         new DefaultReqRequestHandler(support).handleReqMessage(context, REQ);
 
         assertThat(responses, hasSize(1));
-        assertThat(responses.getFirst().getNotice().getMessage(), is("error: Internal error."));
+        assertThat(responses.getFirst().getClosed().getSubscriptionId(), is("sub0"));
+        assertThat(responses.getFirst().getClosed().getMessage(), is("error: Internal error."));
     }
 }

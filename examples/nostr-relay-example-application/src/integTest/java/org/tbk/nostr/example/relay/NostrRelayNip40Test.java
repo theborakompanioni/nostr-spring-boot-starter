@@ -33,7 +33,7 @@ class NostrRelayNip40Test {
     private NostrTemplate nostrTemplate;
 
     @Test
-    void itShouldSendExpiringEventSuccessfully0AlreadyExpired() {
+    void itShouldRejectAlreadyExpiredEvent() {
         Signer signer = SimpleSigner.random();
 
         Instant now = Instant.now();
@@ -47,7 +47,9 @@ class NostrRelayNip40Test {
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
         assertThat(ok0.getEventId(), is(event0.getId()));
-        assertThat(ok0.getSuccess(), is(true));
+        // NIP-40: "Relays SHOULD drop any events that are published to them if they are expired."
+        assertThat(ok0.getSuccess(), is(false));
+        assertThat(ok0.getMessage(), is("invalid: Event has expired."));
 
         Optional<Event> refetchedEvent0 = nostrTemplate.fetchEventById(EventId.of(event0))
                 .blockOptional(Duration.ofSeconds(5));

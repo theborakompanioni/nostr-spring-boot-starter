@@ -26,6 +26,11 @@ public class RepostEventValidator implements EventValidator {
     @Override
     public void validateEvent(Event event, Errors errors) {
         if (Nip18.isRepostEvent(event)) {
+            if (event.getContent().isEmpty()) {
+                // NIP-18: "It MAY also be empty" (and SHOULD be for reposts of NIP-70 protected events)
+                validateRepostWithoutContent(event, errors);
+                return;
+            }
             try {
                 Event repostedEvent = JsonReader.fromJson(event.getContent(), Event.newBuilder());
 
@@ -69,8 +74,21 @@ public class RepostEventValidator implements EventValidator {
                     });
                 }
             } catch (Exception e) {
-                errors.rejectValue("content", "nip18.refs.invalid", "error: Reposted event cannot be read.");
+                errors.rejectValue("content", "nip18.refs.invalid", "Reposted event cannot be read.");
             }
+        }
+    }
+
+    private static void validateRepostWithoutContent(Event event, Errors errors) {
+        boolean hasEventReference = MoreTags.findByName(event, IndexedTag.e).stream()
+                .anyMatch(it -> it.getValuesCount() > 0);
+        boolean hasAddressReference = event.getKind() == Kinds.kindGenericRepost.getValue()
+                                      && MoreTags.findByName(event, IndexedTag.a).stream().anyMatch(it -> it.getValuesCount() > 0);
+
+        if (!hasEventReference && !hasAddressReference) {
+            errors.rejectValue("kind", "nip18.tags.invalid",
+                    new Object[]{IndexedTag.e.name()},
+                    "Missing ''{0}'' tag.");
         }
     }
 }

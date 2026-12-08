@@ -9,4 +9,6 @@ dependencies {
     api project(':nostr-relay:nostr-relay-base')
 
     api 'io.projectreactor:reactor-core'
+
+    implementation "tools.jackson.jr:jackson-jr-all:${rootProject.ext.jacksonJrVersion}"
 }

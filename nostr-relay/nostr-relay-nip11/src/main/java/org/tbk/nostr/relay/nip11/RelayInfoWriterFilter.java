@@ -16,7 +16,7 @@ import static java.util.Objects.requireNonNull;
 
 
 public class RelayInfoWriterFilter implements Filter {
-    private static final String APPLICATION_JSON_NOSTR_VALUE = new MediaType("application", "nostr+json").toString();
+    private static final MediaType APPLICATION_JSON_NOSTR = new MediaType("application", "nostr+json");
 
     private final String path;
 
@@ -35,7 +35,13 @@ public class RelayInfoWriterFilter implements Filter {
         if (servletRequest instanceof HttpServletRequest httpServletRequest &&
             servletResponse instanceof HttpServletResponse httpServletResponse) {
             if (isRelayInfoDocumentRequest(httpServletRequest)) {
+                writeCorsHeaders(httpServletResponse);
                 writeRelayInfoDocument(httpServletResponse);
+                return;
+            }
+            if (isRelayInfoDocumentPreflightRequest(httpServletRequest)) {
+                writeCorsHeaders(httpServletResponse);
+                httpServletResponse.setStatus(HttpServletResponse.SC_NO_CONTENT);
                 return;
             }
         }
@@ -44,13 +50,40 @@ public class RelayInfoWriterFilter implements Filter {
     }
 
     private void writeRelayInfoDocument(HttpServletResponse response) throws IOException {
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setContentType(APPLICATION_JSON_NOSTR.toString());
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentLength(contentLength);
         response.getWriter().write(json);
     }
 
+    /**
+     * NIP-11: "Relays MUST accept CORS requests by sending Access-Control-Allow-Origin, Access-Control-Allow-Headers,
+     * and Access-Control-Allow-Methods headers."
+     */
+    private static void writeCorsHeaders(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+        response.setHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "*");
+        response.setHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET, HEAD, OPTIONS");
+    }
+
+    private boolean isRelayInfoDocumentPreflightRequest(HttpServletRequest request) {
+        return HttpMethod.OPTIONS.name().equalsIgnoreCase(request.getMethod())
+               && request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD) != null
+               && MoreHttpRequests.requestUriMatches(request, this.path);
+    }
+
+    private static boolean acceptsRelayInfoDocument(String acceptHeaderValue) {
+        try {
+            return MediaType.parseMediaTypes(acceptHeaderValue).stream()
+                    .anyMatch(it -> APPLICATION_JSON_NOSTR.equalsTypeAndSubtype(it));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private boolean isRelayInfoDocumentRequest(HttpServletRequest request) {
-        boolean isGetRequest = HttpMethod.GET.name().equalsIgnoreCase(request.getMethod());
+        boolean isGetRequest = HttpMethod.GET.name().equalsIgnoreCase(request.getMethod())
+                               || HttpMethod.HEAD.name().equalsIgnoreCase(request.getMethod());
         if (!isGetRequest) {
             return false;
         }
@@ -61,7 +94,7 @@ public class RelayInfoWriterFilter implements Filter {
         if (!isWebsocketPath) {
             return false;
         }
-        boolean hasExpectedHeader = MoreHttpRequests.headerMatches(request, HttpHeaders.ACCEPT, APPLICATION_JSON_NOSTR_VALUE::equalsIgnoreCase);
+        boolean hasExpectedHeader = MoreHttpRequests.headerMatches(request, HttpHeaders.ACCEPT, RelayInfoWriterFilter::acceptsRelayInfoDocument);
         if (!hasExpectedHeader) {
             return false;
         }

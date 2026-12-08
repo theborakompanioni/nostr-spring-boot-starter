@@ -9,10 +9,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.*;
 import org.tbk.nostr.relay.handler.*;
 import org.tbk.nostr.relay.interceptor.*;
+import org.tbk.nostr.relay.request.NostrRequestReader;
 import org.tbk.nostr.relay.support.EventToSubscribers;
 import org.tbk.nostr.relay.support.SimpleEventStreamSupport;
 import org.tbk.nostr.relay.support.SimpleSubscriptionSupport;
@@ -79,12 +81,7 @@ public class NostrRelayAutoConfiguration {
     }
 
     @Bean
-    @Order(20)
-    MaxLimitPerFilterInterceptor maxLimitPerFilterReqRequestHandlerInterceptor() {
-        return new MaxLimitPerFilterInterceptor(relayProperties.getMaxLimitPerFilter());
-    }
-
-    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
     @ConditionalOnBean(SubscriptionSupport.class)
     SubscriptionInterceptor subscriptionHandlerInterceptor(SubscriptionSupport support) {
         return new SubscriptionInterceptor(support);
@@ -164,15 +161,25 @@ public class NostrRelayAutoConfiguration {
     }
 
     @Bean
-    NostrWebSocketHandlerDispatcher nostrWebSocketHandlerDispatcher(NostrRequestHandlerExecutionChain executionChain,
+    @ConditionalOnMissingBean(NostrRequestReader.class)
+    NostrRequestReader nostrRequestReader() {
+        return new NostrRequestReader(relayProperties.getDefaultLimit(), relayProperties.getMaxLimitPerFilter());
+    }
+
+    @Bean
+    NostrWebSocketHandlerDispatcher nostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
+                                                                    NostrRequestHandlerExecutionChain executionChain,
                                                                     NostrWebSocketHandler nostrWebSocketHandler,
                                                                     List<ConnectionEstablishedHandler> connectionEstablishedHandler,
-                                                                    List<ConnectionClosedHandler> connectionClosedHandler) {
+                                                                    List<ConnectionClosedHandler> connectionClosedHandler,
+                                                                    List<RequestCompletedHandler> requestCompletedHandler) {
         return new NostrWebSocketHandlerDispatcher(
+                requestReader,
                 executionChain,
                 nostrWebSocketHandler,
                 connectionEstablishedHandler,
-                connectionClosedHandler
+                connectionClosedHandler,
+                requestCompletedHandler
         );
     }
 }

@@ -1,22 +1,17 @@
 package org.tbk.nostr.relay.handler;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.tbk.nostr.proto.CloseRequest;
-import org.tbk.nostr.proto.ClosedResponse;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
 
-@Slf4j
-@RequiredArgsConstructor
+/**
+ * Does not respond to {@code CLOSE} messages: NIP-01 only defines {@code CLOSED} messages for subscriptions refused
+ * or ended by the relay. The subscription itself is removed by
+ * {@link org.tbk.nostr.relay.interceptor.SubscriptionInterceptor}.
+ */
 public class DefaultCloseRequestHandler implements CloseRequestHandler {
 
     @Override
     public void handleCloseMessage(NostrRequestContext context, CloseRequest close) {
-        context.add(Response.newBuilder()
-                .setClosed(ClosedResponse.newBuilder()
-                        .setSubscriptionId(close.getId())
-                        .build())
-                .build());
+        // empty on purpose
     }
 }

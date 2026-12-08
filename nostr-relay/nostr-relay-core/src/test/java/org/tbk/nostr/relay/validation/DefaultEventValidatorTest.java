@@ -187,6 +187,17 @@ class DefaultEventValidatorTest {
     }
 
     @Test
+    void itShouldRejectZeroCreatedAt() {
+        // `finalize` would replace a zero timestamp with the current time
+        Event.Builder builder = Nip1.createTextNote(SIGNER.getPublicKey(), "GM").setCreatedAt(0L);
+        Event event = SIGNER.sign(MoreEvents.withEventId(builder)).build();
+
+        Errors errors = validate(event);
+        assertThat(fieldsWithErrors(errors), is(List.of("createdAt")));
+        assertThat(errorCodes(errors), is(List.of("event.created_at.invalid")));
+    }
+
+    @Test
     void itShouldRejectInvalidPubkeyLength() {
         Event event = MoreEvents.createFinalizedTextNote(SIGNER, "GM").toBuilder()
                 .setPubkey(ByteString.copyFrom(new byte[31]))
@@ -272,11 +283,10 @@ class DefaultEventValidatorTest {
     }
 
     @Test
-    void itShouldRejectInvalidKTags() {
-        assertThat(errorCodes(validate(signedWithTags(MoreTags.named("k")))), is(List.of("event.k.tag.value.invalid")));
-        assertThat(errorCodes(validate(signedWithTags(MoreTags.named("k", "invalid")))), is(List.of("event.k.tag.value.invalid")));
-        assertThat(errorCodes(validate(signedWithTags(MoreTags.named("k", "-1")))), is(List.of("event.k.tag.value.invalid")));
-        assertThat(errorCodes(validate(signedWithTags(MoreTags.named("k", "65536")))), is(List.of("event.k.tag.value.invalid")));
+    void itShouldAcceptArbitraryKTags() {
+        // e.g. NIP-22 uses NIP-73 kinds like "web" in "k" tags
+        assertThat(validate(signedWithTags(MoreTags.named("k"))).hasErrors(), is(false));
+        assertThat(validate(signedWithTags(MoreTags.named("k", "web"))).hasErrors(), is(false));
         assertThat(validate(signedWithTags(MoreTags.named("k", "65535"))).hasErrors(), is(false));
     }
 }

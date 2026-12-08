@@ -15,10 +15,10 @@ import org.tbk.nostr.relay.nip1.Nip1Support;
 import org.tbk.nostr.util.MoreEvents;
 import org.tbk.nostr.util.MorePublicKeys;
 import org.tbk.nostr.util.MoreTags;
-import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -26,6 +26,10 @@ import java.util.stream.Stream;
 @Slf4j
 @RequiredArgsConstructor
 public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
+
+    private static final Comparator<Event> LATEST_VERSION_FIRST = Comparator
+            .comparingLong(Event::getCreatedAt).reversed()
+            .thenComparing(EventId::of);
 
     @NonNull
     private final Nip1Support support;
@@ -36,6 +40,21 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
             return handleEvent(context, request.getEvent().getEvent());
         }
         return true;
+    }
+
+    /**
+     * Removes all but the latest version after the event has been handled (i.e. stored): doing so before storing the
+     * event would lose both versions, if the event is not stored after all (e.g. if rejected by a subsequent
+     * interceptor or on storage errors).
+     */
+    @Override
+    public void postHandle(NostrRequestContext context, Request request) {
+        if (request.getKindCase() == Request.KindCase.EVENT) {
+            Event event = request.getEvent().getEvent();
+            if (Nip1.isReplaceableEvent(event) || Nip1.isAddressableEvent(event)) {
+                deleteAllButLatestVersion(event);
+            }
+        }
     }
 
     private boolean handleEvent(NostrRequestContext context, Event event) {
@@ -49,43 +68,48 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
             Optional<ReplaceableError> replaceableErrorOrEmpty = checkReplaceableEventRules(event, newerExistingEvents);
 
             if (replaceableErrorOrEmpty.isPresent()) {
+                // the event is not stored: NIP-01 requires only the latest version to be stored. It is not invalid,
+                // though, and must not be sent again by the client - hence responding like other relays do on
+                // duplicates (OK with "true").
                 context.add(Response.newBuilder()
                         .setOk(OkResponse.newBuilder()
                                 .setEventId(event.getId())
-                                .setSuccess(false)
+                                .setSuccess(true)
                                 .setMessage(replaceableErrorOrEmpty.get().getMessage())
                                 .build())
                         .build());
                 return false;
-            }
-
-            boolean alreadyExists = newerExistingEvents.stream().anyMatch(it -> it.getId().equals(event.getId()));
-            if (!alreadyExists) {
-                // must not be done for an event that is already stored: it would mark the current version as deleted
-                // (the event itself will be rejected as duplicate when stored)
-                deleteEventsBefore(event, publicKey, eventCreatedAt)
-                        .block(Duration.ofSeconds(60));
             }
         }
 
         return true;
     }
 
-    private Mono<Void> deleteEventsBefore(Event event, XonlyPublicKey publicKey, Instant eventCreatedAt) {
-        if (Nip1.isReplaceableEvent(event)) {
-            return support.deleteAllBeforeCreatedAtInclusive(publicKey, event.getKind(), eventCreatedAt);
-        } else if (Nip1.isAddressableEvent(event)) {
-            IndexedTag identifier = IndexedTag.d;
+    /**
+     * Deletes all stored versions of the given event, except the latest one (NIP-01: the one with the highest
+     * {@code created_at} - and the lowest id, in case of equal timestamps). The latest version might be another one
+     * than the given event (e.g. one stored concurrently), or none at all (e.g. if the given event has not been stored).
+     */
+    private void deleteAllButLatestVersion(Event event) {
+        XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
 
-            TagValue identifierTag = MoreTags.findByNameSingle(event, identifier)
-                    .orElseThrow(() -> new IllegalStateException("Error while replacing events: Missing or conflicting '%s' tag.".formatted(identifier.name())));
-
-            String firstIdentifierValueOrNull = identifierTag.getValuesCount() == 0 ? null : identifierTag.getValues(0);
-
-            return support.deleteAllBeforeCreatedAtInclusiveWithTag(publicKey, event.getKind(), eventCreatedAt, identifier, firstIdentifierValueOrNull);
-        } else {
-            throw new IllegalStateException("Only pass replaceable events to this function");
+        List<Event> versions = findExistingReplaceableEventsWithCreatedAfterOrEqual(event, publicKey, Instant.EPOCH);
+        if (versions.size() <= 1) {
+            return;
         }
+
+        Event latest = versions.stream()
+                .min(LATEST_VERSION_FIRST)
+                .orElseThrow();
+
+        List<EventId> obsoleteEventIds = versions.stream()
+                .filter(it -> !it.getId().equals(latest.getId()))
+                .map(EventId::of)
+                .distinct()
+                .toList();
+
+        support.deleteAllByEventIds(publicKey, obsoleteEventIds)
+                .block(Duration.ofSeconds(60));
     }
 
     private List<Event> findExistingReplaceableEventsWithCreatedAfterOrEqual(Event event, XonlyPublicKey publicKey, Instant eventCreatedAt) {
@@ -116,8 +140,8 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
     @Getter
     @RequiredArgsConstructor
     enum ReplaceableError {
-        NEWER_VERSION("error: A newer version of this replaceable event already exists."),
-        LOWER_ID("error: A version of this replaceable event with same timestamp and lower id already exists.");
+        NEWER_VERSION("duplicate: A newer version of this event already exists."),
+        LOWER_ID("duplicate: A version of this event with the same timestamp and a lower id already exists.");
 
         @NonNull
         private final String message;

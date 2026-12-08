@@ -56,6 +56,6 @@ org.tbk.nostr.nip11:
   relay-info:
     name: ${spring.application.name}
     description: A spring boot nostr relay example application
-    supported-nips: [1, 9, 11, 40]
+    supported-nips: [1, 9, 11, 40, 50, 70]
     software: https://github.com/theborakompanioni/nostr-spring-boot-starter
     version: nostr-spring-boot-starter-relay-example

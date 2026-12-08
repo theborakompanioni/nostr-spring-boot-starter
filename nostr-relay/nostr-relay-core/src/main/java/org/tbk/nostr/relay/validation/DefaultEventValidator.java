@@ -19,7 +19,7 @@ public class DefaultEventValidator implements EventValidator {
         if (!Kind.isValidKind(event.getKind())) {
             errors.rejectValue("kind", "event.kind.invalid", "Invalid kind.");
         }
-        if (event.getCreatedAt() < 0L) {
+        if (event.getCreatedAt() <= 0L) {
             errors.rejectValue("createdAt", "event.created_at.invalid", "Invalid created timestamp.");
         }
         if (event.getPubkey().size() != 32) {
@@ -57,7 +57,6 @@ public class DefaultEventValidator implements EventValidator {
             case "e" -> validateTagE(tag, errors);
             case "p" -> validateTagP(tag, errors);
             case "a" -> validateTagA(tag, errors);
-            case "k" -> validateTagK(tag, errors);
             default -> {
                 // empty on purpose
             }
@@ -135,17 +134,6 @@ public class DefaultEventValidator implements EventValidator {
                 if (!supposedRelayUri.isEmpty() && !RelayUri.isValidRelayUriString(supposedRelayUri)) {
                     errors.rejectValue("valuesList", "event.a.tag.value.invalid", "Invalid tag 'a'.");
                 }
-            }
-        }
-    }
-
-    private void validateTagK(TagValue tag, Errors errors) {
-        if (tag.getValuesCount() <= 0L) {
-            errors.rejectValue("valuesList", "event.k.tag.value.invalid", "Invalid tag 'k'.");
-        } else {
-            String supposedKind = tag.getValues(0);
-            if (!Kind.isValidKindString(supposedKind)) {
-                errors.rejectValue("valuesList", "event.k.tag.value.invalid", "Invalid tag 'k'.");
             }
         }
     }

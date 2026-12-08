@@ -20,6 +20,7 @@ import org.tbk.nostr.relay.nip9.validation.DeletionEventValidator;
 public class Nip9AutoConfiguration {
 
     @Bean
+    @Order(300)
     DeletionEventHandlerInterceptor nip9RequestHandlerInterceptor(Nip9Support support) {
         return new DeletionEventHandlerInterceptor(support);
     }

@@ -82,7 +82,7 @@ class NostrRelaySqliteQueryPlanTest {
 
         assertThat(CapturingStatementInspector.statements().stream().anyMatch(NostrRelaySqliteQueryPlanTest::isTagQuery), is(true));
 
-        assertThat(plan, containsString("idx_event_created_at"));
+        assertThat(plan, containsString("idx_event_created_at_id"));
         assertThat(plan, not(containsString("TEMP B-TREE")));
     }
 
@@ -90,7 +90,7 @@ class NostrRelaySqliteQueryPlanTest {
     void itShouldUseIndexForKindFeed() {
         String plan = queryPlanOf(Filter.newBuilder().addKinds(1).setLimit(100).build());
 
-        assertThat(plan, containsString("idx_event_kind_created_at"));
+        assertThat(plan, containsString("idx_event_kind_created_at_id"));
         assertThat(plan, not(containsString("TEMP B-TREE")));
     }
 
@@ -98,7 +98,7 @@ class NostrRelaySqliteQueryPlanTest {
     void itShouldUseIndexForAuthors() {
         String plan = queryPlanOf(Filter.newBuilder().addAuthors(SOME_ID).addKinds(1).build());
 
-        assertThat(plan, containsString("idx_event_pubkey_kind_created_at"));
+        assertThat(plan, containsString("idx_event_pubkey_kind_created_at_id"));
     }
 
     @Test
@@ -121,7 +121,7 @@ class NostrRelaySqliteQueryPlanTest {
                 .addTags(TagFilter.newBuilder().setName("d").addValues(""))
                 .build());
 
-        assertThat(plan, containsString("idx_event_pubkey_kind_created_at"));
+        assertThat(plan, containsString("idx_event_pubkey_kind_created_at_id"));
         assertThat(plan, not(containsString("SCAN ee1_0")));
     }
 
@@ -130,8 +130,11 @@ class NostrRelaySqliteQueryPlanTest {
         // without statistics, sqlite prefers the kind index (and scans all events of the given kinds).
         // statistics are gathered via "PRAGMA optimize" (configured as connection init sql) once data exists.
         Signer signer = SimpleSigner.random();
+        // with distinct timestamps (like real data): otherwise, sqlite might choose a skip-scan on the feed index
+        long now = java.time.Instant.now().getEpochSecond();
         IntStream.range(0, 200).forEach(i -> eventEntityService.createEvent(MoreEvents.finalize(signer,
                 Nip1.createTextNote(signer.getPublicKey(), "GM" + i)
+                        .setCreatedAt(now - i * 7L)
                         .addTags(MoreTags.e(EventId.fromHex("%064x".formatted(i)))))));
         jdbcTemplate.execute("PRAGMA optimize=0x10002");
         CapturingStatementInspector.clear();

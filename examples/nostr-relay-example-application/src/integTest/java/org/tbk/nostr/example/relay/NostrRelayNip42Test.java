@@ -250,7 +250,7 @@ class NostrRelayNip42Test {
                 .orElseThrow();
 
         assertThat(ok.getEventId(), is(authEvent.getId()));
-        assertThat(ok.getMessage(), is("error: Unknown auth challenge."));
+        assertThat(ok.getMessage(), is("invalid: Challenge does not match."));
         assertThat(ok.getSuccess(), is(false));
     }
 
@@ -305,7 +305,7 @@ class NostrRelayNip42Test {
                 .orElseThrow();
 
         assertThat(ok1.getEventId(), is(authEvent.getId()));
-        assertThat(ok1.getMessage(), is("error: Unknown auth challenge."));
+        assertThat(ok1.getMessage(), is("invalid: Challenge does not match."));
         assertThat(ok1.getSuccess(), is(false));
     }
 
@@ -333,7 +333,7 @@ class NostrRelayNip42Test {
                 .orElseThrow();
 
         assertThat(ok.getEventId(), is(authEvent.getId()));
-        assertThat(ok.getMessage(), is("invalid: Kind must be 22242"));
+        assertThat(ok.getMessage(), is("invalid: Kind must be 22242."));
         assertThat(ok.getSuccess(), is(false));
     }
 
