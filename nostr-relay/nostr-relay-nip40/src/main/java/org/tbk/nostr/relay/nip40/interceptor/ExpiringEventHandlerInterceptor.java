@@ -16,6 +16,10 @@ import java.time.Duration;
 
 /**
  * Marks stored events with an expiration tag (NIP-40) as expiring, before the {@code OK} response is sent.
+ *
+ * <p>Note: The event has already been stored (and acknowledged) when this interceptor is invoked: if marking the
+ * event fails, it will not expire. Implementations should store the expiration together with the event (atomically)
+ * when creating it - {@link Nip40Support#markExpiresAt} is expected to be idempotent.
  */
 @Slf4j
 @RequiredArgsConstructor

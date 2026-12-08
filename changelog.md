@@ -106,6 +106,9 @@ API:
   migration V5)
 
 ### Fixed
+- relay-example: the expiration of an event (NIP-40) is stored together with the event: it was stored by a separate
+  update afterwards, i.e. the event never expired if the update failed (after it had been acknowledged). Expirations
+  beyond the range representable in milliseconds are clamped
 - relay-example: only unique constraint violations are acknowledged as duplicates: other storage errors (e.g.
   strings containing NUL characters in postgres) were answered with `["OK", <id>, true, "duplicate: ..."]`, i.e.
   clients did not retry, although the event has not been stored

@@ -16,6 +16,7 @@ import org.jmolecules.ddd.types.Identifier;
 import org.springframework.data.domain.AbstractAggregateRoot;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.example.relay.db.converter.MoreConverter;
+import org.tbk.nostr.nips.Nip40;
 import org.tbk.nostr.proto.Event;
 
 import java.time.Instant;
@@ -64,6 +65,9 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
     private Instant deletedAt;
 
+    // expires_at is stored in milliseconds
+    private static final Instant MAX_EXPIRES_AT = Instant.ofEpochMilli(Long.MAX_VALUE);
+
     @Column(name = "expires_at")
     @Convert(converter = MoreConverter.InstantToMilliSecondsConverter.class)
     private Instant expiresAt;
@@ -89,6 +93,12 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
         this.createdAt = Instant.ofEpochSecond(event.getCreatedAt());
         this.content = event.getContent();
         this.sig = event.getSig().toByteArray();
+        // stored with the event (NIP-40): a separate update could fail after the event has been stored, i.e. the event
+        // would never expire. Clamped to the range representable in milliseconds (~292 million years): beyond is never.
+        this.expiresAt = Nip40.findExpiration(event)
+                .map(Nip40.Expiration::instant)
+                .map(it -> it.isAfter(MAX_EXPIRES_AT) ? MAX_EXPIRES_AT : it)
+                .orElse(null);
 
         for (int i = 0; i < event.getTagsCount(); i++) {
             this.tags.add(new TagEntity(event.getTags(i), this.id, i));
