@@ -93,7 +93,10 @@ class NostrRelayPostgresQueryPlanTest {
         assertThat(plan, containsString("idx_event_tag_name_value0_prefix"));
         // tag values must be passed as parameters (not inlined), so that statements and plans can be reused
         assertThat(CapturingStatementInspector.statements(), hasItem(containsString(".value0,1,256) in (substr(?,1,256),substr(?,1,256))")));
-        assertThat(plan, containsString("event_pkey"));
+        // depending on table statistics (other tests insert events), the planner either probes events by
+        // primary key or walks them in created_at order and semi-joins the matching tags - both are fine
+        assertThat(plan, anyOf(containsString("event_pkey"), containsString("idx_event_created_at_id")));
+        assertThat(plan, not(containsString("Seq Scan")));
     }
 
     @Test
