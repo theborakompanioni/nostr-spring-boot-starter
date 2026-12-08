@@ -8,6 +8,7 @@ spring.datasource.driver-class-name: org.sqlite.JDBC
 spring.datasource.hikari.pool-name: SQLitePool
 spring.datasource.hikari.minimum-idle: 1 #minimum number of idle connections maintained by HikariCP in a connection pool
 spring.datasource.hikari.maximum-pool-size: 1 #maximum pool size
+spring.datasource.hikari.max-lifetime: 0 # never retire the connection: it holds the in-memory database
 
 spring.jpa.properties.hibernate.dialect: org.hibernate.community.dialect.SQLiteDialect
 
