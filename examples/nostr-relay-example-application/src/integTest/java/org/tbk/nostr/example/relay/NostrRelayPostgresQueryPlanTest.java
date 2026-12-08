@@ -60,11 +60,12 @@ class NostrRelayPostgresQueryPlanTest {
         int parameterCount = parameterIndex;
         return jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
             try (Statement statement = connection.createStatement()) {
-                // the test database is (almost) empty: check that the index *can* be used
-                statement.execute("set enable_seqscan = off");
-                statement.execute("set plan_cache_mode = force_generic_plan");
-                statement.execute("prepare query_plan_test_stmt as " + sql);
                 try {
+                    // the test database is (almost) empty: check that the index *can* be used
+                    statement.execute("set enable_seqscan = off");
+                    statement.execute("set plan_cache_mode = force_generic_plan");
+                    statement.execute("prepare query_plan_test_stmt as " + sql);
+
                     // parameter values are irrelevant for generic plans
                     String nulls = String.join(", ", Collections.nCopies(parameterCount, "null"));
                     List<String> lines = new ArrayList<>();
@@ -75,9 +76,8 @@ class NostrRelayPostgresQueryPlanTest {
                     }
                     return String.join("\n", lines);
                 } finally {
-                    statement.execute("deallocate query_plan_test_stmt");
-                    statement.execute("reset plan_cache_mode");
-                    statement.execute("reset enable_seqscan");
+                    statement.execute("deallocate all");
+                    statement.execute("reset all");
                 }
             }
         });
@@ -91,6 +91,8 @@ class NostrRelayPostgresQueryPlanTest {
                 .build());
 
         assertThat(plan, containsString("idx_event_tag_name_md5_value0"));
+        // tag values must be passed as parameters (not inlined), so that statements and plans can be reused
+        assertThat(CapturingStatementInspector.statements(), hasItem(containsString(".value0) in (md5(?),md5(?))")));
         assertThat(plan, containsString("event_pkey"));
     }
 

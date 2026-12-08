@@ -3,24 +3,22 @@ package org.tbk.nostr.example.relay.domain.event;
 import com.github.pemistahl.lingua.api.Language;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import fr.acinq.bitcoin.ByteVector32;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.criteria.*;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.springframework.data.jpa.domain.Specification;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.base.Kind;
 import org.tbk.nostr.example.relay.db.dialect.CustomPostgresDialect;
+import org.tbk.nostr.example.relay.db.function.Md5HexFunctionContributor;
 import org.tbk.nostr.example.relay.impl.nip50.Nip50SearchTerm;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
 
 import javax.annotation.Nullable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HexFormat;
@@ -160,9 +158,12 @@ public final class EventEntitySpecifications {
             );
 
             if (!correlated && tagValueIndex == TagValueIndex.MD5) {
-                // the hashes are computed here (instead of in sql), so that they are passed as plain parameters
-                Expression<String> md5OfValue = cb.function(CustomPostgresDialect.FUNC_MD5_HEX, String.class, tag.get("value0"));
-                tagMatches = cb.and(tagMatches, md5OfValue.in(values.stream().map(EventEntitySpecifications::md5Hex).toList()));
+                // hashes of the parameters are computed by the database, as `md5(text)` depends on its encoding
+                Expression<String> md5OfValue = cb.function(Md5HexFunctionContributor.FUNC_MD5_HEX, String.class, tag.get("value0"));
+                tagMatches = cb.and(tagMatches, md5OfValue.in(values.stream()
+                        // `value` binds a parameter (`literal` would inline the value into the sql)
+                        .map(it -> cb.function(Md5HexFunctionContributor.FUNC_MD5_HEX, String.class, ((HibernateCriteriaBuilder) cb).value(it)))
+                        .toList()));
             }
 
             if (correlated) {
@@ -295,17 +296,6 @@ public final class EventEntitySpecifications {
                     )
             );
         };
-    }
-
-    @SuppressFBWarnings(value = "WEAK_MESSAGE_DIGEST_MD5", justification = "Not used for security purposes")
-    private static String md5Hex(String value) {
-        try {
-            // not used for security purposes - only to match the expression index `md5(value0)` in postgres
-            MessageDigest md5 = MessageDigest.getInstance("MD5");
-            return HexFormat.of().formatHex(md5.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     public static Specification<EventEntity> empty() {

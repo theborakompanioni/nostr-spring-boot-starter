@@ -147,7 +147,8 @@ class NostrRelaySqliteQueryPlanTest {
                     .build());
         } finally {
             // do not influence the plans of other tests
-            jdbcTemplate.execute("DELETE FROM sqlite_stat1");
+            jdbcTemplate.queryForList("SELECT name FROM sqlite_schema WHERE name LIKE 'sqlite_stat%'", String.class)
+                    .forEach(it -> jdbcTemplate.execute("DELETE FROM " + it));
             jdbcTemplate.execute("ANALYZE sqlite_schema");
         }
 

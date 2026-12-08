@@ -39,4 +39,9 @@ class NostrRelayFilterPostgresTest {
     void itShouldMatchAllEventsWithEmptyFilter() {
         NostrRelayFilterTestBase.itShouldMatchAllEventsWithEmptyFilter(nostrTemplate);
     }
+
+    @Test
+    void itShouldFindEventsByNonAsciiTagValues() {
+        NostrRelayFilterTestBase.itShouldFindEventsByNonAsciiTagValues(nostrTemplate);
+    }
 }

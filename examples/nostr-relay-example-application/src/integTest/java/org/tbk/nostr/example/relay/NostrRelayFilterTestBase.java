@@ -209,4 +209,16 @@ final class NostrRelayFilterTestBase {
 
         assertThat(events, hasItems(newest, older));
     }
+
+    static void itShouldFindEventsByNonAsciiTagValues(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String value = "café ☕ 𝄞 " + randomHex();
+
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "non ascii")
+                .addTags(MoreTags.named("t", value)));
+        sendAll(nostrTemplate, List.of(event));
+
+        assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("t", value)).build()), contains(event));
+        assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("t", value, randomHex())).build()), contains(event));
+    }
 }
