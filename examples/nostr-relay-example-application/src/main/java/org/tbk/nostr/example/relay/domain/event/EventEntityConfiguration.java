@@ -1,5 +1,6 @@
 package org.tbk.nostr.example.relay.domain.event;
 
+import jakarta.persistence.EntityManager;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,11 +19,12 @@ class EventEntityConfiguration {
 
     @Bean
     EventEntityService eventEntityService(EventEntities events,
+                                          EntityManager entityManager,
                                           NostrRelayExampleApplicationProperties properties,
                                           SupportedDatabaseType supportedDatabaseType) {
         return switch (supportedDatabaseType) {
-            case POSTGRESQL -> new PostgresEventEntityService(events, properties);
-            case SQLITE -> new SqliteEventEntityService(events, properties);
+            case POSTGRESQL -> new PostgresEventEntityService(events, entityManager, properties);
+            case SQLITE -> new SqliteEventEntityService(events, entityManager, properties);
         };
     }
 }

@@ -104,17 +104,6 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
         return expiresAt != null && expiresAt.isBefore(now);
     }
 
-    EventEntity markDeleted(Instant now) {
-        this.deletedAt = now;
-        registerEvent(new EventEntityEvents.MarkDeletedEvent(this.id));
-        return this;
-    }
-
-    EventEntity markExpiresAt(Instant expiresAt) {
-        this.expiresAt = expiresAt;
-        return this;
-    }
-
     public Event toNostrEvent() {
         return Event.newBuilder()
                 .setId(ByteString.fromHex(this.id.getId()))
@@ -127,11 +116,6 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
                 .setContent(this.getContent())
                 .setSig(ByteString.copyFrom(this.sig))
                 .build();
-    }
-
-    EventEntity addNip50MetaInfo(EventNip50MetaInfoEntity nip50MetaInfo) {
-        nip50MetaInfos.add(nip50MetaInfo);
-        return this;
     }
 
     @Value(staticConstructor = "of")

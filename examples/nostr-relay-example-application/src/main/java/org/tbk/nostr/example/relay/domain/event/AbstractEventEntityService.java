@@ -2,7 +2,12 @@ package org.tbk.nostr.example.relay.domain.event;
 
 import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.XonlyPublicKey;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Sort;
@@ -31,16 +36,22 @@ abstract class AbstractEventEntityService implements EventEntityService {
             <EventEntity>comparingLong(it -> it.getCreatedAt().getEpochSecond())
             .reversed();
 
+    private static final int UPDATE_CHUNK_SIZE = 500;
+
     private final EventEntities events;
+
+    private final EntityManager entityManager;
 
     private static final Descriptors.FieldDescriptor limitFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER);
 
     private final int defaultLimit;
 
     AbstractEventEntityService(EventEntities events,
+                               EntityManager entityManager,
                                NostrRelayExampleApplicationProperties properties) {
         requireNonNull(properties);
         this.events = requireNonNull(events);
+        this.entityManager = requireNonNull(entityManager);
         this.defaultLimit = properties.getInitialQueryLimit();
     }
 
@@ -64,35 +75,71 @@ abstract class AbstractEventEntityService implements EventEntityService {
         return events.exists(specs);
     }
 
+    /**
+     * Marks matching events as deleted with a bulk update: Only the ids of the events are queried, instead of loading
+     * (and then saving) whole entities including their tags.
+     */
     @Override
     public List<EventId> markDeleted(XonlyPublicKey author, Specification<EventEntity> specs) {
-        List<EventEntity> deletableEvents = events.findAll(specs
+        List<String> deletableEventIds = findIds(specs
                 .and(EventEntitySpecifications.hasPubkey(author))
                 .and(Specification.not(EventEntitySpecifications.hasKind(Kinds.kindDeletion)))
                 .and(EventEntitySpecifications.isNotDeleted()));
 
-        Instant now = Instant.now();
-        List<EventEntity> deletabledEntities = events.saveAll(deletableEvents.stream().map(it -> it.markDeleted(now)).toList());
+        if (deletableEventIds.isEmpty()) {
+            return List.of();
+        }
 
-        return deletabledEntities.stream()
-                .map(it -> EventId.fromHex(it.getId().getId()))
+        Instant now = Instant.now();
+        for (List<String> chunk : chunked(deletableEventIds, UPDATE_CHUNK_SIZE)) {
+            events.markDeleted(chunk, now);
+        }
+
+        if (log.isDebugEnabled()) {
+            log.debug("Successfully marked events as deleted: {}", deletableEventIds);
+        }
+
+        return deletableEventIds.stream()
+                .map(EventId::fromHex)
                 .toList();
     }
 
     @Override
-    public EventEntity markExpiresAt(EventId eventId, Instant expiresAt) {
-        EventEntity entity = events.findById(EventEntityId.of(eventId.toHex()))
-                .orElseThrow(() -> new EntityNotFoundException("Unable to find event with id " + eventId.toHex()));
-
-        return events.save(entity.markExpiresAt(expiresAt));
+    public void markExpiresAt(EventId eventId, Instant expiresAt) {
+        if (events.markExpiresAt(eventId.toHex(), expiresAt) == 0) {
+            throw new EntityNotFoundException("Unable to find event with id " + eventId.toHex());
+        }
     }
 
+    /**
+     * Inserts the meta info directly, instead of loading (and then saving) the whole event including its tags.
+     */
     @Override
-    public EventEntity addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo) {
-        EventEntity entity = events.findById(EventEntityId.of(nip50EventMetaInfo.getEventId()))
-                .orElseThrow(() -> new EntityNotFoundException("Unable to find event with id " + nip50EventMetaInfo.getEventId()));
+    public void addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo) {
+        if (!events.existsById(EventEntityId.of(nip50EventMetaInfo.getEventId()))) {
+            throw new EntityNotFoundException("Unable to find event with id " + nip50EventMetaInfo.getEventId());
+        }
+        entityManager.persist(nip50EventMetaInfo);
+    }
 
-        return events.save(entity.addNip50MetaInfo(nip50EventMetaInfo));
+    private List<String> findIds(Specification<EventEntity> specs) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<String> query = cb.createQuery(String.class);
+        Root<EventEntity> root = query.from(EventEntity.class);
+        Predicate predicate = specs.toPredicate(root, query, cb);
+        query.select(root.get("id").get("id"));
+        if (predicate != null) {
+            query.where(predicate);
+        }
+        return entityManager.createQuery(query).getResultList();
+    }
+
+    private static <T> List<List<T>> chunked(List<T> list, int size) {
+        List<List<T>> chunks = new ArrayList<>((list.size() + size - 1) / size);
+        for (int i = 0; i < list.size(); i += size) {
+            chunks.add(list.subList(i, Math.min(list.size(), i + size)));
+        }
+        return chunks;
     }
 
     @Override
@@ -156,11 +203,5 @@ abstract class AbstractEventEntityService implements EventEntityService {
     @EventListener
     void on(EventEntityEvents.CreatedEvent created) {
         log.trace("Successfully saved event {}", created.eventId().getId());
-    }
-
-    @Async
-    @EventListener
-    void on(EventEntityEvents.MarkDeletedEvent markDeleted) {
-        log.debug("Successfully marked event as deleted: {} ", markDeleted.eventId().getId());
     }
 }

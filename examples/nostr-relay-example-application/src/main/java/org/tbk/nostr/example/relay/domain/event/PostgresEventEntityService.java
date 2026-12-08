@@ -1,5 +1,6 @@
 package org.tbk.nostr.example.relay.domain.event;
 
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,8 +12,8 @@ import org.tbk.nostr.proto.Filter;
 @Transactional
 class PostgresEventEntityService extends AbstractEventEntityService {
 
-    PostgresEventEntityService(EventEntities events, NostrRelayExampleApplicationProperties properties) {
-        super(events, properties);
+    PostgresEventEntityService(EventEntities events, EntityManager entityManager, NostrRelayExampleApplicationProperties properties) {
+        super(events, entityManager, properties);
     }
 
     @Override

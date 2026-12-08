@@ -2,6 +2,7 @@ package org.tbk.nostr.example.relay.domain.event;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Transactional;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.proto.Event;
@@ -13,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+// also applies to the default methods: they call other methods on `this`, i.e. bypass the transactional proxy
+@Transactional
 public interface EventEntityService {
 
     EventEntity createEvent(Event event);
@@ -63,7 +66,7 @@ public interface EventEntityService {
 
     List<EventId> markDeleted(XonlyPublicKey author, Specification<EventEntity> specs);
 
-    EventEntity markExpiresAt(EventId eventId, Instant expiresAt);
+    void markExpiresAt(EventId eventId, Instant expiresAt);
 
-    EventEntity addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo);
+    void addNip50MetaInfo(EventNip50MetaInfoEntity nip50EventMetaInfo);
 }
