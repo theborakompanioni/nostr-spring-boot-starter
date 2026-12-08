@@ -90,9 +90,9 @@ class NostrRelayPostgresQueryPlanTest {
                 .setLimit(100)
                 .build());
 
-        assertThat(plan, containsString("idx_event_tag_name_md5_value0"));
+        assertThat(plan, containsString("idx_event_tag_name_value0_prefix"));
         // tag values must be passed as parameters (not inlined), so that statements and plans can be reused
-        assertThat(CapturingStatementInspector.statements(), hasItem(containsString(".value0) in (md5(?),md5(?))")));
+        assertThat(CapturingStatementInspector.statements(), hasItem(containsString(".value0,1,256) in (substr(?,1,256),substr(?,1,256))")));
         assertThat(plan, containsString("event_pkey"));
     }
 

@@ -22,9 +22,4 @@ class SqliteEventEntityService extends AbstractEventEntityService {
                 .map(EventEntitySpecifications::searchSqlite)
                 .orElseGet(EventEntitySpecifications::empty);
     }
-
-    @Override
-    protected EventEntitySpecifications.TagValueIndex tagValueIndex() {
-        return EventEntitySpecifications.TagValueIndex.PLAIN;
-    }
 }

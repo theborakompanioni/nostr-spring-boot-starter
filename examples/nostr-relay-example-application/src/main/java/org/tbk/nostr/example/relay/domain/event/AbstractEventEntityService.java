@@ -155,7 +155,12 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
         long purgedAtMillis = Instant.now().toEpochMilli();
         int purged = 0;
-        for (List<String> chunk : chunked(purgeableEventIds.stream().limit(limit).toList(), UPDATE_CHUNK_SIZE)) {
+        // native queries bypass the attribute converters: ids are bound as bytes, like they are stored
+        List<byte[]> purgeableEventIdBytes = purgeableEventIds.stream()
+                .limit(limit)
+                .map(HexFormat.of()::parseHex)
+                .toList();
+        for (List<byte[]> chunk : chunked(purgeableEventIdBytes, UPDATE_CHUNK_SIZE)) {
             // dependent rows are deleted explicitly: sqlite does not enforce foreign keys unless enabled per connection,
             // and its full-text search table (a virtual table) cannot have foreign keys at all.
             entityManager.createNativeQuery("delete from event_nip50_meta_info where event_id in (:ids)")
@@ -319,12 +324,10 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     protected Specification<EventEntity> fromFilter(Filter filter) {
-        return EventEntitySpecifications.fromFilter(filter, tagValueIndex()).and(search(filter));
+        return EventEntitySpecifications.fromFilter(filter).and(search(filter));
     }
 
     protected abstract Specification<EventEntity> search(Filter filter);
-
-    protected abstract EventEntitySpecifications.TagValueIndex tagValueIndex();
 
     @Async
     @EventListener

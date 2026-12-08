@@ -13,7 +13,7 @@ import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.base.Kind;
 import org.tbk.nostr.example.relay.db.dialect.CustomPostgresDialect;
-import org.tbk.nostr.example.relay.db.function.Md5HexFunctionContributor;
+import org.tbk.nostr.example.relay.db.function.TagValuePrefixFunctionContributor;
 import org.tbk.nostr.example.relay.impl.nip50.Nip50SearchTerm;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
@@ -27,21 +27,6 @@ import java.util.List;
 import java.util.Optional;
 
 public final class EventEntitySpecifications {
-
-    /**
-     * How tag values are indexed, so that tag queries can be written to use the index.
-     */
-    public enum TagValueIndex {
-        /**
-         * An index on {@code event_tag(name, value0)}.
-         */
-        PLAIN,
-        /**
-         * An index on {@code event_tag(name, md5(value0))} - used on postgres, as btree index entries are limited
-         * in size (~2.7kb), so {@code value0} itself cannot be indexed.
-         */
-        MD5
-    }
 
     public static Specification<EventEntity> hasPubkey(XonlyPublicKey pubkey) {
         return (root, cq, cb) -> cb.equal(root.get("pubkey"), pubkey.value.toHex());
@@ -148,12 +133,16 @@ public final class EventEntitySpecifications {
      *     is already narrowed down by a selective index (e.g. ids or authors), as only the tags of the candidate events
      *     need to be checked.</li>
      *     <li>{@code correlated == false}: an uncorrelated {@code IN} subquery - efficient when the tag filter itself
-     *     is the most selective condition, as the matching event ids are looked up via index first
-     *     (see {@link TagValueIndex}).</li>
+     *     is the most selective condition, as the matching event ids are looked up via index first.</li>
      * </ul>
      * Both variants never produce duplicate rows, unlike a plain join on the tags table.
+     *
+     * <p>The uncorrelated variant also compares the prefixes of the values (see
+     * {@link TagValuePrefixFunctionContributor}): postgres indexes {@code event_tag(name, <prefix of value0>)}, as
+     * btree index entries are limited in size (~2.7kb), i.e. {@code value0} itself cannot be indexed. The values
+     * themselves are always compared, too.
      */
-    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated, TagValueIndex tagValueIndex) {
+    private static Specification<EventEntity> hasAnyTag(TagFilter tagFilter, boolean correlated) {
         if (tagFilter.getValuesCount() == 0) {
             // NIP-01: "If any of these lists is empty, no event can satisfy that condition"
             return (root, query, cb) -> cb.disjunction();
@@ -176,12 +165,11 @@ public final class EventEntitySpecifications {
                     values.size() == 1 ? cb.equal(tag.get("value0"), values.getFirst()) : tag.get("value0").in(values)
             );
 
-            if (!correlated && tagValueIndex == TagValueIndex.MD5) {
-                // hashes of the parameters are computed by the database, as `md5(text)` depends on its encoding
-                Expression<String> md5OfValue = cb.function(Md5HexFunctionContributor.FUNC_MD5_HEX, String.class, tag.get("value0"));
-                tagMatches = cb.and(tagMatches, md5OfValue.in(values.stream()
+            if (!correlated) {
+                Expression<String> prefixOfValue = cb.function(TagValuePrefixFunctionContributor.FUNC_TAG_VALUE_PREFIX, String.class, tag.get("value0"));
+                tagMatches = cb.and(tagMatches, prefixOfValue.in(values.stream()
                         // `value` binds a parameter (`literal` would inline the value into the sql)
-                        .map(it -> cb.function(Md5HexFunctionContributor.FUNC_MD5_HEX, String.class, ((HibernateCriteriaBuilder) cb).value(it)))
+                        .map(it -> cb.function(TagValuePrefixFunctionContributor.FUNC_TAG_VALUE_PREFIX, String.class, ((HibernateCriteriaBuilder) cb).value(it)))
                         .toList()));
             }
 
@@ -203,7 +191,7 @@ public final class EventEntitySpecifications {
      * Matches events having a tag with the given name and first value (or no value, if {@code firstTagValue} is null).
      *
      * <p>Uses a correlated {@code EXISTS} subquery, as this specification is usually combined with selective
-     * conditions (e.g. author and kind). See {@link #hasAnyTag(TagFilter, boolean, TagValueIndex)}.
+     * conditions (e.g. author and kind). See {@link #hasAnyTag(TagFilter, boolean)}.
      */
     public static Specification<EventEntity> hasTagWithFirstValue(IndexedTag tagName, @Nullable String firstTagValue) {
         return (root, query, cb) -> {
@@ -223,7 +211,7 @@ public final class EventEntitySpecifications {
     private static final Descriptors.FieldDescriptor untilFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.UNTIL_FIELD_NUMBER);
     private static final Descriptors.FieldDescriptor sinceFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.SINCE_FIELD_NUMBER);
 
-    public static Specification<EventEntity> fromFilter(Filter filter, TagValueIndex tagValueIndex) {
+    public static Specification<EventEntity> fromFilter(Filter filter) {
         Specification<EventEntity> idsSpecification = filter.getIdsCount() == 0 ? empty() : hasIdIn(filter.getIdsList().stream()
                 .map(it -> EventId.of(it.toByteArray()).toHex())
                 .toList());
@@ -239,7 +227,7 @@ public final class EventEntitySpecifications {
 
         // NIP-01: "All conditions of a filter that are specified must match for an event for it to pass the filter."
         Specification<EventEntity> tagsSpecification = Specification.allOf(filter.getTagsList().stream()
-                .map(it -> hasAnyTag(it, correlatedTagQueries, tagValueIndex))
+                .map(it -> hasAnyTag(it, correlatedTagQueries))
                 .toList());
 
         Specification<EventEntity> sinceSpecification = Optional.of(filter)

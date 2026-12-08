@@ -1,26 +1,31 @@
 package org.tbk.nostr.example.relay.db.migration.postgres;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.migration.JavaMigration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
-import java.sql.Connection;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"test"})
 class PostgresMigrationsTest {
+
+    private static final String EVENT_ID = "ab".repeat(32);
+    private static final String PUBKEY = "cd".repeat(32);
 
     @Autowired
     private DataSource dataSource;
@@ -37,7 +42,7 @@ class PostgresMigrationsTest {
     @Test
     void itShouldCreateValidIndexes() {
         List.of(
-                "idx_event_tag_name_md5_value0",
+                "idx_event_tag_name_value0_prefix",
                 "idx_event_created_at_id",
                 "idx_event_kind_created_at_id",
                 "idx_event_pubkey_kind_created_at_id",
@@ -46,9 +51,19 @@ class PostgresMigrationsTest {
         ).forEach(indexName -> assertThat(indexName, isValid(indexName), is(true)));
 
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_lower_e"), is(nullValue()));
-        assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_upper_Z"), is(nullValue()));
-        assertThat("feed indexes without tie order are dropped", isValid("idx_event_created_at"), is(nullValue()));
-        assertThat("feed indexes without tie order are dropped", isValid("idx_event_kind_created_at"), is(nullValue()));
+        assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_upper_z"), is(nullValue()));
+        assertThat("feed indexes without tie order are dropped", isValid("idx_event_pubkey_kind_created_at"), is(nullValue()));
+    }
+
+    @Test
+    void itShouldStoreIdsAsBytes() {
+        List<Map<String, Object>> columns = jdbcTemplate.queryForList("""
+                select table_name, column_name, data_type from information_schema.columns
+                where table_schema = current_schema() and (column_name in ('id', 'pubkey', 'event_id'))
+                and table_name in ('event', 'event_tag', 'event_nip50_meta_info')
+                """);
+        assertThat(columns, hasSize(4));
+        columns.forEach(it -> assertThat(it.toString(), it.get("data_type"), is("bytea")));
     }
 
     @Test
@@ -85,42 +100,71 @@ class PostgresMigrationsTest {
 
         List<String> versions = jdbcTemplate.queryForList(
                 "select version from flyway_schema_history where version is not null order by installed_rank", String.class);
-        assertThat(versions, hasItems("3", "5"));
+        assertThat(versions, contains("1", "2", "3"));
     }
 
     /**
-     * A failed concurrent index build leaves an invalid index behind - it must be replaced when run again.
+     * A database created by v0.6.0 (migrations V1 and V2, ids stored as hex text) must be migrated without losing data.
      */
     @Test
-    void itShouldReplaceInvalidIndexLeftOverFromFailedConcurrentBuild() throws SQLException {
-        try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(true);
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("drop table if exists concurrent_index_test");
-                statement.execute("create table concurrent_index_test (value integer)");
-                statement.execute("insert into concurrent_index_test values (1), (1)");
-            }
-            // fails due to duplicate values, leaving an invalid index behind
-            assertThrows(SQLException.class, () -> {
+    void itShouldMigrateExistingDataToBinaryIds() {
+        String schema = "migration_test_" + System.nanoTime();
+        try {
+            flyway(schema, "2", new V1__postgresql_init(), new V2__postgresql_nip50_search()).migrate();
+
+            // on a single connection using the test schema: the trigger function of V2 references its table unqualified
+            jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
                 try (Statement statement = connection.createStatement()) {
-                    statement.execute("create unique index concurrently idx_concurrent_index_test ON concurrent_index_test (value)");
+                    statement.execute("set search_path to " + schema);
+                    try {
+                        JdbcTemplate template = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+                        template.update("""
+                                insert into event (id, pubkey, kind, created_at, content, sig, first_seen_at, deleted_at, expires_at)
+                                values (?, ?, 1, 21, 'GM', ?, 42, null, 1000)
+                                """, EVENT_ID, PUBKEY, new byte[64]);
+                        template.update("insert into event_tag (event_id, position, name, value0) values (?, 0, 'p', ?)", EVENT_ID, PUBKEY);
+                        template.update("""
+                                insert into event_nip50_meta_info (event_id, language_iso639_1, postgres_ts_config_cfgname, searchable_content)
+                                values (?, 'EN', 'english', 'GM')
+                                """, EVENT_ID);
+                    } finally {
+                        statement.execute("reset search_path");
+                    }
                 }
+                return null;
             });
-            assertThat(ConcurrentIndexes.isInvalid(connection, "idx_concurrent_index_test"), is(true));
+            JdbcTemplate template = jdbcTemplate;
 
-            ConcurrentIndexes.create(connection, "idx_concurrent_index_test", "ON concurrent_index_test (value)");
+            flyway(schema, "latest", new V1__postgresql_init(), new V2__postgresql_nip50_search(), new V3__postgresql_binary_ids_and_query_indexes()).migrate();
 
-            assertThat(ConcurrentIndexes.isInvalid(connection, "idx_concurrent_index_test"), is(false));
-            assertThat(isValid("idx_concurrent_index_test"), is(true));
+            Map<String, Object> event = template.queryForMap("select * from %s.event".formatted(schema));
+            assertThat(HexFormat.of().formatHex((byte[]) event.get("id")), is(EVENT_ID));
+            assertThat(HexFormat.of().formatHex((byte[]) event.get("pubkey")), is(PUBKEY));
+            assertThat(event.get("content"), is("GM"));
+            assertThat(event.get("expires_at"), is(1000L));
+            assertThat(event.get("purged_at"), is(nullValue()));
+
+            byte[] tagEventId = template.queryForObject("select event_id from %s.event_tag where value0 = ?".formatted(schema), byte[].class, PUBKEY);
+            assertThat(HexFormat.of().formatHex(tagEventId), is(EVENT_ID));
+            byte[] nip50EventId = template.queryForObject("select event_id from %s.event_nip50_meta_info".formatted(schema), byte[].class);
+            assertThat(HexFormat.of().formatHex(nip50EventId), is(EVENT_ID));
+
+            // foreign keys have been restored
+            template.update("delete from %s.event".formatted(schema));
+            assertThat(template.queryForObject("select count(*) from %s.event_tag".formatted(schema), Long.class), is(0L));
+            assertThat(template.queryForObject("select count(*) from %s.event_nip50_meta_info".formatted(schema), Long.class), is(0L));
         } finally {
-            jdbcTemplate.execute("drop table if exists concurrent_index_test");
+            jdbcTemplate.execute("drop schema if exists %s cascade".formatted(schema));
         }
     }
 
-    @Test
-    void itShouldRejectInvalidIndexNames() throws SQLException {
-        try (Connection connection = dataSource.getConnection()) {
-            assertThrows(IllegalArgumentException.class, () -> ConcurrentIndexes.drop(connection, "idx; drop table event"));
-        }
+    private Flyway flyway(String schema, String target, JavaMigration... migrations) {
+        return Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .locations(new String[0])
+                .javaMigrations(migrations)
+                .target(target)
+                .load();
     }
 }

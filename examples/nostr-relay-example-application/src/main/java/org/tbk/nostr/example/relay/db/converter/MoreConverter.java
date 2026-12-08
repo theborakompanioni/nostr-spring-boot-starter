@@ -5,6 +5,7 @@ import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
 
 import java.time.Instant;
+import java.util.HexFormat;
 
 public final class MoreConverter {
 
@@ -37,6 +38,25 @@ public final class MoreConverter {
         @Override
         public Instant convertToEntityAttribute(Long dbData) {
             return dbData == null ? null : Instant.ofEpochSecond(dbData);
+        }
+    }
+
+    /**
+     * Stores hex strings (e.g. event ids and public keys) as bytes: half the size of their hex representation (in the
+     * table and in every index containing them), compared byte by byte instead of by collation. Byte order equals the
+     * lexical order of the lowercase hex representation, i.e. ordering by these columns is unaffected.
+     */
+    @Converter
+    public static final class HexToBytesConverter implements AttributeConverter<String, byte[]> {
+
+        @Override
+        public byte[] convertToDatabaseColumn(String attribute) {
+            return attribute == null ? null : HexFormat.of().parseHex(attribute);
+        }
+
+        @Override
+        public String convertToEntityAttribute(byte[] dbData) {
+            return dbData == null ? null : HexFormat.of().formatHex(dbData);
         }
     }
 }

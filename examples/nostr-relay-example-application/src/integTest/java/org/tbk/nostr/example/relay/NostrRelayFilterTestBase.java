@@ -182,7 +182,11 @@ final class NostrRelayFilterTestBase {
         Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "large tags")
                 .addTags(MoreTags.named("description", largeValue0))
                 .addTags(MoreTags.named("t", largeValue1)));
-        sendAll(nostrTemplate, List.of(event));
+        // same prefix (tag values are indexed by prefix on postgres), but a different value: must not match
+        String otherValue1 = largeValue1.substring(0, 2999) + (largeValue1.endsWith("0") ? "1" : "0");
+        Event other = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "same prefix")
+                .addTags(MoreTags.named("t", otherValue1)));
+        sendAll(nostrTemplate, List.of(event, other));
 
         Filter filter = Filter.newBuilder()
                 .addTags(tagFilter("t", largeValue1))

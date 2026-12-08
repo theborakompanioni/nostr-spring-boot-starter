@@ -1,7 +1,6 @@
 package org.tbk.nostr.example.relay.db;
 
 import org.flywaydb.core.api.migration.JavaMigration;
-import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.ApplicationContext;
@@ -28,14 +27,6 @@ class FlywayConfig {
                     .toArray(JavaMigration[]::new);
 
             configuration.javaMigrations(javaMigrations);
-
-            if (databaseType == SupportedDatabaseType.POSTGRESQL) {
-                // use a session level advisory lock instead of holding a transaction open during migrations:
-                // indexes created concurrently (outside a transaction) would otherwise wait for this transaction forever.
-                configuration.getPluginRegister()
-                        .getExact(PostgreSQLConfigurationExtension.class)
-                        .setTransactionalLock(false);
-            }
         };
     }
 }

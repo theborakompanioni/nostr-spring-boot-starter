@@ -2,12 +2,14 @@ package org.tbk.nostr.example.relay.domain.event;
 
 import com.google.protobuf.ProtocolStringList;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Value;
 import org.jmolecules.ddd.types.Entity;
 import org.jmolecules.ddd.types.Identifier;
+import org.tbk.nostr.example.relay.db.converter.MoreConverter;
 import org.tbk.nostr.proto.TagValue;
 import tools.jackson.jr.ob.JSON;
 
@@ -91,6 +93,7 @@ public class TagEntity implements Entity<EventEntity, TagEntity.TagEntityId> {
 
         @NonNull
         @Column(name = "event_id", nullable = false, updatable = false)
+        @Convert(converter = MoreConverter.HexToBytesConverter.class)
         String eventId;
 
         @Column(name = "position", updatable = false)

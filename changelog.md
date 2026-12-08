@@ -110,9 +110,12 @@ API:
 - relay-base: `NostrRequestContext#clearHandledEvent`: the handled event is not passed on to subscribers
 - nostr-core: `MoreFilters` matches `search` (NIP-50): the content must contain all words of the query (case
   insensitive), extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored
-- relay-example: replace the feed indexes with `(created_at DESC, id)`, `(kind, created_at DESC, id)` and
-  `(pubkey, kind, created_at DESC, id)` to serve the NIP-01 order from the index (postgres migration V6, sqlite
-  migration V5)
+- relay-example: migration V3 (postgres and sqlite) stores event ids and public keys as bytes (`bytea`/`blob`) instead
+  of hex text, replaces the 52 single-letter tag indexes with a single one (postgres: `(name, substr(value0, 1, 256))`,
+  sqlite: `(name, value0)`), serves the NIP-01 order from the feed indexes `(created_at DESC, id)`,
+  `(kind, created_at DESC, id)` and `(pubkey, kind, created_at DESC, id)`, adds `event.purged_at` with partial indexes
+  for purging, and computes the NIP-50 tsvector in a `BEFORE INSERT` trigger (postgres). The tables are rewritten:
+  the relay cannot serve requests while the migration runs, which takes a while for large databases
 
 ### Fixed
 - relay: events deleted right after they have been stored (NIP-09: a deletion request stored concurrently, NIP-01: a

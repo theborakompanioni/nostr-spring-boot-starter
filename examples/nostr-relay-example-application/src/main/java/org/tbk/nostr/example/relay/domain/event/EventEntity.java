@@ -31,6 +31,7 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
     private final EventEntityId id;
 
     @Column(name = "pubkey", nullable = false, updatable = false)
+    @Convert(converter = MoreConverter.HexToBytesConverter.class)
     private final String pubkey;
 
     @Column(name = "kind", nullable = false, updatable = false)
@@ -151,6 +152,8 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
         }
 
         @NonNull
+        @Column(name = "id", nullable = false, updatable = false)
+        @Convert(converter = MoreConverter.HexToBytesConverter.class)
         String id;
 
         public EventId toEventId() {

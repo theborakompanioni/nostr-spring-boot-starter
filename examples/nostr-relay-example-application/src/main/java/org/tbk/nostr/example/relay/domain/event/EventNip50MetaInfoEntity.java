@@ -11,6 +11,7 @@ import lombok.Value;
 import org.jmolecules.ddd.types.Entity;
 import org.jmolecules.ddd.types.Identifier;
 import org.springframework.data.annotation.ReadOnlyProperty;
+import org.tbk.nostr.example.relay.db.converter.MoreConverter;
 import org.tbk.nostr.example.relay.impl.nip50.LinguaConverters;
 import org.tbk.nostr.proto.Event;
 
@@ -68,6 +69,7 @@ public class EventNip50MetaInfoEntity implements Entity<EventEntity, EventNip50M
 
         @NonNull
         @Column(name = "event_id", nullable = false, updatable = false)
+        @Convert(converter = MoreConverter.HexToBytesConverter.class)
         String eventId;
     }
 }

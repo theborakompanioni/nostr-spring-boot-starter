@@ -55,7 +55,7 @@ final class NostrRelayPurgeTestBase {
     }
 
     private static long count(JdbcTemplate jdbcTemplate, String table, Event event) {
-        return jdbcTemplate.queryForObject("select count(*) from %s where event_id = ?".formatted(table), Long.class, EventId.of(event).toHex());
+        return jdbcTemplate.queryForObject("select count(*) from %s where event_id = ?".formatted(table), Long.class, (Object) event.getId().toByteArray());
     }
 
     private static Event createTextNote(EventEntityService service, Signer signer, String content) {
