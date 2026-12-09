@@ -3,6 +3,7 @@ package org.tbk.nostr.relay;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.io.IOException;
@@ -76,7 +77,7 @@ final class SessionSender {
     // signalled whenever a message has been sent, or the sender has been closed
     private final Condition progress = lock.newCondition();
 
-    private final Queue<TextMessage> queue = new ArrayDeque<>();
+    private final Queue<WebSocketMessage<?>> queue = new ArrayDeque<>();
 
     private long bufferedSize;
 
@@ -112,7 +113,7 @@ final class SessionSender {
      *
      * @return {@code false} if the message has not been enqueued, as the session is closed
      */
-    boolean enqueueAsOwner(TextMessage message) {
+    boolean enqueueAsOwner(WebSocketMessage<?> message) {
         lock.lock();
         try {
             if (!awaitWhile(() -> bufferedSize >= ownerBufferSizeLimit)) {
@@ -130,7 +131,7 @@ final class SessionSender {
      *
      * @throws IOException if the session is closed, or has been closed, as the client is too slow
      */
-    void enqueue(TextMessage message, boolean owner) throws IOException {
+    void enqueue(WebSocketMessage<?> message, boolean owner) throws IOException {
         if (owner) {
             if (!enqueueAsOwner(message)) {
                 throw new IOException("Session is closed: %s".formatted(session.getId()));
@@ -142,7 +143,7 @@ final class SessionSender {
             if (closed) {
                 throw new IOException("Session is closed: %s".formatted(session.getId()));
             }
-            if (bufferedSize > 0 && bufferedSize + message.getPayload().length() > bufferSizeLimit) {
+            if (bufferedSize > 0 && bufferedSize + size(message) > bufferSizeLimit) {
                 log.debug("Closing session {}: client is too slow (buffer size limit exceeded)", session.getId());
                 terminate(TOO_SLOW);
                 throw new IOException("Client is too slow: %s".formatted(session.getId()));
@@ -244,10 +245,10 @@ final class SessionSender {
     }
 
     // must be called while holding the lock
-    private void enqueue(TextMessage message) {
+    private void enqueue(WebSocketMessage<?> message) {
         queue.add(message);
         enqueuedCount++;
-        bufferedSize += message.getPayload().length();
+        bufferedSize += size(message);
         if (!draining) {
             draining = true;
             EXECUTOR.execute(this::drain);
@@ -256,7 +257,7 @@ final class SessionSender {
 
     private void drain() {
         while (true) {
-            TextMessage message;
+            WebSocketMessage<?> message;
             lock.lock();
             try {
                 message = queue.poll();
@@ -288,7 +289,7 @@ final class SessionSender {
             try {
                 if (!closed) {
                     // otherwise, already reset by discard()
-                    bufferedSize -= message.getPayload().length();
+                    bufferedSize -= size(message);
                     sentCount++;
                 }
                 progress.signalAll();
@@ -296,6 +297,26 @@ final class SessionSender {
                 lock.unlock();
             }
         }
+    }
+
+    /**
+     * Discards all enqueued messages and closes the session without blocking the calling thread (e.g. a session of a
+     * client not responding anymore).
+     */
+    void abort(CloseStatus status) {
+        lock.lock();
+        try {
+            if (!closed) {
+                terminate(status);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // the number of characters of text messages (as sent), the number of bytes otherwise
+    private static int size(WebSocketMessage<?> message) {
+        return message instanceof TextMessage textMessage ? textMessage.getPayload().length() : message.getPayloadLength();
     }
 
     // discards all enqueued messages and closes the session without blocking the calling thread

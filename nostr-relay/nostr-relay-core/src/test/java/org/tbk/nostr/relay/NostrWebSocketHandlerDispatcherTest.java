@@ -249,4 +249,63 @@ class NostrWebSocketHandlerDispatcherTest {
         sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub\",{\"kinds\":[2]}]"));
         assertThat(countMatching(support), is(0L));
     }
+
+    @Test
+    void itShouldAssembleFragmentedMessages() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getAttributes()).thenReturn(new java.util.HashMap<>());
+        captureSentMessages(session);
+
+        List<ReqRequest> requests = new ArrayList<>();
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        doAnswer(invocation -> {
+            requests.add(invocation.getArgument(1));
+            return null;
+        }).when(handler).handleReqMessage(any(), any());
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(
+                new NostrRequestReader(100, 1000), new NostrRequestHandlerExecutionChain(List.of()), handler,
+                List.of(), List.of(), List.of(), 100, null);
+
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"su", false));
+        sut.handleMessage(session, new TextMessage("b0\",{\"kinds\":", false));
+        assertThat(requests, hasSize(0));
+        sut.handleMessage(session, new TextMessage("[1]}]", true));
+
+        assertThat(requests, hasSize(1));
+        assertThat(requests.getFirst().getId(), is("sub0"));
+        assertThat(requests.getFirst().getFilters(0).getKinds(0), is(1));
+    }
+
+    @Test
+    void itShouldRefuseTooLargeEventMessageWithOk() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getAttributes()).thenReturn(new java.util.HashMap<>());
+        List<String> sent = captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        org.tbk.nostr.relay.handler.DefaultParseErrorHandler parseErrorHandler = new org.tbk.nostr.relay.handler.DefaultParseErrorHandler();
+        doAnswer(invocation -> {
+            parseErrorHandler.handleParseError(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2));
+            return null;
+        }).when(handler).handleParseError(any(), any(), any());
+
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(
+                new NostrRequestReader(100, 1000), new NostrRequestHandlerExecutionChain(List.of()), handler,
+                List.of(), List.of(), List.of(), 1_000, null);
+
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "x".repeat(2_000));
+        String message = "[\"EVENT\",%s]".formatted(org.tbk.nostr.proto.json.JsonWriter.toJson(event));
+        sut.handleMessage(session, new TextMessage(message.substring(0, 500), false));
+        sut.handleMessage(session, new TextMessage(message.substring(500), true));
+
+        verify(handler, never()).handleEventMessage(any(), any());
+        assertThat(sent, hasSize(1));
+        assertThat(sent.getFirst(), is("[\"OK\",\"%s\",false,\"invalid: Message is too large. Maximum length is 1000, got %d.\"]"
+                .formatted(java.util.HexFormat.of().formatHex(event.getId().toByteArray()), message.length())));
+
+        // the session is still usable
+        sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub0\",{}]"));
+        verify(handler).handleReqMessage(any(), any());
+    }
 }

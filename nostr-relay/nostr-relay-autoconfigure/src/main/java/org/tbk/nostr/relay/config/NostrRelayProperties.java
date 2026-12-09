@@ -8,6 +8,7 @@ import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 
 import javax.annotation.Nullable;
+import java.time.Duration;
 import java.util.Optional;
 
 @ConfigurationProperties(
@@ -24,6 +25,12 @@ public class NostrRelayProperties implements Validator {
     private static final int DEFAULT_LIMIT_DEFAULT = 100;
 
     private static final int MAX_FILTER_COUNT_DEFAULT = 21;
+
+    private static final int MAX_MESSAGE_LENGTH_DEFAULT = 512 * 1024;
+
+    private static final Duration PING_INTERVAL_DEFAULT = Duration.ofSeconds(30);
+
+    private static final Duration IDLE_TIMEOUT_DEFAULT = Duration.ofSeconds(60);
 
     @Nullable
     private String websocketPath;
@@ -49,6 +56,27 @@ public class NostrRelayProperties implements Validator {
     @Nullable
     private Long createdAtUpperLimit;
 
+    /**
+     * The maximum length (in characters) of messages from clients (NIP-11 {@code max_message_length}): longer messages
+     * are refused (with {@code OK}, {@code CLOSED} or {@code NOTICE}).
+     */
+    @Nullable
+    private Integer maxMessageLength;
+
+    /**
+     * The duration a session must be idle (nothing received from the client) before it is sent a ping, e.g. so that
+     * proxies do not close idle connections. Zero disables pings and the idle timeout.
+     */
+    @Nullable
+    private Duration pingInterval;
+
+    /**
+     * The duration a session must be idle (nothing received from the client, including pongs) before it is closed.
+     * Must be greater than {@code ping-interval}.
+     */
+    @Nullable
+    private Duration idleTimeout;
+
     public String getWebsocketPath() {
         return Optional.ofNullable(websocketPath)
                 .filter(it -> !it.isBlank())
@@ -65,6 +93,22 @@ public class NostrRelayProperties implements Validator {
 
     public int getMaxFilterCount() {
         return Optional.ofNullable(maxFilterCount).orElse(MAX_FILTER_COUNT_DEFAULT);
+    }
+
+    public int getMaxMessageLength() {
+        return Optional.ofNullable(maxMessageLength).orElse(MAX_MESSAGE_LENGTH_DEFAULT);
+    }
+
+    public Duration getPingInterval() {
+        return Optional.ofNullable(pingInterval).orElse(PING_INTERVAL_DEFAULT);
+    }
+
+    public Duration getIdleTimeout() {
+        return Optional.ofNullable(idleTimeout).orElse(IDLE_TIMEOUT_DEFAULT);
+    }
+
+    public boolean isKeepAliveEnabled() {
+        return !getPingInterval().isZero();
     }
 
     @Override
@@ -90,6 +134,17 @@ public class NostrRelayProperties implements Validator {
         if (properties.getMaxFilterCount() <= 0) {
             String errorMessage = "'maxFilterCount' must be greater than zero";
             errors.rejectValue("maxFilterCount", "maxFilterCount.invalid", errorMessage);
+        }
+        if (properties.getMaxMessageLength() <= 0) {
+            String errorMessage = "'maxMessageLength' must be greater than zero";
+            errors.rejectValue("maxMessageLength", "maxMessageLength.invalid", errorMessage);
+        }
+        if (properties.getPingInterval().isNegative()) {
+            String errorMessage = "'pingInterval' must be greater than or equal to zero";
+            errors.rejectValue("pingInterval", "pingInterval.invalid", errorMessage);
+        } else if (properties.isKeepAliveEnabled() && properties.getIdleTimeout().compareTo(properties.getPingInterval()) <= 0) {
+            String errorMessage = "'idleTimeout' must be greater than 'pingInterval'";
+            errors.rejectValue("idleTimeout", "idleTimeout.invalid", errorMessage);
         }
         if (properties.getCreatedAtLowerLimit() != null) {
             if (properties.getCreatedAtLowerLimit() < 0) {

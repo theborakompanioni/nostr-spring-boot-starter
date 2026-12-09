@@ -21,6 +21,8 @@ import org.tbk.nostr.relay.NostrWebSocketHandlerDispatcher;
 @RequiredArgsConstructor
 public class NostrRelayWebSocketAutoConfiguration implements WebSocketConfigurer {
 
+    private static final int TEXT_MESSAGE_BUFFER_SIZE = 64 * 1024;
+
     @NonNull
     private final NostrRelayProperties relayProperties;
 
@@ -37,7 +39,8 @@ public class NostrRelayWebSocketAutoConfiguration implements WebSocketConfigurer
     @Bean
     ServletServerContainerFactoryBean createWebSocketContainer() {
         ServletServerContainerFactoryBean container = new ServletServerContainerFactoryBean();
-        container.setMaxTextMessageBufferSize(8192);
+        // messages longer than the buffer are received in fragments (and assembled up to the max message length)
+        container.setMaxTextMessageBufferSize(Math.min(relayProperties.getMaxMessageLength(), TEXT_MESSAGE_BUFFER_SIZE));
         container.setMaxBinaryMessageBufferSize(8192);
         return container;
     }

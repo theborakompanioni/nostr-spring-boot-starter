@@ -101,8 +101,19 @@ API:
   with `CLOSED` (`SearchUnsupportedInterceptor`), NIP-50 is not advertised in `supported_nips`, and the full-text
   search table is dropped by migration V3. Removes the dependency on lingua (language detection) and
   `CustomPostgresDialect`: use hibernate's `PostgreSQLDialect`
+- relay: messages of up to 512 KiB (`org.tbk.nostr.relay.max-message-length`, in characters) are accepted (was 8 KiB,
+  i.e. e.g. large contact lists or long-form content were refused). Longer messages are refused with a response
+  instead of the container closing the session (`1009`): `["OK", <id>, false, "invalid: Message is too large. ..."]`
+  for `EVENT` messages (if the id can be read), `CLOSED` for `REQ`/`COUNT` messages, `NOTICE` otherwise. Messages
+  are received in fragments (`NostrWebSocketHandlerDispatcher#supportsPartialMessages`)
+- relay: idle sessions (nothing received from the client) are sent a ping after 30 seconds
+  (`org.tbk.nostr.relay.ping-interval`) and closed after 60 seconds (`org.tbk.nostr.relay.idle-timeout`, close code
+  `1001`), e.g. so that proxies do not close connections of idle subscriptions; `ping-interval: 0` disables both
 
 ### Added
+- relay-core: `SessionKeepAlive`; `NostrWebSocketHandlerDispatcher` constructor taking the max message length and a
+  `SessionKeepAlive`
+- relay-nip11: `limitation.max_message_length` is advertised
 - relay: `org.tbk.nostr.relay.default-limit` property
 - relay-nip40: `ExpiredEventValidator`
 - relay-core: `SearchMatcher` matches events of live subscriptions against `search` queries (NIP-50): relays searching

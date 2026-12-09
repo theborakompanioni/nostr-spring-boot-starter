@@ -3,6 +3,7 @@ package org.tbk.nostr.relay;
 import com.google.protobuf.ByteString;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -13,7 +14,10 @@ import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.relay.handler.ConnectionClosedHandler;
 import org.tbk.nostr.relay.handler.ConnectionEstablishedHandler;
 import org.tbk.nostr.relay.handler.RequestCompletedHandler;
+import org.tbk.nostr.relay.request.InvalidRequestException;
 import org.tbk.nostr.relay.request.NostrRequestReader;
+
+import javax.annotation.Nullable;
 
 import java.io.IOException;
 import java.security.Principal;
@@ -29,6 +33,12 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
 
     private static final String AUTHENTICATION_CHALLENGE_ATTRIBUTE = "nip42_challenge";
 
+    /**
+     * The default maximum length (in characters) of messages from clients, e.g. large contact lists (kind 3) or
+     * long-form content (kind 30023) must be accepted.
+     */
+    public static final int DEFAULT_MAX_MESSAGE_LENGTH = 512 * 1024;
+
     private final NostrRequestReader requestReader;
 
     private final NostrRequestHandlerExecutionChain executionChain;
@@ -41,12 +51,39 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
 
     private final List<RequestCompletedHandler> requestCompletedHandler;
 
+    private final int maxMessageLength;
+
+    @Nullable
+    private final SessionKeepAlive keepAlive;
+
     public NostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
                                            NostrRequestHandlerExecutionChain executionChain,
                                            NostrWebSocketHandler handler,
                                            List<ConnectionEstablishedHandler> connectionEstablishedHandler,
                                            List<ConnectionClosedHandler> connectionClosedHandler,
                                            List<RequestCompletedHandler> requestCompletedHandler) {
+        this(requestReader, executionChain, handler, connectionEstablishedHandler, connectionClosedHandler,
+                requestCompletedHandler, DEFAULT_MAX_MESSAGE_LENGTH, null);
+    }
+
+    /**
+     * @param maxMessageLength the maximum length (in characters) of messages from clients: longer messages are refused
+     *                         (NIP-11 {@code max_message_length})
+     * @param keepAlive        keeps sessions alive and closes idle sessions, if present
+     */
+    public NostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
+                                           NostrRequestHandlerExecutionChain executionChain,
+                                           NostrWebSocketHandler handler,
+                                           List<ConnectionEstablishedHandler> connectionEstablishedHandler,
+                                           List<ConnectionClosedHandler> connectionClosedHandler,
+                                           List<RequestCompletedHandler> requestCompletedHandler,
+                                           int maxMessageLength,
+                                           @Nullable SessionKeepAlive keepAlive) {
+        if (maxMessageLength <= 0) {
+            throw new IllegalArgumentException("'maxMessageLength' must be greater than zero");
+        }
+        this.maxMessageLength = maxMessageLength;
+        this.keepAlive = keepAlive;
         this.requestReader = requireNonNull(requestReader);
         this.executionChain = requireNonNull(executionChain);
         this.handler = requireNonNull(handler);
@@ -61,6 +98,10 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
             log.trace("WebSocket connection established: {}", session.getId());
         }
 
+        if (keepAlive != null) {
+            keepAlive.register(session);
+        }
+
         WebSocketSessionWrapper sessionWrapper = new WebSocketSessionWrapper(session);
 
         for (ConnectionEstablishedHandler ceh : this.connectionEstablishedHandler) {
@@ -70,17 +111,65 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
         sessionWrapper.tryFlushMessageBuffer();
     }
 
+    /**
+     * Messages are received in fragments (partial messages), so that messages longer than {@code maxMessageLength}
+     * can be refused with a response (instead of the container closing the session).
+     */
+    @Override
+    public boolean supportsPartialMessages() {
+        return true;
+    }
+
+    @Override
+    protected void handlePongMessage(WebSocketSession session, PongMessage message) {
+        if (keepAlive != null) {
+            keepAlive.touch(session);
+        }
+    }
+
     @Override
     protected final void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+        if (keepAlive == null) {
+            handleTextMessageInternal(session, message);
+            return;
+        }
+        keepAlive.handling(session);
+        try {
+            handleTextMessageInternal(session, message);
+        } finally {
+            keepAlive.handled(session);
+        }
+    }
+
+    private void handleTextMessageInternal(WebSocketSession session, TextMessage message) throws Exception {
+        String payload;
+        Exception assemblyError = null;
+        try {
+            payload = MessageAssembler.of(session, maxMessageLength).append(message.getPayload(), message.isLast());
+            if (payload == null) {
+                // more fragments to come
+                return;
+            }
+        } catch (InvalidRequestException e) {
+            // the message is too large
+            payload = null;
+            assemblyError = e;
+        }
+
         WebSocketSessionWrapper sessionWrapper = new WebSocketSessionWrapper(session);
 
         NostrRequestContextImpl context = new NostrRequestContextImpl(sessionWrapper);
 
         Request request = null;
-        try {
-            request = requestReader.read(message.getPayload());
-        } catch (Exception e) {
-            handler.handleParseError(context, message, e);
+        if (assemblyError != null) {
+            handler.handleParseError(context, message, assemblyError);
+        } else {
+            try {
+                request = requestReader.read(payload);
+            } catch (Exception e) {
+                // the complete message (the given message might be its last fragment only)
+                handler.handleParseError(context, new TextMessage(payload), e);
+            }
         }
 
         if (request != null) {
@@ -158,6 +247,10 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) throws Exception {
         if (log.isTraceEnabled()) {
             log.trace("WebSocket connection closed ({}): {}", status.getCode(), session.getId());
+        }
+
+        if (keepAlive != null) {
+            keepAlive.unregister(session);
         }
 
         WebSocketSessionWrapper sessionWrapper = new WebSocketSessionWrapper(session);

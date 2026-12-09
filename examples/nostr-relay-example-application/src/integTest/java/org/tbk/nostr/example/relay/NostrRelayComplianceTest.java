@@ -614,6 +614,7 @@ class NostrRelayComplianceTest {
             assertThat(limitation.getMaxLimit(), is(2100));
             assertThat(limitation.getDefaultLimit(), is(100));
             assertThat(limitation.getMaxSubidLength(), is(64));
+            assertThat(limitation.getMaxMessageLength(), is(512 * 1024));
             assertThat(response.headers().firstValue("Access-Control-Allow-Origin").orElse(null), is("*"));
             assertThat(response.headers().firstValue("Access-Control-Allow-Headers").orElse(null), is(notNullValue()));
             assertThat(response.headers().firstValue("Access-Control-Allow-Methods").orElse(null), containsString("GET"));

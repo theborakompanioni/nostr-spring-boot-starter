@@ -8,7 +8,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.*;
@@ -177,20 +179,30 @@ public class NostrRelayAutoConfiguration {
         return new NostrRequestReader(relayProperties.getDefaultLimit(), relayProperties.getMaxLimitPerFilter());
     }
 
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean(SessionKeepAlive.class)
+    @Conditional(KeepAliveEnabledCondition.class)
+    SessionKeepAlive sessionKeepAlive() {
+        return new SessionKeepAlive(relayProperties.getPingInterval(), relayProperties.getIdleTimeout());
+    }
+
     @Bean
     NostrWebSocketHandlerDispatcher nostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
                                                                     NostrRequestHandlerExecutionChain executionChain,
                                                                     NostrWebSocketHandler nostrWebSocketHandler,
                                                                     List<ConnectionEstablishedHandler> connectionEstablishedHandler,
                                                                     List<ConnectionClosedHandler> connectionClosedHandler,
-                                                                    List<RequestCompletedHandler> requestCompletedHandler) {
+                                                                    List<RequestCompletedHandler> requestCompletedHandler,
+                                                                    ObjectProvider<SessionKeepAlive> sessionKeepAlive) {
         return new NostrWebSocketHandlerDispatcher(
                 requestReader,
                 executionChain,
                 nostrWebSocketHandler,
                 connectionEstablishedHandler,
                 connectionClosedHandler,
-                requestCompletedHandler
+                requestCompletedHandler,
+                relayProperties.getMaxMessageLength(),
+                sessionKeepAlive.getIfAvailable()
         );
     }
 }

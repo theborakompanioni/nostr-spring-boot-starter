@@ -38,6 +38,9 @@ class Nip11AutoConfiguration {
                         .maxLimit(relayProperties.getMaxLimitPerFilter())
                         .defaultLimit(relayProperties.getDefaultLimit())
                         .maxSubidLength(NostrRequestReader.MAX_SUBSCRIPTION_ID_LENGTH)
+                        // characters, not bytes: a message of n bytes never has more than n characters, i.e. clients
+                        // respecting the advertised length are never refused
+                        .maxMessageLength(relayProperties.getMaxMessageLength())
                         .build())
                 .build());
     }
