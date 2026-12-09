@@ -3,6 +3,8 @@ import com.github.spotbugs.snom.Effort
 import com.github.spotbugs.snom.SpotBugsTask
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 buildscript {
@@ -107,6 +109,13 @@ configure(rootProject) {
             }
         }
     }
+}
+
+// a build service used as lock only: allows at most one integration test task to run at a time
+abstract class IntegrationTestLock implements BuildService<BuildServiceParameters.None> {}
+
+def integrationTestLock = gradle.sharedServices.registerIfAbsent('integrationTestLock', IntegrationTestLock) {
+    maxParallelUsages = 1
 }
 
 subprojects {
@@ -232,6 +241,10 @@ subprojects {
 
     integrationTest {
         useJUnitPlatform()
+
+        // integration tests start relays with docker compose on fixed host ports (e.g. 7000), hence
+        // integration tests of different projects must not run concurrently, even in parallel builds
+        usesService(integrationTestLock)
     }
 
     e2eTest {

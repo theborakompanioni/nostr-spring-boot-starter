@@ -48,7 +48,7 @@ jobs:
         run: ./gradlew test
 
       - name: Integration Test
-        run: ./gradlew integrationTest --no-parallel
+        run: ./gradlew integrationTest
 
       - name: Upload Reports
         uses: actions/upload-artifact@v7
