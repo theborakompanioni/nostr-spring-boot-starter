@@ -2,9 +2,10 @@ package org.tbk.nostr.client;
 
 import lombok.Getter;
 import org.tbk.nostr.base.SubscriptionId;
+import org.tbk.nostr.proto.ClosedResponse;
 
 /**
- * Signals that the relay closed a subscription ({@code CLOSED}), e.g. because it refused the {@code REQ}.
+ * Signals that the relay closed a subscription ({@code CLOSED}), e.g. because it refused the {@code REQ} or {@code COUNT} request.
  */
 @Getter
 public class SubscriptionClosedException extends RuntimeException {
@@ -21,6 +22,10 @@ public class SubscriptionClosedException extends RuntimeException {
         super("Subscription '%s' has been closed by the relay: %s".formatted(subscriptionId.getId(), reason));
         this.subscriptionId = subscriptionId;
         this.reason = reason;
+    }
+
+    static SubscriptionClosedException of(ClosedResponse closed) {
+        return new SubscriptionClosedException(SubscriptionId.of(closed.getSubscriptionId()), closed.getMessage());
     }
 
     /**

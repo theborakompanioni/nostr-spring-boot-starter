@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.awaitility.Awaitility.await;
@@ -123,6 +124,40 @@ class NostrClientServiceRelayIntegrationTest {
         await().atMost(Duration.ofSeconds(5)).until(slow::isTerminated);
         assertThat(slow.expectTerminalError(), isA(SlowConsumerException.class));
         assertThat(other.isTerminated(), is(false));
+    }
+
+    /**
+     * nostr-rs-relay does not support NIP-45: it answers {@code ["NOTICE","could not parse command"]}, which cannot be
+     * related to the request. The caller's timeout ends the count, the client stays usable.
+     */
+    @Test
+    void itShouldCountEventsOrTimeOutIfRelayDoesNotSupportCount() {
+        sut = start(SimpleNostrClientService.builder(relayUri));
+
+        Signer signer = SimpleSigner.random();
+        for (int i = 0; i < 2; i++) {
+            Event event = MoreEvents.createFinalizedTextNote(signer, "note " + i);
+            assertThat(sut.send(event).block(Duration.ofSeconds(5)).getSuccess(), is(true));
+        }
+
+        ReqRequest byAuthor = byAuthor(signer);
+        TestSubscriber<CountResult> count = TestSubscriber.create();
+        sut.count(CountRequest.newBuilder()
+                        .setId(byAuthor.getId())
+                        .addAllFilters(byAuthor.getFiltersList())
+                        .build())
+                .timeout(Duration.ofSeconds(1))
+                .subscribe(count);
+
+        await().atMost(Duration.ofSeconds(5)).until(count::isTerminated);
+        if (count.isTerminatedError()) {
+            assertThat(count.expectTerminalError(), isA(TimeoutException.class));
+        } else {
+            assertThat(count.getReceivedOnNext(), contains(CountResult.newBuilder().setCount(2).build()));
+        }
+
+        Event after = MoreEvents.createFinalizedTextNote(signer, "after count");
+        assertThat(sut.send(after).block(Duration.ofSeconds(5)).getSuccess(), is(true));
     }
 
     private SimpleNostrClientService start(SimpleNostrClientService.Builder builder) {

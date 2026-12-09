@@ -4,6 +4,8 @@ import lombok.Builder;
 import lombok.Value;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
+import org.tbk.nostr.proto.CountRequest;
+import org.tbk.nostr.proto.CountResult;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.ReqRequest;
@@ -76,6 +78,15 @@ public interface NostrClientService {
      * {@link #send(Event)}.
      */
     Mono<OkResponse> auth(Event event);
+
+    /**
+     * Sends the {@code COUNT} request (NIP-45) on subscription and emits the count of the relay. Ends with a
+     * {@link SubscriptionClosedException} carrying the reason of the relay if it refuses the request ({@code CLOSED}).
+     *
+     * <p>Completes empty if the client is stopped before the relay responds; relays not supporting NIP-45 might not
+     * respond at all: use a timeout. The query id must not be the id of an open subscription.
+     */
+    Mono<CountResult> count(CountRequest request);
 
     boolean isConnected();
 

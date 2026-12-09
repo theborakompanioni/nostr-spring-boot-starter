@@ -9,9 +9,11 @@ import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.*;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.subscriber.TestSubscriber;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -935,6 +937,79 @@ class SimpleNostrClientServiceTest {
             int pingAttempts = client.pingAttempts();
 
             await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > pingAttempts + 1);
+        }
+    }
+
+    /**
+     * NIP-45: COUNT requests.
+     */
+    @Nested
+    class Count {
+
+        private final CountRequest request = CountRequest.newBuilder()
+                .setId("q")
+                .addFilters(Filter.newBuilder().setLimit(1).build())
+                .build();
+
+        @Test
+        void itShouldSendCountRequestOnSubscription() {
+            start();
+
+            Mono<CountResult> count = sut.count(request);
+            sut.awaitPendingRequests();
+            assertThat("nothing is sent before subscription", client.sentRequests(), is(empty()));
+
+            subscribe(count);
+            sut.awaitPendingRequests();
+            assertThat(client.sentRequests(), contains(Request.newBuilder().setCount(request).build()));
+        }
+
+        @Test
+        void itShouldEmitCountOfRelay() {
+            start();
+
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+            client.receive(count("other", 1));
+            client.receive(count("q", 42));
+
+            assertThat(count.getReceivedOnNext(), contains(CountResult.newBuilder().setCount(42).build()));
+            assertThat(count.isTerminatedComplete(), is(true));
+        }
+
+        @Test
+        void itShouldEndWithReasonOfRelayWhenCountIsRefused() {
+            start();
+
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+            client.receive(closed("q", "unsupported: COUNT is not supported"));
+
+            SubscriptionClosedException error = (SubscriptionClosedException) count.expectTerminalError();
+            assertThat(error.getSubscriptionId(), is(SubscriptionId.of("q")));
+            assertThat(error.getPrefix(), is("unsupported"));
+            assertThat("the relay does not expect a CLOSE", sentCloseIds(), is(empty()));
+        }
+
+        @Test
+        void itShouldEndWithErrorOnlyTheCountWhenRequestCannotBeSent() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("q")));
+            client.failSends();
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+
+            assertThat(count.expectTerminalError().getCause(), isA(IOException.class));
+            assertThat(attached.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldCompleteEmptyWhenClientStopsBeforeRelayResponds() {
+            start();
+
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+            sut.stopAsync().awaitTerminated();
+
+            assertThat(count.isTerminatedComplete(), is(true));
+            assertThat(count.getReceivedOnNext(), is(empty()));
         }
     }
 

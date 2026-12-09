@@ -176,9 +176,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                         sink.next(event);
                     }
                 }
-                case CLOSED -> sink.error(new SubscriptionClosedException(
-                        SubscriptionId.of(response.getClosed().getSubscriptionId()),
-                        response.getClosed().getMessage()));
+                case CLOSED -> sink.error(SubscriptionClosedException.of(response.getClosed()));
                 default -> {
                 }
             }
@@ -232,6 +230,31 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                         .setEvent(event)
                         .build())
                 .build());
+    }
+
+    @Override
+    public Mono<CountResult> count(CountRequest request) {
+        checkOpenSession();
+
+        SubscriptionId queryId = SubscriptionId.of(request.getId());
+        // sent in order with REQ and CLOSE; a failure ends this consumer only
+        Mono<Response> sendRequest = Mono.<Response>fromRunnable(() -> send(Request.newBuilder()
+                        .setCount(request)
+                        .build()))
+                .subscribeOn(Schedulers.fromExecutor(connectionExecutor));
+
+        // the consumer is registered (subscribed first) before the request is sent, so that the count cannot be missed
+        return Flux.defer(() -> router.listen(queryId, new Object()))
+                .mergeWith(sendRequest)
+                .<CountResult>handle((response, sink) -> {
+                    switch (response.getKindCase()) {
+                        case COUNT -> sink.next(response.getCount().getResult());
+                        case CLOSED -> sink.error(SubscriptionClosedException.of(response.getClosed()));
+                        default -> {
+                        }
+                    }
+                })
+                .next();
     }
 
     @Override
