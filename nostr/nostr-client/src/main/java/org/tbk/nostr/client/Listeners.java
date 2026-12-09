@@ -5,16 +5,34 @@ import org.tbk.nostr.proto.Response;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Scheduler;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Consumers grouped by a key, e.g. a subscription id. A consumer is registered while it is subscribed.
+ * Consumers grouped by a key, e.g. a subscription id. A consumer is registered while it is subscribed. Consumers can
+ * have an owner, e.g. the subscription they have been created for, to end the consumers of other owners only.
  */
 final class Listeners<K> {
-    private final Map<K, Set<ResponseSink>> sinks = new ConcurrentHashMap<>();
+    private static final Object noOwner = new Object();
+
+    // identity equality: a consumer is registered once, owners are compared by identity
+    private static final class Registration {
+        private final ResponseSink sink;
+
+        private final Object owner;
+
+        private Registration(ResponseSink sink, Object owner) {
+            this.sink = sink;
+            this.owner = owner;
+        }
+    }
+
+    private final Map<K, Set<Registration>> registrations = new ConcurrentHashMap<>();
 
     private final Scheduler scheduler;
 
@@ -25,19 +43,23 @@ final class Listeners<K> {
         this.scheduler = scheduler;
     }
 
+    Flux<Response> listen(K key, Supplier<ResponseSink> sinkFactory) {
+        return listen(key, noOwner, sinkFactory);
+    }
+
     /**
      * The consumer is registered on subscription, i.e. before {@code doOnSubscribe} callbacks downstream are invoked.
      */
-    Flux<Response> listen(K key, Supplier<ResponseSink> sinkFactory) {
+    Flux<Response> listen(K key, Object owner, Supplier<ResponseSink> sinkFactory) {
         return Flux.defer(() -> {
-            ResponseSink sink = sinkFactory.get();
-            add(key, sink);
+            Registration registration = new Registration(sinkFactory.get(), owner);
+            add(key, registration);
             if (closed) {
-                // completeAll() might not have seen the sink
-                remove(key, sink);
-                sink.complete();
+                // completeAll() might not have seen the consumer
+                remove(key, registration);
+                registration.sink.complete();
             }
-            return sink.asFlux(scheduler).doFinally(signal -> remove(key, sink));
+            return registration.sink.asFlux(scheduler).doFinally(signal -> remove(key, registration));
         });
     }
 
@@ -45,15 +67,15 @@ final class Listeners<K> {
      * @return {@code false} if a consumer overflowed (it has been terminated and removed)
      */
     boolean emit(K key, Response response) {
-        Set<ResponseSink> keySinks = sinks.get(key);
-        if (keySinks == null) {
+        Set<Registration> keyRegistrations = registrations.get(key);
+        if (keyRegistrations == null) {
             return true;
         }
 
         boolean accepted = true;
-        for (ResponseSink sink : keySinks) {
-            if (!sink.tryEmit(response)) {
-                remove(key, sink);
+        for (Registration registration : keyRegistrations) {
+            if (!registration.sink.tryEmit(response)) {
+                remove(key, registration);
                 accepted = false;
             }
         }
@@ -61,43 +83,56 @@ final class Listeners<K> {
     }
 
     void complete(K key) {
-        Set<ResponseSink> keySinks = sinks.remove(key);
-        if (keySinks != null) {
-            keySinks.forEach(ResponseSink::complete);
-        }
+        end(key, ResponseSink::complete);
     }
 
     void error(K key, Throwable error) {
-        Set<ResponseSink> keySinks = sinks.remove(key);
-        if (keySinks != null) {
-            keySinks.forEach(sink -> sink.error(error));
-        }
+        end(key, sink -> sink.error(error));
+    }
+
+    /**
+     * Completes the consumers of the key, except the ones of the given owner.
+     */
+    void completeExcept(K key, Object owner) {
+        List<Registration> ended = new ArrayList<>();
+        registrations.computeIfPresent(key, (k, keyRegistrations) -> {
+            keyRegistrations.removeIf(it -> it.owner != owner && ended.add(it));
+            return keyRegistrations.isEmpty() ? null : keyRegistrations;
+        });
+        ended.forEach(it -> it.sink.complete());
     }
 
     void completeAll() {
         closed = true;
-        Set.copyOf(sinks.keySet()).forEach(this::complete);
+        Set.copyOf(registrations.keySet()).forEach(this::complete);
     }
 
     @VisibleForTesting
     int count(K key) {
-        Set<ResponseSink> keySinks = sinks.get(key);
-        return keySinks == null ? 0 : keySinks.size();
+        Set<Registration> keyRegistrations = registrations.get(key);
+        return keyRegistrations == null ? 0 : keyRegistrations.size();
+    }
+
+    private void end(K key, Consumer<ResponseSink> action) {
+        Set<Registration> keyRegistrations = registrations.remove(key);
+        if (keyRegistrations != null) {
+            keyRegistrations.forEach(it -> action.accept(it.sink));
+        }
     }
 
     // add and remove are atomic per key: a consumer must never be added to a set that is being dropped
-    private void add(K key, ResponseSink sink) {
-        sinks.compute(key, (k, keySinks) -> {
-            Set<ResponseSink> result = keySinks != null ? keySinks : ConcurrentHashMap.newKeySet();
-            result.add(sink);
+    private void add(K key, Registration registration) {
+        registrations.compute(key, (k, keyRegistrations) -> {
+            Set<Registration> result = keyRegistrations != null ? keyRegistrations : ConcurrentHashMap.newKeySet();
+            result.add(registration);
             return result;
         });
     }
 
-    private void remove(K key, ResponseSink sink) {
-        sinks.computeIfPresent(key, (k, keySinks) -> {
-            keySinks.remove(sink);
-            return keySinks.isEmpty() ? null : keySinks;
+    private void remove(K key, Registration registration) {
+        registrations.computeIfPresent(key, (k, keyRegistrations) -> {
+            keyRegistrations.remove(registration);
+            return keyRegistrations.isEmpty() ? null : keyRegistrations;
         });
     }
 }

@@ -17,6 +17,12 @@ public interface NostrClientService {
 
     RelayUri getRelayUri();
 
+    /**
+     * Sends the REQ when the returned flux is subscribed, and CLOSE when its consumer cancels.
+     *
+     * <p>A subscription with the same id is replaced (NIP-01): its consumers complete. Responses the relay sent for
+     * the replaced subscription before it received the new REQ cannot be told apart: use unique subscription ids.
+     */
     Flux<Response> subscribe(ReqRequest req, SubscribeOptions options);
 
     default Flux<Response> subscribe(ReqRequest req) {

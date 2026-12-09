@@ -70,6 +70,28 @@ class ListenersTest {
         assertThat(b.isTerminatedComplete(), is(true));
     }
 
+    @Test
+    void itShouldCompleteConsumersOfOtherOwners() {
+        Object owner = new Object();
+        TestSubscriber<Response> owned = TestSubscriber.create();
+        TestSubscriber<Response> other = TestSubscriber.create();
+        TestSubscriber<Response> unowned = TestSubscriber.create();
+        sut.listen(key, owner, () -> new ResponseSink(16, "test")).subscribe(owned);
+        sut.listen(key, new Object(), () -> new ResponseSink(16, "test")).subscribe(other);
+        sut.listen(key, () -> new ResponseSink(16, "test")).subscribe(unowned);
+
+        sut.completeExcept(key, owner);
+
+        assertThat(other.isTerminatedComplete(), is(true));
+        assertThat(unowned.isTerminatedComplete(), is(true));
+        assertThat(owned.isTerminated(), is(false));
+        assertThat(sut.count(key), is(1));
+
+        sut.completeExcept(key, new Object());
+        assertThat(owned.isTerminatedComplete(), is(true));
+        assertThat(sut.count(key), is(0));
+    }
+
     @RepeatedTest(5)
     void itShouldNotLeakConsumersSubscribingAndCancellingConcurrently() throws Exception {
         int threads = 8;

@@ -42,8 +42,14 @@ final class ResponseRouter {
     }
 
     Flux<Response> listen(SubscriptionId id) {
-        return bySubscriptionId.listen(id, () -> new ResponseSink(bufferSize,
-                "Consumer of subscription '%s'".formatted(id.getId())));
+        return bySubscriptionId.listen(id, () -> subscriptionSink(id));
+    }
+
+    /**
+     * Listens to the subscription on behalf of an owner, see {@link #completeExcept(SubscriptionId, Object)}.
+     */
+    Flux<Response> listen(SubscriptionId id, Object owner) {
+        return bySubscriptionId.listen(id, owner, () -> subscriptionSink(id));
     }
 
     /**
@@ -76,6 +82,13 @@ final class ResponseRouter {
         bySubscriptionId.complete(id);
     }
 
+    /**
+     * Completes the consumers of the subscription, except the ones listening on behalf of the given owner.
+     */
+    void completeExcept(SubscriptionId id, Object owner) {
+        bySubscriptionId.completeExcept(id, owner);
+    }
+
     void error(SubscriptionId id, Throwable error) {
         bySubscriptionId.error(id, error);
     }
@@ -84,5 +97,9 @@ final class ResponseRouter {
         all.completeAll();
         bySubscriptionId.completeAll();
         byEventId.completeAll();
+    }
+
+    private ResponseSink subscriptionSink(SubscriptionId id) {
+        return new ResponseSink(bufferSize, "Consumer of subscription '%s'".formatted(id.getId()));
     }
 }

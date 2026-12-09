@@ -455,6 +455,78 @@ class SimpleNostrClientServiceTest {
         }
     }
 
+    /**
+     * NIP-01: a new REQ with the same subscription id replaces the previous subscription.
+     */
+    @Nested
+    class Replacement {
+
+        @Test
+        void itShouldEndReplacedSubscription() {
+            start();
+
+            TestSubscriber<Response> replaced = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+
+            assertThat(replaced.isTerminatedComplete(), is(true));
+            assertThat(attached.isTerminatedComplete(), is(true));
+            assertThat(replacing.isTerminated(), is(false));
+            assertThat("the REQ replaces the subscription", sentCloseIds(), is(empty()));
+
+            client.receive(event("a", note("a")));
+            assertThat(replacing.getReceivedOnNext(), hasSize(1));
+            assertThat(replaced.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldResubscribeOnlyTheReplacingSubscriptionAfterReconnect() {
+            start();
+
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            sut.awaitPendingRequests();
+
+            List<ReqRequest> reqs = client.sentRequests().stream().filter(Request::hasReq).map(Request::getReq).toList();
+            assertThat(reqs, contains(req("a"), reqForKind("a", 7), reqForKind("a", 7)));
+        }
+
+        @Test
+        void itShouldNotCloseReplacingSubscriptionWhenReplacedConsumerCancels() {
+            start();
+
+            TestSubscriber<Response> replaced = TestSubscriber.create();
+            sut.subscribe(req("a"), keepOpen()).subscribe(replaced);
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+
+            replaced.cancel();
+
+            assertThat(sentCloseIds(), is(empty()));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
+            client.receive(event("a", note("a")));
+            assertThat(replacing.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldReplaceSubscriptionWhenSubscribingToTheSameFluxAgain() {
+            start();
+
+            Flux<Response> subscription = sut.subscribe(req("a"), keepOpen());
+            TestSubscriber<Response> first = subscribe(subscription);
+            TestSubscriber<Response> second = subscribe(subscription);
+
+            assertThat(first.isTerminatedComplete(), is(true));
+            assertThat(second.isTerminated(), is(false));
+            assertThat(sentReqIds(), contains("a", "a"));
+
+            second.cancel();
+            assertThat(sentCloseIds(), contains("a"));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+    }
+
     @Nested
     class Overflow {
 
@@ -1068,6 +1140,13 @@ class SimpleNostrClientServiceTest {
             case CLOSE -> "CLOSE " + request.getClose().getId();
             default -> request.getKindCase().name();
         };
+    }
+
+    private static ReqRequest reqForKind(String id, int kind) {
+        return ReqRequest.newBuilder()
+                .setId(id)
+                .addFilters(Filter.newBuilder().setLimit(kind).build())
+                .build();
     }
 
     private List<String> sentCloseIds() {

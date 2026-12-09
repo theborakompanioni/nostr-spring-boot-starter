@@ -76,8 +76,16 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // the id of the session this client closes itself (e.g. on reconnect): not a lost connection
     private volatile String sessionClosedByClient;
 
-    private record SubscriptionContext(@NonNull ReqRequest reqRequest,
-                                       @NonNull NostrClientService.SubscribeOptions options) {
+    // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
+    private static final class SubscriptionContext {
+        private final ReqRequest reqRequest;
+
+        private final SubscribeOptions options;
+
+        private SubscriptionContext(@NonNull ReqRequest reqRequest, @NonNull SubscribeOptions options) {
+            this.reqRequest = reqRequest;
+            this.options = options;
+        }
     }
 
     public static Builder builder(RelayUri relayUri) {
@@ -134,12 +142,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         checkOpenSession();
 
         SubscriptionId subscriptionId = SubscriptionId.of(req.getId());
-        SubscriptionContext ctx = new SubscriptionContext(req, options);
 
-        return this.attachTo(subscriptionId)
-                .doOnSubscribe(s -> connectionExecutor.execute(() -> openSubscription(subscriptionId, ctx)))
-                // the consumer is not interested anymore, e.g. after taking the events it needed
-                .doOnCancel(() -> endSubscription(subscriptionId));
+        return Flux.defer(() -> {
+            SubscriptionContext ctx = new SubscriptionContext(req, options);
+            return router.listen(subscriptionId, ctx)
+                    .doOnSubscribe(s -> openSubscription(subscriptionId, ctx))
+                    // the consumer is not interested anymore, e.g. after taking the events it needed
+                    .doOnCancel(() -> endSubscription(subscriptionId, ctx));
+        });
     }
 
     @Override
@@ -187,8 +197,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     public Mono<Void> close(SubscriptionId id) {
         return Mono.defer(() -> {
+            subscriptions.remove(id);
             router.complete(id);
-            return Mono.fromFuture(CompletableFuture.runAsync(() -> closeOnRelay(id), connectionExecutor));
+            return Mono.fromFuture(CompletableFuture.runAsync(() -> sendClose(id), connectionExecutor));
         });
     }
 
@@ -302,8 +313,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 case CLOSED -> router.complete(id);
                 case EOSE -> {
                     SubscriptionContext ctx = subscriptions.get(id);
-                    if (ctx != null && ctx.options().isCloseOnEndOfStream()) {
-                        endSubscription(id);
+                    if (ctx != null && ctx.options.isCloseOnEndOfStream()) {
+                        endSubscription(id, ctx);
                     }
                 }
                 default -> {
@@ -314,44 +325,50 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private void onSubscriptionOverflow(SubscriptionId id) {
         // only subscriptions this client has open are closed on the relay
-        if (subscriptions.containsKey(id)) {
+        SubscriptionContext ctx = subscriptions.get(id);
+        if (ctx != null) {
             log.warn("Closing subscription {}: a consumer is too slow", id.getId());
-            endSubscription(id);
-        }
-    }
-
-    // invoked on the connection executor
-    private void openSubscription(SubscriptionId id, SubscriptionContext ctx) {
-        subscriptions.put(id, ctx);
-        try {
-            send(Request.newBuilder()
-                    .setReq(ctx.reqRequest())
-                    .build());
-        } catch (RuntimeException e) {
-            subscriptions.remove(id);
-            router.error(id, e);
+            endSubscription(id, ctx);
         }
     }
 
     /**
-     * Completes the consumers of the subscription immediately and closes it on the relay afterwards: never blocks.
+     * Registers the subscription and sends its REQ afterwards: never blocks. A subscription with the same id is
+     * replaced (NIP-01): its consumers are completed, the REQ replaces it on the relay.
      */
-    private void endSubscription(SubscriptionId id) {
-        subscriptions.remove(id);
-        router.complete(id);
+    private void openSubscription(SubscriptionId id, SubscriptionContext ctx) {
+        if (subscriptions.put(id, ctx) != null) {
+            router.completeExcept(id, ctx);
+        }
         connectionExecutor.execute(() -> {
             try {
-                closeOnRelay(id);
+                send(Request.newBuilder()
+                        .setReq(ctx.reqRequest)
+                        .build());
             } catch (RuntimeException e) {
-                log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+                if (subscriptions.remove(id, ctx)) {
+                    router.error(id, e);
+                }
             }
         });
     }
 
-    // invoked on the connection executor, i.e. after the REQ of the subscription has been sent
-    private void closeOnRelay(SubscriptionId id) {
-        subscriptions.remove(id);
-        sendClose(id);
+    /**
+     * Completes the consumers of the subscription immediately and closes it on the relay afterwards (i.e. after its
+     * REQ has been sent): never blocks. Does nothing if the subscription has already ended or has been replaced.
+     */
+    private void endSubscription(SubscriptionId id, SubscriptionContext ctx) {
+        if (!subscriptions.remove(id, ctx)) {
+            return;
+        }
+        router.complete(id);
+        connectionExecutor.execute(() -> {
+            try {
+                sendClose(id);
+            } catch (RuntimeException e) {
+                log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+            }
+        });
     }
 
     private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
@@ -392,7 +409,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void resubscribe() {
         for (SubscriptionContext ctx : this.subscriptions.values()) {
             this.send(Request.newBuilder()
-                    .setReq(ctx.reqRequest())
+                    .setReq(ctx.reqRequest)
                     .build());
         }
     }
