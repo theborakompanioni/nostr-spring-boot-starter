@@ -148,6 +148,10 @@ subprojects {
     }
 
     dependencies {
+        // lombok must run before other annotation processors, so they see generated code: e.g. the configuration
+        // processor sees @ConstructorBinding constructors of properties classes (otherwise metadata is incomplete)
+        annotationProcessor "org.projectlombok:lombok:${rootProject.ext.lombokVersion}"
+
         compileOnly "com.github.spotbugs:spotbugs-annotations:${spotbugs.toolVersion.get()}"
         testCompileOnly "com.github.spotbugs:spotbugs-annotations:${spotbugs.toolVersion.get()}"
         spotbugsPlugins "com.h3xstream.findsecbugs:findsecbugs-plugin:${rootProject.ext.findsecbugsPluginVersion}"

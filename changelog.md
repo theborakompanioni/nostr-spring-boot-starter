@@ -140,6 +140,9 @@ API:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
 
 ### Fixed
+- build: configuration metadata (`spring-configuration-metadata.json`, used by IDEs for completion and documentation)
+  contains all properties: lombok runs before other annotation processors, i.e. the configuration processor sees the
+  generated `@ConstructorBinding` constructors (previously only collection properties were listed)
 - relay: events deleted right after they have been stored (NIP-09: a deletion request stored concurrently, NIP-01: a
   newer version stored concurrently) are not passed on to subscribers anymore
 - relay-example: the expiration of an event (NIP-40) is stored together with the event: it was stored by a separate
