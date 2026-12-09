@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -68,6 +69,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final Scheduler heartbeatScheduler;
 
     private volatile WebSocketSession session;
+
+    // the id of the session this client closes itself (e.g. on reconnect): not a lost connection
+    private volatile String sessionClosedByClient;
 
     private record SubscriptionContext(@NonNull ReqRequest reqRequest,
                                        @NonNull NostrClientService.SubscribeOptions options) {
@@ -322,7 +326,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    private void onConnectionClosed(CloseStatus closeStatus) {
+    private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
+        if (closedSession.getId().equals(sessionClosedByClient)) {
+            log.trace("Not calling OnCloseHandler as the session has been closed by this client");
+            return;
+        }
+
         State serviceState = this.state();
         if (serviceState != State.RUNNING) {
             log.trace("Not calling OnCloseHandler as service is in state {}", serviceState);
@@ -379,6 +388,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         if (this.session != null && this.session.isOpen()) {
             log.info("Closing session to relay {}", this.relayUri.getUri());
 
+            this.sessionClosedByClient = this.session.getId();
             try {
                 this.session.close();
             } catch (Exception e) {
@@ -487,7 +497,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         private final Consumer<Response> onResponse;
 
         @NonNull
-        private final Consumer<CloseStatus> onConnectionClosed;
+        private final BiConsumer<WebSocketSession, CloseStatus> onConnectionClosed;
 
         @Override
         public void afterConnectionEstablished(WebSocketSession session) {
@@ -523,7 +533,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         @Override
         public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
             log.debug("Connection closed to {}: {}", session.getRemoteAddress(), status);
-            onConnectionClosed.accept(status);
+            onConnectionClosed.accept(session, status);
         }
     }
 }

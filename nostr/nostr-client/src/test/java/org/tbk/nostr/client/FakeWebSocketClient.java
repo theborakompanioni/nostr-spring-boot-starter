@@ -34,8 +34,6 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private volatile WebSocketSession session;
 
-    private final AtomicBoolean open = new AtomicBoolean();
-
     private final AtomicBoolean failSends = new AtomicBoolean();
 
     @Override
@@ -46,8 +44,7 @@ class FakeWebSocketClient implements WebSocketClient {
     @Override
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, WebSocketHttpHeaders headers, URI uri) {
         this.handler = webSocketHandler;
-        this.session = newSession();
-        this.open.set(true);
+        this.session = newSession(webSocketHandler);
         this.connectionCount.incrementAndGet();
         return CompletableFuture.completedFuture(session);
     }
@@ -71,11 +68,13 @@ class FakeWebSocketClient implements WebSocketClient {
         return pingAttempts.get();
     }
 
+    /**
+     * Closes the connection like the relay or the network would.
+     */
     void disconnect(CloseStatus status) {
-        open.set(false);
         try {
-            handler.afterConnectionClosed(session, status);
-        } catch (Exception e) {
+            session.close(status);
+        } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
@@ -95,8 +94,12 @@ class FakeWebSocketClient implements WebSocketClient {
         return connectionCount.get();
     }
 
-    private WebSocketSession newSession() {
+    /**
+     * Like a real session, closing it (by the client or the relay) invokes {@link WebSocketHandler#afterConnectionClosed}.
+     */
+    private WebSocketSession newSession(WebSocketHandler sessionHandler) {
         WebSocketSession mock = mock(WebSocketSession.class);
+        AtomicBoolean open = new AtomicBoolean(true);
         when(mock.getId()).thenReturn("fake-" + connectionCount.get());
         when(mock.isOpen()).thenAnswer(it -> open.get());
         try {
@@ -104,6 +107,9 @@ class FakeWebSocketClient implements WebSocketClient {
                 WebSocketMessage<?> message = it.getArgument(0);
                 if (message instanceof PingMessage) {
                     pingAttempts.incrementAndGet();
+                }
+                if (!open.get()) {
+                    throw new IllegalStateException("The WebSocket session has been closed");
                 }
                 if (failSends.get()) {
                     throw new IOException("Broken pipe");
@@ -114,9 +120,15 @@ class FakeWebSocketClient implements WebSocketClient {
                 return null;
             }).when(mock).sendMessage(any());
             doAnswer(it -> {
-                open.set(false);
+                mock.close(CloseStatus.NORMAL);
                 return null;
             }).when(mock).close();
+            doAnswer(it -> {
+                if (open.getAndSet(false)) {
+                    sessionHandler.afterConnectionClosed(mock, it.getArgument(0));
+                }
+                return null;
+            }).when(mock).close(any(CloseStatus.class));
         } catch (Exception e) {
             throw new RuntimeException(e);
         }

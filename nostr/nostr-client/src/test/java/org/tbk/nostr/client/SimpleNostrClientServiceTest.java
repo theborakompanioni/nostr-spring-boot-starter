@@ -573,6 +573,17 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldReconnectOnceWhenReconnectingManually() {
+            start(b -> b.onCloseHandler(reconnectImmediately));
+
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+
+            // closing the previous session must not be taken for a lost connection
+            await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(1))
+                    .until(client::connectionCount, is(2));
+        }
+
+        @Test
         void itShouldNotResubscribeClosedSubscriptionsAfterReconnect() {
             start();
 
