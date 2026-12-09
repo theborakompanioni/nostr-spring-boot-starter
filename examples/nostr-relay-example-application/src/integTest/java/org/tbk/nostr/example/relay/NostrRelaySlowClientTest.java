@@ -83,8 +83,10 @@ class NostrRelaySlowClientTest {
                     public void onError(WebSocket webSocket, Throwable error) {
                         log.info("slow client error: {}", error.toString());
                         // the jdk client reports 1006 via onClose only on a clean EOF: a connection torn down by
-                        // the server (e.g. reset) surfaces as an IOException here, which is an abnormal closure too
-                        if (error instanceof IOException) {
+                        // the server (e.g. reset) surfaces as an IOException here, which is an abnormal closure too.
+                        // an EOF read while the client has no outstanding demand (e.g. right after buffered messages)
+                        // surfaces as an InternalError of the jdk client (TransportImpl#acknowledgeReception)
+                        if (error instanceof IOException || isEofWithoutDemand(error)) {
                             closeCode.complete(1006);
                         } else {
                             closeCode.completeExceptionally(error);
@@ -131,5 +133,15 @@ class NostrRelaySlowClientTest {
         assertThat(code, is(oneOf(1006, 1008)));
         // only a fraction of the ~56 MiB has been received: messages have been discarded when closing the session
         assertThat(received.get(), is(lessThan(16L * 1024 * 1024)));
+    }
+
+    private static boolean isEofWithoutDemand(Throwable error) {
+        if (!(error instanceof InternalError)) {
+            return false;
+        }
+        StackTraceElement[] stackTrace = error.getStackTrace();
+        return stackTrace.length > 0
+                && "jdk.internal.net.http.websocket.TransportImpl".equals(stackTrace[0].getClassName())
+                && "acknowledgeReception".equals(stackTrace[0].getMethodName());
     }
 }
