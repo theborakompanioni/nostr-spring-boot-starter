@@ -40,6 +40,9 @@ import static java.util.Objects.requireNonNull;
 public class SimpleNostrClientService extends AbstractScheduledService implements NostrClientService {
     private static final Duration defaultSocketTimeout = Duration.ofSeconds(60);
 
+    // of texts in log messages that might contain parts of the messages of the relay
+    private static final int maxLoggedLength = 256;
+
     private final static OnCloseHandler defaultOnCloseHandler = new ReconnectOnClose();
     private final static Duration defaultHeartbeatInterval = Duration.ofSeconds(30);
 
@@ -324,6 +327,19 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
+    /**
+     * The text might contain parts of the message of the relay: line breaks are escaped (no forged log lines) and
+     * the length is limited.
+     */
+    @VisibleForTesting
+    static String loggable(String text) {
+        if (text == null) {
+            return "";
+        }
+        String escaped = text.replace("\r", "\\r").replace("\n", "\\n");
+        return escaped.length() <= maxLoggedLength ? escaped : escaped.substring(0, maxLoggedLength) + "...";
+    }
+
     private void checkOpenSession() {
         checkState(this.session != null && this.session.isOpen(), "Session must be open");
     }
@@ -596,6 +612,20 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         @NonNull
         private final BiConsumer<WebSocketSession, CloseStatus> onConnectionClosed;
 
+        // the session unreadable messages have been reported for: a relay must not be able to flood the log
+        private volatile String warnedSessionId;
+
+        private void onUnreadableMessage(WebSocketSession session, RuntimeException e) {
+            String reason = loggable(e.getMessage());
+            if (session.getId().equals(warnedSessionId)) {
+                log.debug("Skipping unreadable message from {}: {}", session.getRemoteAddress(), reason);
+            } else {
+                warnedSessionId = session.getId();
+                log.warn("Skipping unreadable message from {} (further ones of this connection are logged at debug "
+                         + "level): {}", session.getRemoteAddress(), reason);
+            }
+        }
+
         @Override
         public void afterConnectionEstablished(WebSocketSession session) {
             log.debug("Connection established to {}: {}", session.getRemoteAddress(), session.getId());
@@ -610,7 +640,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 response = JsonReader.fromJson(message.getPayload(), Response.newBuilder());
             } catch (RuntimeException e) {
                 // deliberately broad: whatever the reader throws must not end the connection
-                log.warn("Skipping unreadable message from {}: {}", session.getRemoteAddress(), e.getMessage());
+                onUnreadableMessage(session, e);
                 return;
             }
 

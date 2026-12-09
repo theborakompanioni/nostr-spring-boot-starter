@@ -1,5 +1,6 @@
 package org.tbk.nostr.client;
 
+import ch.qos.logback.classic.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -166,6 +167,46 @@ class SimpleNostrClientServiceTest {
             assertThat(attached.isTerminated(), is(false));
             assertThat(attached.getReceivedOnNext(), contains(eose("a")));
             assertThat(a.getReceivedOnNext(), contains(eose("a")));
+        }
+
+        @Test
+        void itShouldWarnOnlyOnceAboutUnreadableMessagesOfAConnection() {
+            start();
+            try (CapturedLogs logs = CapturedLogs.of(SimpleNostrClientService.class)) {
+                for (int i = 0; i < 100; i++) {
+                    client.receive("not json " + i);
+                }
+                assertThat(logs.messages(Level.WARN), hasSize(1));
+                assertThat(logs.messages(Level.DEBUG), hasSize(99));
+
+                assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+                client.receive("not json");
+                assertThat("every connection warns once", logs.messages(Level.WARN), hasSize(2));
+            }
+        }
+
+        @Test
+        void itShouldNotLetRelayForgeLogLinesWithUnreadableMessages() {
+            start();
+            try (CapturedLogs logs = CapturedLogs.of(SimpleNostrClientService.class)) {
+                client.receive("[\"EVENT\",\"a\n2026-12-09 WARN forged\r\",{\"id\":\"\n\"}]");
+                client.receive("{\"line\n\": \"break\"");
+
+                assertThat(logs.messages(Level.WARN), hasSize(1));
+                assertThat(logs.messages(Level.DEBUG), hasSize(1));
+                for (String message : logs.messages(Level.TRACE.toInt() + 1)) {
+                    assertThat(message, not(containsString("\n")));
+                    assertThat(message, not(containsString("\r")));
+                }
+            }
+        }
+
+        @Test
+        void itShouldEscapeLineBreaksAndLimitLengthOfLoggedText() {
+            assertThat(SimpleNostrClientService.loggable("a\r\nb"), is("a\\r\\nb"));
+            assertThat(SimpleNostrClientService.loggable(null), is(""));
+            assertThat(SimpleNostrClientService.loggable("x".repeat(256)), is("x".repeat(256)));
+            assertThat(SimpleNostrClientService.loggable("x".repeat(100_000)), is("x".repeat(256) + "..."));
         }
 
         @Test
