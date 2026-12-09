@@ -201,6 +201,42 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldEndEventConsumersWithReasonOfRelayWhenRelayClosesSubscription() {
+            start();
+
+            TestSubscriber<Event> events = subscribe(sut.subscribeToEvents(req("a"), keepOpen()));
+            TestSubscriber<Event> attachedEvents = subscribe(sut.attachToEvents(SubscriptionId.of("a")));
+
+            Event valid = note("valid");
+            client.receive(event("a", valid));
+            client.receive(closed("a", "auth-required: we only serve authenticated users"));
+
+            for (TestSubscriber<Event> consumer : List.of(events, attachedEvents)) {
+                assertThat(consumer.getReceivedOnNext(), contains(valid));
+                Throwable error = consumer.expectTerminalError();
+                assertThat(error, isA(SubscriptionClosedException.class));
+                SubscriptionClosedException closed = (SubscriptionClosedException) error;
+                assertThat(closed.getSubscriptionId(), is(SubscriptionId.of("a")));
+                assertThat(closed.getReason(), is("auth-required: we only serve authenticated users"));
+                assertThat(closed.getPrefix(), is("auth-required"));
+            }
+            assertThat("the relay does not expect a CLOSE", sentCloseIds(), is(empty()));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+
+        @Test
+        void itShouldExposeEmptyPrefixIfReasonOfRelayHasNone() {
+            start();
+
+            TestSubscriber<Event> events = subscribe(sut.subscribeToEvents(req("a"), keepOpen()));
+            client.receive(closed("a", ""));
+
+            SubscriptionClosedException closed = (SubscriptionClosedException) events.expectTerminalError();
+            assertThat(closed.getReason(), is(""));
+            assertThat(closed.getPrefix(), is(""));
+        }
+
+        @Test
         void itShouldStopDeliveringWhenConsumerCancels() {
             start();
 

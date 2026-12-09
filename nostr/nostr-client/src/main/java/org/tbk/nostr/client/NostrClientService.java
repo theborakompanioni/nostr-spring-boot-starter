@@ -33,6 +33,10 @@ public interface NostrClientService {
         return this.subscribeToEvents(req, SubscribeOptions.defaultOptions());
     }
 
+    /**
+     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} carrying
+     * the reason of the relay if the relay closes the subscription ({@code CLOSED}), e.g. {@code auth-required:}.
+     */
     Flux<Event> subscribeToEvents(ReqRequest req, SubscribeOptions options);
 
     /**
@@ -53,6 +57,10 @@ public interface NostrClientService {
      */
     Flux<Response> attachTo(SubscriptionId id);
 
+    /**
+     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} carrying
+     * the reason of the relay if the relay closes the subscription ({@code CLOSED}), e.g. {@code auth-required:}.
+     */
     Flux<Event> attachToEvents(SubscriptionId id);
 
     Mono<Void> close(SubscriptionId id);

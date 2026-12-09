@@ -156,20 +156,33 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     public Flux<Event> subscribeToEvents(ReqRequest req, SubscribeOptions options) {
         checkOpenSession();
 
-        return this.subscribe(req, options)
-                .filter(it -> Response.KindCase.EVENT.equals(it.getKindCase()))
-                .map(Response::getEvent)
-                .map(EventResponse::getEvent)
-                .filter(MoreEvents::hasValidSignature);
+        return events(this.subscribe(req, options));
     }
 
     @Override
     public Flux<Event> attachToEvents(SubscriptionId id) {
-        return attachTo(id)
-                .filter(it -> Response.KindCase.EVENT.equals(it.getKindCase()))
-                .map(Response::getEvent)
-                .map(EventResponse::getEvent)
-                .filter(MoreEvents::hasValidSignature);
+        return events(attachTo(id));
+    }
+
+    /**
+     * The events with a valid signature; a subscription closed by the relay ends with the reason of the relay.
+     */
+    private static Flux<Event> events(Flux<Response> responses) {
+        return responses.handle((response, sink) -> {
+            switch (response.getKindCase()) {
+                case EVENT -> {
+                    Event event = response.getEvent().getEvent();
+                    if (MoreEvents.hasValidSignature(event)) {
+                        sink.next(event);
+                    }
+                }
+                case CLOSED -> sink.error(new SubscriptionClosedException(
+                        SubscriptionId.of(response.getClosed().getSubscriptionId()),
+                        response.getClosed().getMessage()));
+                default -> {
+                }
+            }
+        });
     }
 
     /**
