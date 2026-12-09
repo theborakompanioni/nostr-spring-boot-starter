@@ -891,6 +891,61 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldNotTakeConnectionDroppedWhileReconnectingForLostConnection() {
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
+            start(b -> b.onCloseHandler((service, status) -> lost.add(status)));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.dropConnectionsOnSend();
+
+            // the attempt fails (and is retried by whoever reconnects): it must not start another reconnect
+            assertThrows(RuntimeException.class, () -> sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)));
+            assertThat(lost, is(empty()));
+        }
+
+        @Test
+        void itShouldFailReconnectWhenConnectionIsDroppedRightAfterResubscribing() {
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
+            start(b -> b.onCloseHandler((service, status) -> lost.add(status)));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.dropConnectionsAfterSend();
+
+            assertThrows(IllegalStateException.class, () -> sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)));
+            assertThat(sentReqIds(), contains("a", "a"));
+            assertThat(lost, is(empty()));
+        }
+
+        @Test
+        void itShouldCallOnCloseHandlerWhenReconnectedConnectionIsLost() {
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
+            start(b -> b.onCloseHandler((service, status) -> lost.add(status)));
+
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            assertThat(lost, is(empty()));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(lost, contains(CloseStatus.GOING_AWAY));
+        }
+
+        @Test
+        void itShouldNotMultiplyReconnectsWhenRelayDropsEveryConnection() throws Exception {
+            start(b -> b.onCloseHandler(new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(40))));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.dropConnectionsOnSend();
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            Thread.sleep(1_000);
+            int before = client.connectionCount();
+            Thread.sleep(500);
+            int connections = client.connectionCount() - before;
+
+            // a single reconnect loop (40ms between attempts): about 12 connections per 500ms
+            assertThat(connections, is(both(greaterThan(0)).and(lessThan(40))));
+        }
+
+        @Test
         void itShouldNotResubscribeClosedSubscriptionsAfterReconnect() {
             start();
 
@@ -1198,6 +1253,17 @@ class SimpleNostrClientServiceTest {
     class Configuration {
 
         // the constructor creating a StandardWebSocketClient requires a JSR-356 runtime, see integration tests
+        @Test
+        void itShouldReconnectOnCloseWithOwnHandlerPerClientByDefault() {
+            // the handler keeps the backoff of its client: it must not be shared
+            OnCloseHandler first = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build().getOnCloseHandler();
+            OnCloseHandler second = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build().getOnCloseHandler();
+
+            assertThat(first, isA(ReconnectOnClose.class));
+            assertThat(second, isA(ReconnectOnClose.class));
+            assertThat(first, not(sameInstance(second)));
+        }
+
         @Test
         void itShouldCreateServiceWithConstructors() {
             assertThat(new SimpleNostrClientService(relayUri, client).getRelayUri(), is(relayUri));

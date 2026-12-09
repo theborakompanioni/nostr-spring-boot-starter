@@ -43,7 +43,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // of texts in log messages that might contain parts of the messages of the relay
     private static final int maxLoggedLength = 256;
 
-    private final static OnCloseHandler defaultOnCloseHandler = new ReconnectOnClose();
     private final static Duration defaultHeartbeatInterval = Duration.ofSeconds(30);
 
     /**
@@ -76,8 +75,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private volatile WebSocketSession session;
 
-    // the id of the session this client closes itself (e.g. on reconnect): not a lost connection
-    private volatile String sessionClosedByClient;
+    // the id of the session that is fully set up (connected and resubscribed): only losing it is a lost connection.
+    // A session closed while being set up fails the attempt instead, a session closed by this client is not lost.
+    private String establishedSessionId;
+
+    private final Object establishedSessionLock = new Object();
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
@@ -285,6 +287,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             closeSession();
             openSession();
             resubscribe();
+            establishSession();
 
             return true;
         }).delaySubscription(delay, Schedulers.fromExecutor(connectionExecutor));
@@ -310,6 +313,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     protected void startUp() throws ExecutionException, InterruptedException, TimeoutException {
         openSession();
+        establishSession();
     }
 
     @Override
@@ -331,6 +335,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * The text might contain parts of the message of the relay: line breaks are escaped (no forged log lines) and
      * the length is limited.
      */
+    @VisibleForTesting
+    OnCloseHandler getOnCloseHandler() {
+        return this.onCloseHandler;
+    }
+
     @VisibleForTesting
     static String loggable(String text) {
         if (text == null) {
@@ -423,10 +432,28 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         });
     }
 
+    /**
+     * Marks the current session as fully set up, i.e. losing it from now on is a lost connection.
+     *
+     * @throws IllegalStateException if the session has been closed in the meantime: the attempt failed
+     */
+    private void establishSession() {
+        synchronized (establishedSessionLock) {
+            if (!this.session.isOpen()) {
+                throw new IllegalStateException("Connection to relay %s has been closed while connecting"
+                        .formatted(relayUri.getUri()));
+            }
+            this.establishedSessionId = this.session.getId();
+        }
+    }
+
     private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
-        if (closedSession.getId().equals(sessionClosedByClient)) {
-            log.trace("Not calling OnCloseHandler as the session has been closed by this client");
-            return;
+        synchronized (establishedSessionLock) {
+            if (!closedSession.getId().equals(establishedSessionId)) {
+                log.trace("Not calling OnCloseHandler: the session is being set up or has been closed by this client");
+                return;
+            }
+            this.establishedSessionId = null;
         }
 
         State serviceState = this.state();
@@ -485,7 +512,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         if (this.session != null && this.session.isOpen()) {
             log.info("Closing session to relay {}", this.relayUri.getUri());
 
-            this.sessionClosedByClient = this.session.getId();
+            synchronized (establishedSessionLock) {
+                this.establishedSessionId = null;
+            }
             try {
                 this.session.close();
             } catch (Exception e) {
@@ -543,7 +572,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private Duration heartbeatInterval = defaultHeartbeatInterval;
 
-        private OnCloseHandler onCloseHandler = defaultOnCloseHandler;
+        // one per client: it keeps the backoff of the client
+        private OnCloseHandler onCloseHandler = new ReconnectOnClose();
 
         private int bufferSize = defaultBufferSize;
 

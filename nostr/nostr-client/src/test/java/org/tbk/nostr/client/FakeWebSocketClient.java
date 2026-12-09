@@ -38,6 +38,10 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private final AtomicBoolean failSends = new AtomicBoolean();
 
+    private final AtomicBoolean dropConnectionsOnSend = new AtomicBoolean();
+
+    private final AtomicBoolean dropConnectionsAfterSend = new AtomicBoolean();
+
     private final AtomicReference<CountDownLatch> stalledSends = new AtomicReference<>(new CountDownLatch(0));
 
     @Override
@@ -97,6 +101,20 @@ class FakeWebSocketClient implements WebSocketClient {
     /**
      * Lets sending messages block until {@link #resumeSends()}, e.g. like a full TCP send buffer.
      */
+    /**
+     * Lets the relay hang up when the client sends a text message (also on new connections): the send fails.
+     */
+    void dropConnectionsOnSend() {
+        dropConnectionsOnSend.set(true);
+    }
+
+    /**
+     * Lets the relay hang up right after it received a text message (also on new connections): the send succeeds.
+     */
+    void dropConnectionsAfterSend() {
+        dropConnectionsAfterSend.set(true);
+    }
+
     void stallSends() {
         stalledSends.set(new CountDownLatch(1));
     }
@@ -126,12 +144,19 @@ class FakeWebSocketClient implements WebSocketClient {
                 if (!open.get()) {
                     throw new IllegalStateException("The WebSocket session has been closed");
                 }
+                if (dropConnectionsOnSend.get() && message instanceof TextMessage) {
+                    mock.close(CloseStatus.GOING_AWAY);
+                    throw new IOException("Connection reset by peer");
+                }
                 if (failSends.get()) {
                     throw new IOException("Broken pipe");
                 }
                 stalledSends.get().await();
                 if (message instanceof TextMessage text) {
                     sentRequests.add(JsonReader.fromJson(text.getPayload(), Request.newBuilder()));
+                    if (dropConnectionsAfterSend.get()) {
+                        mock.close(CloseStatus.GOING_AWAY);
+                    }
                 }
                 return null;
             }).when(mock).sendMessage(any());

@@ -90,6 +90,13 @@ public interface NostrClientService {
 
     boolean isConnected();
 
+    /**
+     * Closes the connection and connects again after the given delay, then sends the {@code REQ}s of the open
+     * subscriptions again.
+     *
+     * @return {@code true} if reconnected, {@code false} if the client is not running; ends with an error if the
+     * attempt failed, e.g. the relay could not be reached or closed the new connection while it was being set up
+     */
     Mono<Boolean> reconnect(Duration delay);
 
     @Value
