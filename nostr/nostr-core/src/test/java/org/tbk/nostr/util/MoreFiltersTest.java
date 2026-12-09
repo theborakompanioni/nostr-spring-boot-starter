@@ -10,9 +10,13 @@ import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.TagFilter;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiPredicate;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 
 class MoreFiltersTest {
@@ -211,23 +215,62 @@ class MoreFiltersTest {
     }
 
     @Test
-    void itShouldMatchSearch() {
+    void itShouldIgnoreSearchByDefault() {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM"));
+
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("bitcoin").build()), is(true));
+        assertThat(MoreFilters.matches(event, List.of(Filter.newBuilder().setSearch("bitcoin").build())), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("GM").build()), is(false));
+    }
+
+    @Test
+    void itShouldMatchSearchWithMatchesSearch() {
         Signer signer = SimpleSigner.random();
         Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "Best Nostr apps of 2026"));
 
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr").build()), is(true));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("best apps").build()), is(true));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("BEST  NOSTR ").build()), is(true));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("nostr").build()), is(true));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("best apps").build()), is(true));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("BEST  NOSTR ").build()), is(true));
         // extensions are ignored
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr language:en").build()), is(true));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("include:spam").build()), is(true));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("nostr language:en").build()), is(true));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("include:spam").build()), is(true));
 
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("bitcoin").build()), is(false));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr bitcoin").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("bitcoin").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("nostr bitcoin").build()), is(false));
         // tokens containing a colon that are not NIP-50 extensions are search terms
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("https://example.org").build()), is(false));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("nostr:npub1test").build()), is(false));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("nostr").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("https://example.org").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().setSearch("nostr:npub1test").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().addKinds(0).setSearch("nostr").build()), is(false));
+    }
+
+    @Test
+    void itShouldMatchSearchWithGivenMatcher() {
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "I was thinking of yellow mice"));
+        List<String> invocations = new ArrayList<>();
+        BiPredicate<Event, String> stemming = (e, search) -> {
+            invocations.add(search);
+            return search.equals("think");
+        };
+
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("think").build(), stemming), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("thinking").build(), stemming), is(false));
+        assertThat(MoreFilters.matches(event, List.of(
+                Filter.newBuilder().setSearch("thinking").build(),
+                Filter.newBuilder().setSearch("think").build()
+        ), stemming), is(true));
+        assertThat(invocations, contains("think", "thinking", "thinking", "think"));
+
+        // only invoked for filters with a search query, after all other conditions have matched
+        invocations.clear();
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().build(), stemming), is(true));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("think").build(), stemming), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder()
+                .addTags(TagFilter.newBuilder().setName("t").addValues("nostr").build())
+                .setSearch("think")
+                .build(), stemming), is(false));
+        assertThat(invocations, is(empty()));
     }
 
     @Test
@@ -239,5 +282,9 @@ class MoreFiltersTest {
         assertThat(MoreFilters.matches(event, Filter.newBuilder()
                 .addTags(TagFilter.newBuilder().setName("t").build())
                 .build()), is(false));
+    }
+
+    private static boolean matchesSearch(Event event, Filter filter) {
+        return MoreFilters.matches(event, filter, MoreFilters::matchesSearch);
     }
 }

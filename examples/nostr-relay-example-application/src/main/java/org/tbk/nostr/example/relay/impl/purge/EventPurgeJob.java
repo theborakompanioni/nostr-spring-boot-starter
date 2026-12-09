@@ -10,8 +10,8 @@ import java.time.Instant;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Purges events that have been deleted or expired longer than the retention period ago: their content, tags and
- * full-text search info are removed permanently, only a tombstone is kept (see {@link EventEntityService#purge}).
+ * Purges events that have been deleted or expired longer than the retention period ago: their content and tags
+ * are removed permanently, only a tombstone is kept (see {@link EventEntityService#purge}).
  * Runs in batches (each in its own transaction), so that the database is not locked for long periods of time.
  */
 @Slf4j

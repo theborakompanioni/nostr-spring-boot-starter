@@ -105,6 +105,15 @@ API:
 ### Added
 - relay: `org.tbk.nostr.relay.default-limit` property
 - relay-nip40: `ExpiredEventValidator`
+- relay-core: `SearchMatcher` matches events of live subscriptions against `search` queries (NIP-50): relays searching
+  stored events can provide a bean interpreting queries like their storage (defaults to `SearchMatcher#simple`, i.e.
+  `MoreFilters#matchesSearch`); `SimpleSubscriptionSupport(SearchMatcher)`
+- relay-core: `SearchUnsupportedInterceptor` refuses `REQ`/`COUNT` messages with a `search` filter with `CLOSED`
+  (opt-in, for relays not supporting NIP-50)
+- nostr-core: `MoreFilters#matches` overloads taking a search matcher (invoked after all other conditions of a filter
+  have matched), and `MoreFilters#matchesSearch`: the content must contain all words of the query (case insensitive),
+  extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored. `MoreFilters#matches(Event,
+  Filter)` and `MoreFilters#matches(Event, List)` still ignore `search` (like go-nostr and nostr-tools)
 - relay-nip42: `org.tbk.nostr.nip42.relay-hosts` property (required)
 - nostr-nip11: `RelayInfoDocument#limitation` (`RelayInfoDocument.Limitation`)
 - relay-base: `RequestCompletedHandler`
@@ -112,8 +121,6 @@ API:
   2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since
 - relay-base: `NostrRequestContext#clearHandledEvent`: the handled event is not passed on to subscribers
-- nostr-core: `MoreFilters` matches `search` (NIP-50): the content must contain all words of the query (case
-  insensitive), extensions (`include:`, `domain:`, `language:`, `sentiment:`, `nsfw:`) are ignored
 - relay-example: migration V3 (postgres and sqlite) stores event ids and public keys as bytes (`bytea`/`blob`) instead
   of hex text, replaces the 52 single-letter tag indexes with a single one (postgres: `(name, substr(value0, 1, 256))`,
   sqlite: `(name, value0)`), serves the NIP-01 order from the feed indexes `(created_at DESC, id)`,

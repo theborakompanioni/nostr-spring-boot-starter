@@ -43,6 +43,6 @@ public class EventToSubscribers implements Consumer<Event> {
                     } catch (Exception e) {
                         log.warn("Error while sending event to session '{}': {}", entry.session().getId(), e.getMessage());
                     }
-                });
+                }, e -> log.warn("Error while finding subscriptions matching event: {}", e.getMessage()));
     }
 }

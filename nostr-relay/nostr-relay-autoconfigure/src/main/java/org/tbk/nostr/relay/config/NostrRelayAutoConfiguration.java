@@ -34,10 +34,17 @@ public class NostrRelayAutoConfiguration {
     private final NostrRelayProperties relayProperties;
 
 
+    // relays searching stored events (NIP-50) should provide their own bean, interpreting queries like their storage
+    @Bean
+    @ConditionalOnMissingBean(SearchMatcher.class)
+    SearchMatcher simpleSearchMatcher() {
+        return SearchMatcher.simple();
+    }
+
     @Bean
     @ConditionalOnMissingBean(SubscriptionSupport.class)
-    SimpleSubscriptionSupport simpleSubscriptionSupport() {
-        return new SimpleSubscriptionSupport();
+    SimpleSubscriptionSupport simpleSubscriptionSupport(SearchMatcher searchMatcher) {
+        return new SimpleSubscriptionSupport(searchMatcher);
     }
 
     @Bean

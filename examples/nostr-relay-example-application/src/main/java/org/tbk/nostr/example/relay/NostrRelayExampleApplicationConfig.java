@@ -11,11 +11,11 @@ import org.springframework.core.annotation.Order;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.example.relay.impl.ExampleConnectionEstablishedHandler;
 import org.tbk.nostr.example.relay.impl.NostrSupportService;
-import org.tbk.nostr.example.relay.impl.SearchUnsupportedInterceptor;
 import org.tbk.nostr.identity.MoreIdentities;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.relay.handler.ConnectionEstablishedHandler;
+import org.tbk.nostr.relay.interceptor.SearchUnsupportedInterceptor;
 
 @Slf4j
 @Configuration(proxyBeanMethods = false)

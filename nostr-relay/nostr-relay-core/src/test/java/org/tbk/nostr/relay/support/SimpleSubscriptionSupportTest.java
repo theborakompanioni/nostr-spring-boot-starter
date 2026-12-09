@@ -9,6 +9,7 @@ import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.TagFilter;
 import org.tbk.nostr.proto.TagValue;
 import org.tbk.nostr.relay.NostrWebSocketSession;
+import org.tbk.nostr.relay.SearchMatcher;
 import org.tbk.nostr.relay.SubscriptionSupport.SessionSubscription;
 import org.tbk.nostr.relay.SubscriptionSupport.SubscriptionKey;
 
@@ -79,6 +80,53 @@ class SimpleSubscriptionSupportTest {
         sut.add(key("session0", "sub1"), nonMatching);
 
         assertThat(findMatching(KIND_1_EVENT), containsInAnyOrder(matching0, matching1));
+    }
+
+    @Test
+    void itShouldMatchSearchWithDefaultSearchMatcher() {
+        SessionSubscription matching = subscription("sub0", Filter.newBuilder().addKinds(1).setSearch("orange").build());
+        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().addKinds(1).setSearch("apple").build());
+        sut.add(key("session0", "sub0"), matching);
+        sut.add(key("session0", "sub1"), nonMatching);
+
+        assertThat(findMatching(KIND_1_EVENT.toBuilder().setContent("I like Orange juice").build()), contains(matching));
+    }
+
+    @Test
+    void itShouldMatchSearchWithGivenSearchMatcher() {
+        // e.g. a relay that matches search queries like its storage (stemming "thinking" to "think")
+        SearchMatcher stemming = (event, search) -> event.getContent().contains(search.replace("thinking", "think"));
+        SimpleSubscriptionSupport support = new SimpleSubscriptionSupport(stemming);
+
+        SessionSubscription matching = subscription("sub0", Filter.newBuilder().addKinds(1).setSearch("thinking").build());
+        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().addKinds(1).setSearch("orange").build());
+        support.add(key("session0", "sub0"), matching);
+        support.add(key("session0", "sub1"), nonMatching);
+
+        Event event = KIND_1_EVENT.toBuilder().setContent("I think of yellow mice").build();
+        assertThat(support.findMatching(event).collectList().block(), contains(matching));
+    }
+
+    @Test
+    void itShouldTreatFailingSearchMatcherAsNoMatch() {
+        // e.g. a matcher parsing queries with the syntax of the storage, failing on malformed queries
+        SearchMatcher failing = (event, search) -> {
+            if (search.contains("\"")) {
+                throw new IllegalArgumentException("Malformed query");
+            }
+            return event.getContent().contains(search);
+        };
+        SimpleSubscriptionSupport support = new SimpleSubscriptionSupport(failing);
+
+        List<SessionSubscription> matching = IntStream.range(0, 10)
+                .mapToObj(i -> subscription("sub" + i, Filter.newBuilder().addKinds(1).setSearch("orange").build()))
+                .toList();
+        SessionSubscription malformed = subscription("malformed", Filter.newBuilder().setSearch("\"orange").build());
+        support.add(key("session0", "malformed"), malformed);
+        IntStream.range(0, matching.size()).forEach(i -> support.add(key("session" + (i + 1), "sub" + i), matching.get(i)));
+
+        Event event = KIND_1_EVENT.toBuilder().setContent("I like orange juice").build();
+        assertThat(support.findMatching(event).collectList().block(), containsInAnyOrder(matching.toArray()));
     }
 
     @Test

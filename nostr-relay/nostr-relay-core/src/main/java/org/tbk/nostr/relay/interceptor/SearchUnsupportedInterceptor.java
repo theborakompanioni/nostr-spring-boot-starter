@@ -1,11 +1,10 @@
-package org.tbk.nostr.example.relay.impl;
+package org.tbk.nostr.relay.interceptor;
 
 import org.tbk.nostr.proto.ClosedResponse;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
-import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
 
 import java.util.List;
 
@@ -13,8 +12,10 @@ import java.util.List;
  * Refuses {@code REQ} and {@code COUNT} messages containing a filter with a {@code search} query (NIP-50) with a
  * {@code CLOSED} message.
  *
- * <p>The relay does not support search: ignoring the query would return events not matching it, i.e. clients could
- * not tell the results apart from actual search results.
+ * <p>For relays not supporting search: ignoring the query would return events not matching it, i.e. clients could
+ * not tell the results apart from actual search results. Not registered by default: relays not supporting search can
+ * register it as bean, ordered before the {@link SubscriptionInterceptor} (e.g. with {@code @Order(15)}, after the
+ * validation and the max filter count), and should not advertise NIP-50 in {@code supported_nips}.
  */
 public class SearchUnsupportedInterceptor implements RequestHandlerInterceptor {
 

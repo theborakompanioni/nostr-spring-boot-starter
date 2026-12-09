@@ -9,6 +9,7 @@ import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.TagFilter;
 import org.tbk.nostr.proto.TagValue;
 import org.tbk.nostr.relay.NostrWebSocketSession;
+import org.tbk.nostr.relay.SearchMatcher;
 import org.tbk.nostr.relay.SubscriptionSupport;
 import org.tbk.nostr.util.MoreFilters;
 import reactor.core.publisher.Flux;
@@ -24,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * authors, otherwise the values of its first tag filter, otherwise its kinds. Filters without any of these
  * (e.g. only "since"/"until") are indexed as "matches all". An event can only match a filter if it has the
  * attribute value the filter is indexed by, hence only subscriptions found via the attribute values of an event
- * must be checked (with {@link MoreFilters#matches(Event, List)}), instead of all subscriptions.
+ * must be checked (with {@link MoreFilters#matches(Event, List, java.util.function.BiPredicate)}), instead of all
+ * subscriptions. Search queries (NIP-50) are matched with the given {@link SearchMatcher}.
  */
 @Slf4j
 public class SimpleSubscriptionSupport implements SubscriptionSupport {
@@ -46,6 +48,22 @@ public class SimpleSubscriptionSupport implements SubscriptionSupport {
 
         record Kind(int kind) implements IndexKey {
         }
+    }
+
+    private final SearchMatcher searchMatcher;
+
+    /**
+     * Creates a subscription support matching search queries (NIP-50) with {@link SearchMatcher#simple()}.
+     */
+    public SimpleSubscriptionSupport() {
+        this(SearchMatcher.simple());
+    }
+
+    /**
+     * @param searchMatcher matches events against search queries (NIP-50) of subscriptions
+     */
+    public SimpleSubscriptionSupport(SearchMatcher searchMatcher) {
+        this.searchMatcher = Objects.requireNonNull(searchMatcher);
     }
 
     // a single (nested) map keeps both lookups consistent: subscriptions of a session are added and removed atomically,
@@ -126,7 +144,21 @@ public class SimpleSubscriptionSupport implements SubscriptionSupport {
     public Flux<SessionSubscription> findMatching(Event event) {
         return Flux.defer(() -> Flux.fromIterable(findCandidates(event))
                 .mapNotNull(this::get)
-                .filter(it -> MoreFilters.matches(event, it.request().getFiltersList())));
+                .filter(it -> MoreFilters.matches(event, it.request().getFiltersList(), this::matchesSearch)));
+    }
+
+    /**
+     * A failing search matcher must not prevent the event from being passed on to other subscriptions: e.g. a matcher
+     * parsing queries with the syntax of the storage might throw on a malformed query of a single client (whose
+     * subscription would be a candidate for every event, if it contains a search-only filter).
+     */
+    private boolean matchesSearch(Event event, String search) {
+        try {
+            return searchMatcher.matches(event, search);
+        } catch (RuntimeException e) {
+            log.debug("Error while matching event against search query: {}", e.getMessage());
+            return false;
+        }
     }
 
     private Set<SubscriptionKey> findCandidates(Event event) {
