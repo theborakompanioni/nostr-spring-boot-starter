@@ -43,7 +43,7 @@ public interface NostrClientService {
      * is closed.
      *
      * <p>A consumer that falls too far behind is terminated with a {@link SlowConsumerException} and the subscription
-     * is closed.
+     * is closed: its other consumers are terminated with a {@link SlowConsumerException} as well.
      */
     Flux<Response> attachTo(SubscriptionId id);
 

@@ -18,6 +18,9 @@ final class Listeners<K> {
 
     private final Scheduler scheduler;
 
+    // set by completeAll(): consumers subscribing afterwards are completed right away
+    private volatile boolean closed;
+
     Listeners(Scheduler scheduler) {
         this.scheduler = scheduler;
     }
@@ -29,6 +32,11 @@ final class Listeners<K> {
         return Flux.defer(() -> {
             ResponseSink sink = sinkFactory.get();
             add(key, sink);
+            if (closed) {
+                // completeAll() might not have seen the sink
+                remove(key, sink);
+                sink.complete();
+            }
             return sink.asFlux(scheduler).doFinally(signal -> remove(key, sink));
         });
     }
@@ -59,7 +67,15 @@ final class Listeners<K> {
         }
     }
 
+    void error(K key, Throwable error) {
+        Set<ResponseSink> keySinks = sinks.remove(key);
+        if (keySinks != null) {
+            keySinks.forEach(sink -> sink.error(error));
+        }
+    }
+
     void completeAll() {
+        closed = true;
         Set.copyOf(sinks.keySet()).forEach(this::complete);
     }
 

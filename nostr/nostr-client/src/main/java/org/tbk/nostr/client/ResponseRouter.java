@@ -60,6 +60,9 @@ final class ResponseRouter {
 
         MoreResponses.subscriptionId(response).ifPresent(id -> {
             if (!bySubscriptionId.emit(id, response)) {
+                // the subscription ends for all of its consumers: none of them must mistake that for a normal end
+                bySubscriptionId.error(id, new SlowConsumerException(
+                        "Subscription '%s' has been closed: a consumer of it is too slow.".formatted(id.getId())));
                 onSubscriptionOverflow.accept(id);
             }
         });
@@ -71,6 +74,10 @@ final class ResponseRouter {
 
     void complete(SubscriptionId id) {
         bySubscriptionId.complete(id);
+    }
+
+    void error(SubscriptionId id, Throwable error) {
+        bySubscriptionId.error(id, error);
     }
 
     void completeAll() {

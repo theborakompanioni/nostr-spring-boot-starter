@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.function.BiConsumer;
@@ -49,8 +50,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
-    private final ScheduledExecutorService reconnectExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
-            .setNameFormat("nostr-reconnect-" + serviceId + "-%d")
+    // sends REQ and CLOSE messages and reconnects, one after another: keeps them in order (e.g. a CLOSE before the REQ
+    // of a new subscription with the same id) and off the thread reading from the websocket
+    private final ScheduledExecutorService connectionExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
+            .setNameFormat("nostr-connection-" + serviceId + "-%d")
             .setDaemon(false)
             .build());
 
@@ -131,14 +134,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         checkOpenSession();
 
         SubscriptionId subscriptionId = SubscriptionId.of(req.getId());
+        SubscriptionContext ctx = new SubscriptionContext(req, options);
 
-        return this.attachTo(subscriptionId).doOnSubscribe(s -> {
-            this.subscriptions.put(subscriptionId, new SubscriptionContext(req, options));
-
-            this.send(Request.newBuilder()
-                    .setReq(req)
-                    .build());
-        });
+        return this.attachTo(subscriptionId)
+                .doOnSubscribe(s -> connectionExecutor.execute(() -> openSubscription(subscriptionId, ctx)))
+                // the consumer is not interested anymore, e.g. after taking the events it needed
+                .doOnCancel(() -> endSubscription(subscriptionId));
     }
 
     @Override
@@ -185,7 +186,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<Void> close(SubscriptionId id) {
-        return Mono.fromRunnable(() -> closeSubscription(id));
+        return Mono.defer(() -> {
+            router.complete(id);
+            return Mono.fromFuture(CompletableFuture.runAsync(() -> closeOnRelay(id), connectionExecutor));
+        });
     }
 
     @Override
@@ -213,12 +217,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<Boolean> reconnect(Duration delay) {
-        if (reconnectExecutor.isShutdown()) {
+        if (connectionExecutor.isShutdown()) {
             return Mono.just(false);
         }
 
         return Mono.fromCallable(() -> {
-            if (reconnectExecutor.isShutdown()) {
+            if (connectionExecutor.isShutdown()) {
                 return false;
             }
 
@@ -233,7 +237,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             resubscribe();
 
             return true;
-        }).delaySubscription(delay, Schedulers.fromExecutor(reconnectExecutor));
+        }).delaySubscription(delay, Schedulers.fromExecutor(connectionExecutor));
     }
 
     @Override
@@ -267,9 +271,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         router.completeAll();
 
-        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.reconnectExecutor, Duration.ofSeconds(60));
+        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.connectionExecutor, Duration.ofSeconds(60));
         if (!success) {
-            log.warn("Could not cleanly shutdown reconnect executor");
+            log.warn("Could not cleanly shutdown connection executor");
         }
     }
 
@@ -285,45 +289,69 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     // invoked on the thread reading from the websocket: must not block
     private void onResponse(Response response) {
+        Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
+        if (response.hasClosed()) {
+            // the relay ended the subscription (before it is routed: it does not expect a CLOSE message)
+            subscriptionId.ifPresent(subscriptions::remove);
+        }
+
         router.route(response);
 
-        switch (response.getKindCase()) {
-            case CLOSED -> MoreResponses.subscriptionId(response).ifPresent(id -> {
-                // the relay ended the subscription: it does not expect a CLOSE message
-                subscriptions.remove(id);
-                router.complete(id);
-            });
-            case EOSE -> MoreResponses.subscriptionId(response).ifPresent(id -> {
-                SubscriptionContext ctx = subscriptions.get(id);
-                if (ctx != null && ctx.options().isCloseOnEndOfStream()) {
-                    closeSubscriptionQuietly(id);
+        subscriptionId.ifPresent(id -> {
+            switch (response.getKindCase()) {
+                case CLOSED -> router.complete(id);
+                case EOSE -> {
+                    SubscriptionContext ctx = subscriptions.get(id);
+                    if (ctx != null && ctx.options().isCloseOnEndOfStream()) {
+                        endSubscription(id);
+                    }
                 }
-            });
-            default -> {
+                default -> {
+                }
             }
-        }
+        });
     }
 
     private void onSubscriptionOverflow(SubscriptionId id) {
-        log.warn("Closing subscription {}: consumer is too slow", id.getId());
-        closeSubscriptionQuietly(id);
+        // only subscriptions this client has open are closed on the relay
+        if (subscriptions.containsKey(id)) {
+            log.warn("Closing subscription {}: a consumer is too slow", id.getId());
+            endSubscription(id);
+        }
     }
 
-    private void closeSubscriptionQuietly(SubscriptionId id) {
+    // invoked on the connection executor
+    private void openSubscription(SubscriptionId id, SubscriptionContext ctx) {
+        subscriptions.put(id, ctx);
         try {
-            closeSubscription(id);
+            send(Request.newBuilder()
+                    .setReq(ctx.reqRequest())
+                    .build());
         } catch (RuntimeException e) {
-            log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+            subscriptions.remove(id);
+            router.error(id, e);
         }
     }
 
-    private void closeSubscription(SubscriptionId id) {
-        try {
-            sendClose(id);
-        } finally {
-            subscriptions.remove(id);
-            router.complete(id);
-        }
+    /**
+     * Completes the consumers of the subscription immediately and closes it on the relay afterwards: never blocks.
+     */
+    private void endSubscription(SubscriptionId id) {
+        subscriptions.remove(id);
+        router.complete(id);
+        connectionExecutor.execute(() -> {
+            try {
+                closeOnRelay(id);
+            } catch (RuntimeException e) {
+                log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+            }
+        });
+    }
+
+    // invoked on the connection executor, i.e. after the REQ of the subscription has been sent
+    private void closeOnRelay(SubscriptionId id) {
+        subscriptions.remove(id);
+        sendClose(id);
     }
 
     private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
@@ -410,6 +438,22 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Waits till the REQ and CLOSE messages issued so far have been sent.
+     */
+    @VisibleForTesting
+    void awaitPendingRequests() {
+        try {
+            connectionExecutor.submit(() -> {
+            }).get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException(e);
         }
     }
 

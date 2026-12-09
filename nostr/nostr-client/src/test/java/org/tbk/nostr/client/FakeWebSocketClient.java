@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -35,6 +37,8 @@ class FakeWebSocketClient implements WebSocketClient {
     private volatile WebSocketSession session;
 
     private final AtomicBoolean failSends = new AtomicBoolean();
+
+    private final AtomicReference<CountDownLatch> stalledSends = new AtomicReference<>(new CountDownLatch(0));
 
     @Override
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, String uriTemplate, Object... uriVariables) {
@@ -90,6 +94,17 @@ class FakeWebSocketClient implements WebSocketClient {
         failSends.set(true);
     }
 
+    /**
+     * Lets sending messages block until {@link #resumeSends()}, e.g. like a full TCP send buffer.
+     */
+    void stallSends() {
+        stalledSends.set(new CountDownLatch(1));
+    }
+
+    void resumeSends() {
+        stalledSends.get().countDown();
+    }
+
     int connectionCount() {
         return connectionCount.get();
     }
@@ -114,6 +129,7 @@ class FakeWebSocketClient implements WebSocketClient {
                 if (failSends.get()) {
                     throw new IOException("Broken pipe");
                 }
+                stalledSends.get().await();
                 if (message instanceof TextMessage text) {
                     sentRequests.add(JsonReader.fromJson(text.getPayload(), Request.newBuilder()));
                 }

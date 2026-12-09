@@ -76,6 +76,8 @@ class NostrClientServiceIntegrationTest {
             throw new TimeoutException("Timeout while waiting for latch");
         }
 
+        // the REQ is sent (and the subscription registered) by the connection thread
+        sut.awaitPendingRequests();
         assertThat(subscriptionDisposable.isDisposed(), is(false));
         assertThat(sut.getSubscriptions().size(), is(1));
 

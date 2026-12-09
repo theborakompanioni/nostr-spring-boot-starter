@@ -44,4 +44,8 @@ final class ResponseSink {
     synchronized void complete() {
         sink.tryEmitComplete();
     }
+
+    synchronized void error(Throwable error) {
+        sink.tryEmitError(error);
+    }
 }
