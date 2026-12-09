@@ -11,11 +11,10 @@ def stagingDeployDir = layout.buildDirectory.dir('staging-deploy').get().asFile
 
 // make 'clean' remove staged artifacts and jreleaser output of previous runs,
 // otherwise they would be deployed again (e.g. snapshots along with a release)
-tasks.named('clean').configure {
-    doLast {
-        delete stagingDeployDir
-        delete layout.buildDirectory.dir('jreleaser')
-    }
+// (registered as targets instead of in a 'doLast' closure, which breaks the configuration cache)
+tasks.named('clean', Delete).configure {
+    delete stagingDeployDir
+    delete layout.buildDirectory.dir('jreleaser')
 }
 
 jreleaser {

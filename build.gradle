@@ -100,13 +100,12 @@ allprojects {
 configure(rootProject) {
     defaultTasks 'clean', 'build', 'integrationTest'
 
-    tasks.register('clean').configure {
-        doLast {
-            delete fileTree("${rootProject.projectDir}") {
-                include '**/*.log'
-                include '**/*.log.*.gz'
-                include '**/*.log.*.tmp'
-            }
+    // targets are registered instead of deleted in a 'doLast' closure, which breaks the configuration cache
+    tasks.register('clean', Delete) {
+        delete fileTree(projectDir) {
+            include '**/*.log'
+            include '**/*.log.*.gz'
+            include '**/*.log.*.tmp'
         }
     }
 }
