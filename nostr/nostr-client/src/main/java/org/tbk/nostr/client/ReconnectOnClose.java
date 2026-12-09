@@ -14,7 +14,6 @@ public class ReconnectOnClose implements OnCloseHandler {
     @NonNull
     private final Duration delay;
 
-
     @NonNull
     private final Duration maxDelay;
 
@@ -28,7 +27,7 @@ public class ReconnectOnClose implements OnCloseHandler {
 
     @Override
     public void doOnClose(NostrClientService service, CloseStatus closeStatus) {
-        scheduleReconnect(service, Duration.ofSeconds(5));
+        scheduleReconnect(service, delay);
     }
 
     private void scheduleReconnect(NostrClientService service, Duration delay) {
@@ -38,7 +37,6 @@ public class ReconnectOnClose implements OnCloseHandler {
                 }, e -> {
                     log.warn("Error while reconnecting to relay: {}", e.getMessage());
                     Duration proposedNewDelay = delay.plus(delay);
-                    Duration maxDelay = Duration.ofMinutes(2);
                     Duration newDelay = proposedNewDelay.compareTo(maxDelay) > 0 ? maxDelay : proposedNewDelay;
                     scheduleReconnect(service, newDelay);
                 });
