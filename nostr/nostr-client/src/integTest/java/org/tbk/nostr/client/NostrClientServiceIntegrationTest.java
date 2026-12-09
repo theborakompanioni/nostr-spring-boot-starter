@@ -61,6 +61,7 @@ class NostrClientServiceIntegrationTest {
         assertThat(sut.getSubscriptions().isEmpty(), is(true));
 
         CountDownLatch latch = new CountDownLatch(1);
+        CountDownLatch terminated = new CountDownLatch(1);
         Disposable subscriptionDisposable = sut.subscribeToEvents(ReqRequest.newBuilder()
                         .setId("test")
                         .addFilters(Filter.newBuilder()
@@ -68,6 +69,7 @@ class NostrClientServiceIntegrationTest {
                                 .build())
                         .build())
                 .doOnSubscribe(it -> latch.countDown())
+                .doFinally(signal -> terminated.countDown())
                 .subscribe();
 
         if (!latch.await(5, TimeUnit.SECONDS)) {
@@ -80,6 +82,8 @@ class NostrClientServiceIntegrationTest {
         sut.stopAsync();
         sut.awaitTerminated(Duration.ofSeconds(5));
 
+        // consumers are completed asynchronously (on their own scheduler worker)
+        assertThat(terminated.await(5, TimeUnit.SECONDS), is(true));
         assertThat(subscriptionDisposable.isDisposed(), is(true));
         assertThat(sut.getSubscriptions().isEmpty(), is(true));
     }
@@ -95,8 +99,10 @@ class NostrClientServiceIntegrationTest {
         String subscriptionId = "test";
 
         CountDownLatch latch = new CountDownLatch(1);
+        CountDownLatch terminated = new CountDownLatch(1);
         Disposable subscriptionDisposable = sut.attachTo(SubscriptionId.of(subscriptionId))
                 .doOnSubscribe(it -> latch.countDown())
+                .doFinally(signal -> terminated.countDown())
                 .subscribe();
 
         if (!latch.await(5, TimeUnit.SECONDS)) {
@@ -109,6 +115,8 @@ class NostrClientServiceIntegrationTest {
         sut.stopAsync();
         sut.awaitTerminated(Duration.ofSeconds(5));
 
+        // consumers are completed asynchronously (on their own scheduler worker)
+        assertThat(terminated.await(5, TimeUnit.SECONDS), is(true));
         assertThat(subscriptionDisposable.isDisposed(), is(true));
         assertThat(sut.getSubscriptions().isEmpty(), is(true));
     }

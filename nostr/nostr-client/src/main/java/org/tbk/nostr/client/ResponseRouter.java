@@ -1,0 +1,81 @@
+package org.tbk.nostr.client;
+
+import com.google.protobuf.ByteString;
+import org.tbk.nostr.base.SubscriptionId;
+import org.tbk.nostr.proto.OkResponse;
+import org.tbk.nostr.proto.Response;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+
+import java.util.function.Consumer;
+
+/**
+ * Routes each response of a relay to the consumers interested in it: consumers of all responses, consumers of a
+ * subscription (by subscription id) and senders awaiting an {@code OK} (by event id).
+ *
+ * <p>Routing never blocks: every consumer has its own bounded buffer, see {@link ResponseSink}.
+ */
+final class ResponseRouter {
+    private enum Scope {ALL}
+
+    private final Listeners<Scope> all;
+
+    private final Listeners<SubscriptionId> bySubscriptionId;
+
+    private final Listeners<ByteString> byEventId;
+
+    private final int bufferSize;
+
+    private final Consumer<SubscriptionId> onSubscriptionOverflow;
+
+    ResponseRouter(Scheduler scheduler, int bufferSize, Consumer<SubscriptionId> onSubscriptionOverflow) {
+        this.all = new Listeners<>(scheduler);
+        this.bySubscriptionId = new Listeners<>(scheduler);
+        this.byEventId = new Listeners<>(scheduler);
+        this.bufferSize = bufferSize;
+        this.onSubscriptionOverflow = onSubscriptionOverflow;
+    }
+
+    Flux<Response> listen() {
+        return all.listen(Scope.ALL, () -> new ResponseSink(bufferSize, "Consumer of all responses"));
+    }
+
+    Flux<Response> listen(SubscriptionId id) {
+        return bySubscriptionId.listen(id, () -> new ResponseSink(bufferSize,
+                "Consumer of subscription '%s'".formatted(id.getId())));
+    }
+
+    /**
+     * Completes empty if the router is completed before the {@code OK} arrives.
+     */
+    Mono<OkResponse> listenForOk(ByteString eventId) {
+        return byEventId.listen(eventId, () -> new ResponseSink(1, "Consumer of OK"))
+                .next()
+                .map(Response::getOk);
+    }
+
+    void route(Response response) {
+        all.emit(Scope.ALL, response);
+
+        MoreResponses.subscriptionId(response).ifPresent(id -> {
+            if (!bySubscriptionId.emit(id, response)) {
+                onSubscriptionOverflow.accept(id);
+            }
+        });
+
+        if (response.hasOk()) {
+            byEventId.emit(response.getOk().getEventId(), response);
+        }
+    }
+
+    void complete(SubscriptionId id) {
+        bySubscriptionId.complete(id);
+    }
+
+    void completeAll() {
+        all.completeAll();
+        bySubscriptionId.completeAll();
+        byEventId.completeAll();
+    }
+}

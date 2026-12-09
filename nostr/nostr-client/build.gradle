@@ -17,6 +17,7 @@ dependencies {
     implementation "com.google.guava:guava:${rootProject.ext.guavaVersion}"
 
     testImplementation project(':nostr:nostr-identity')
+    testImplementation 'io.projectreactor:reactor-test'
 
     integTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     integTestImplementation 'org.springframework.boot:spring-boot-docker-compose'

@@ -4,11 +4,9 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.util.concurrent.AbstractScheduledService;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
-import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.reactivestreams.FlowAdapters;
 import org.springframework.web.socket.*;
 import org.springframework.web.socket.client.WebSocketClient;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -22,20 +20,17 @@ import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.util.MoreEvents;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.Sinks;
-import reactor.core.publisher.SynchronousSink;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
@@ -46,10 +41,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final static OnCloseHandler defaultOnCloseHandler = new ReconnectOnClose();
     private final static Duration defaultHeartbeatInterval = Duration.ofSeconds(30);
 
+    /**
+     * The default number of responses buffered per consumer, see {@link Builder#bufferSize(int)}.
+     */
+    public static final int defaultBufferSize = 4096;
+
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
-    private final ScheduledExecutorService publisherExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
-            .setNameFormat("nostr-msg-pub-" + serviceId + "-%d")
+    private final ScheduledExecutorService reconnectExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
+            .setNameFormat("nostr-reconnect-" + serviceId + "-%d")
             .setDaemon(false)
             .build());
 
@@ -59,51 +59,61 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final OnCloseHandler onCloseHandler;
 
-    private final SubmissionPublisher<TextMessage> publisher;
+    private final ResponseRouter router;
 
     private final TextWebSocketHandler textWebSocketHandler;
 
     private final Map<SubscriptionId, SubscriptionContext> subscriptions;
 
-    // emits the ids of subscriptions closed by this client: relays do not respond to CLOSE messages (NIP-01)
-    private final Sinks.Many<SubscriptionId> closedSubscriptions = Sinks.many().multicast().directBestEffort();
-
     private final Scheduler heartbeatScheduler;
 
     private volatile WebSocketSession session;
 
-    @Builder
     private record SubscriptionContext(@NonNull ReqRequest reqRequest,
                                        @NonNull NostrClientService.SubscribeOptions options) {
     }
 
+    public static Builder builder(RelayUri relayUri) {
+        return new Builder(relayUri);
+    }
+
     public SimpleNostrClientService(RelayUri relayUri) {
-        this(relayUri, new StandardWebSocketClient());
+        this(builder(relayUri));
     }
 
     public SimpleNostrClientService(RelayUri relayUri,
                                     WebSocketClient webSocketClient) {
-        this(relayUri, webSocketClient, defaultHeartbeatInterval);
+        this(builder(relayUri)
+                .webSocketClient(webSocketClient));
     }
 
     public SimpleNostrClientService(RelayUri relayUri,
                                     WebSocketClient webSocketClient,
                                     Duration heartbeatInterval) {
-        this(relayUri, webSocketClient, heartbeatInterval, defaultOnCloseHandler);
+        this(builder(relayUri)
+                .webSocketClient(webSocketClient)
+                .heartbeatInterval(heartbeatInterval));
     }
 
     public SimpleNostrClientService(RelayUri relayUri,
                                     WebSocketClient webSocketClient,
                                     Duration heartbeatInterval,
                                     OnCloseHandler onCloseHandler) {
-        this.relayUri = requireNonNull(relayUri);
-        this.client = requireNonNull(webSocketClient);
-        this.onCloseHandler = requireNonNull(onCloseHandler);
+        this(builder(relayUri)
+                .webSocketClient(webSocketClient)
+                .heartbeatInterval(heartbeatInterval)
+                .onCloseHandler(onCloseHandler));
+    }
 
-        this.heartbeatScheduler = Scheduler.newFixedDelaySchedule(requireNonNull(heartbeatInterval), heartbeatInterval);
+    private SimpleNostrClientService(Builder builder) {
+        this.relayUri = builder.relayUri;
+        this.client = builder.webSocketClient != null ? builder.webSocketClient : new StandardWebSocketClient();
+        this.onCloseHandler = builder.onCloseHandler;
 
-        this.publisher = new SubmissionPublisher<>(publisherExecutor, Flow.defaultBufferSize());
-        this.textWebSocketHandler = new SubmissionPublisherTextWebSocketHandler(this.publisher, this::onConnectionClosed);
+        this.heartbeatScheduler = Scheduler.newFixedDelaySchedule(builder.heartbeatInterval, builder.heartbeatInterval);
+
+        this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
+        this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
     }
 
@@ -119,10 +129,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         SubscriptionId subscriptionId = SubscriptionId.of(req.getId());
 
         return this.attachTo(subscriptionId).doOnSubscribe(s -> {
-            this.subscriptions.put(subscriptionId, SubscriptionContext.builder()
-                    .reqRequest(req)
-                    .options(options)
-                    .build());
+            this.subscriptions.put(subscriptionId, new SubscriptionContext(req, options));
 
             this.send(Request.newBuilder()
                     .setReq(req)
@@ -150,80 +157,49 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 .filter(MoreEvents::hasValidSignature);
     }
 
+    /**
+     * Returns the responses of the given subscription (EVENT, EOSE, CLOSED, COUNT). Completes when the subscription
+     * is closed by the relay (CLOSED), by this client, or on EOSE if the subscription has been opened with
+     * {@link SubscribeOptions#isCloseOnEndOfStream()}.
+     */
     @Override
     public Flux<Response> attachTo(SubscriptionId id) {
-        return attach()
-                .handle(filterSubscriptionResponses(id))
-                .<Response>handle((it, sink) -> {
-                    switch (it.getKindCase()) {
-                        case CLOSED -> {
-                            subscriptions.remove(id);
-                            sink.next(it);
-                            sink.complete();
-                        }
-                        case EOSE -> {
-                            SubscriptionContext ctx = subscriptions.get(id);
+        checkOpenSession();
 
-                            if (ctx != null && ctx.options.isCloseOnEndOfStream()) {
-                                SubscriptionContext removed = subscriptions.remove(id);
-                                if (removed != null) {
-                                    sendClose(id);
-                                }
-                                sink.next(it);
-                                sink.complete();
-                            } else {
-                                sink.next(it);
-                            }
-                        }
-                        default -> sink.next(it);
-                    }
-                })
-                // complete when the subscription is closed by this client: there will be no CLOSED message
-                .takeUntilOther(closedSubscriptions.asFlux().filter(id::equals));
+        return router.listen(id);
     }
 
+    /**
+     * Returns all responses of the relay.
+     */
     @Override
     public Flux<Response> attach() {
         checkOpenSession();
 
-        return Flux.<TextMessage>from(s -> publisher.subscribe(FlowAdapters.toFlowSubscriber(s)))
-                .map(it -> JsonReader.fromJson(it.getPayload(), Response.newBuilder()));
+        return router.listen();
     }
 
     @Override
     public Mono<Void> close(SubscriptionId id) {
-        return Mono.fromCallable(() -> {
-            sendClose(id);
-            subscriptions.remove(id);
-            synchronized (closedSubscriptions) {
-                closedSubscriptions.tryEmitNext(id);
-            }
-            return null;
-        });
+        return Mono.fromRunnable(() -> closeSubscription(id));
     }
 
     @Override
-    public Mono<Void> send(Event event) {
-        return Mono.fromCallable(() -> {
-            this.send(Request.newBuilder()
-                    .setEvent(EventRequest.newBuilder()
-                            .setEvent(event)
-                            .build())
-                    .build());
-            return null;
-        });
+    public Mono<OkResponse> send(Event event) {
+        return sendAndAwaitOk(event, Request.newBuilder()
+                .setEvent(EventRequest.newBuilder()
+                        .setEvent(event)
+                        .build())
+                .build());
     }
 
     @Override
-    public Mono<Void> auth(Event event) {
-        return Mono.fromCallable(() -> {
-            this.send(Request.newBuilder()
-                    .setAuth(AuthRequest.newBuilder()
-                            .setEvent(event)
-                            .build())
-                    .build());
-            return null;
-        });
+    public Mono<OkResponse> auth(Event event) {
+        return sendAndAwaitOk(event, Request.newBuilder()
+                .setAuth(AuthRequest.newBuilder()
+                        .setEvent(event)
+                        .build())
+                .build());
     }
 
     @Override
@@ -233,12 +209,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<Boolean> reconnect(Duration delay) {
-        if (publisherExecutor.isShutdown()) {
+        if (reconnectExecutor.isShutdown()) {
             return Mono.just(false);
         }
 
         return Mono.fromCallable(() -> {
-            if (publisherExecutor.isShutdown()) {
+            if (reconnectExecutor.isShutdown()) {
                 return false;
             }
 
@@ -253,7 +229,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             resubscribe();
 
             return true;
-        }).delaySubscription(delay, Schedulers.fromExecutor(publisherExecutor));
+        }).delaySubscription(delay, Schedulers.fromExecutor(reconnectExecutor));
     }
 
     @Override
@@ -285,16 +261,65 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         closeSubscriptions();
         closeSession();
 
-        publisher.close();
+        router.completeAll();
 
-        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.publisherExecutor, Duration.ofSeconds(60));
+        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.reconnectExecutor, Duration.ofSeconds(60));
         if (!success) {
-            log.warn("Could not cleanly shutdown publisher executor");
+            log.warn("Could not cleanly shutdown reconnect executor");
         }
     }
 
     private void checkOpenSession() {
-        checkState(this.session.isOpen(), "Session must be open");
+        checkState(this.session != null && this.session.isOpen(), "Session must be open");
+    }
+
+    private Mono<OkResponse> sendAndAwaitOk(Event event, Request request) {
+        // the consumer of the OK is registered before the request is sent, so that the OK cannot be missed
+        return router.listenForOk(event.getId())
+                .doOnSubscribe(it -> send(request));
+    }
+
+    // invoked on the thread reading from the websocket: must not block
+    private void onResponse(Response response) {
+        router.route(response);
+
+        switch (response.getKindCase()) {
+            case CLOSED -> MoreResponses.subscriptionId(response).ifPresent(id -> {
+                // the relay ended the subscription: it does not expect a CLOSE message
+                subscriptions.remove(id);
+                router.complete(id);
+            });
+            case EOSE -> MoreResponses.subscriptionId(response).ifPresent(id -> {
+                SubscriptionContext ctx = subscriptions.get(id);
+                if (ctx != null && ctx.options().isCloseOnEndOfStream()) {
+                    closeSubscriptionQuietly(id);
+                }
+            });
+            default -> {
+            }
+        }
+    }
+
+    private void onSubscriptionOverflow(SubscriptionId id) {
+        log.warn("Closing subscription {}: consumer is too slow", id.getId());
+        closeSubscriptionQuietly(id);
+    }
+
+    private void closeSubscriptionQuietly(SubscriptionId id) {
+        try {
+            closeSubscription(id);
+        } catch (RuntimeException e) {
+            log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+        }
+    }
+
+    private void closeSubscription(SubscriptionId id) {
+        try {
+            sendClose(id);
+        } finally {
+            subscriptions.remove(id);
+            router.complete(id);
+        }
     }
 
     private void onConnectionClosed(CloseStatus closeStatus) {
@@ -388,10 +413,78 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return Collections.unmodifiableMap(this.subscriptions);
     }
 
+    public static final class Builder {
+        private final RelayUri relayUri;
+
+        private WebSocketClient webSocketClient;
+
+        private Duration heartbeatInterval = defaultHeartbeatInterval;
+
+        private OnCloseHandler onCloseHandler = defaultOnCloseHandler;
+
+        private int bufferSize = defaultBufferSize;
+
+        private reactor.core.scheduler.Scheduler deliveryScheduler = Schedulers.boundedElastic();
+
+        private Builder(RelayUri relayUri) {
+            this.relayUri = requireNonNull(relayUri);
+        }
+
+        /**
+         * Defaults to a {@link StandardWebSocketClient}.
+         */
+        public Builder webSocketClient(WebSocketClient webSocketClient) {
+            this.webSocketClient = requireNonNull(webSocketClient);
+            return this;
+        }
+
+        public Builder heartbeatInterval(Duration heartbeatInterval) {
+            checkArgument(heartbeatInterval.isPositive(), "heartbeatInterval must be positive");
+            this.heartbeatInterval = heartbeatInterval;
+            return this;
+        }
+
+        /**
+         * Defaults to {@link ReconnectOnClose}.
+         */
+        public Builder onCloseHandler(OnCloseHandler onCloseHandler) {
+            this.onCloseHandler = requireNonNull(onCloseHandler);
+            return this;
+        }
+
+        /**
+         * The number of responses buffered per consumer (defaults to {@link #defaultBufferSize}): a consumer that
+         * falls further behind is terminated with a {@link SlowConsumerException} (and its subscription closed), so
+         * that it cannot stall the connection for other consumers.
+         */
+        public Builder bufferSize(int bufferSize) {
+            checkArgument(bufferSize > 0, "bufferSize must be positive");
+            this.bufferSize = bufferSize;
+            return this;
+        }
+
+        /**
+         * The scheduler responses are delivered to consumers on (defaults to {@link Schedulers#boundedElastic()}).
+         * It must not run tasks on the calling thread (like {@link Schedulers#immediate()}): consumers would then run
+         * on the thread reading from the websocket and could block the connection.
+         */
+        public Builder deliveryScheduler(reactor.core.scheduler.Scheduler deliveryScheduler) {
+            this.deliveryScheduler = requireNonNull(deliveryScheduler);
+            return this;
+        }
+
+        public SimpleNostrClientService build() {
+            return new SimpleNostrClientService(this);
+        }
+    }
+
+    /**
+     * Reads the responses of the relay and passes each one on as soon as it has been read.
+     */
     @RequiredArgsConstructor
-    private static class SubmissionPublisherTextWebSocketHandler extends TextWebSocketHandler {
+    private static class ResponseWebSocketHandler extends TextWebSocketHandler {
         @NonNull
-        private final SubmissionPublisher<TextMessage> publisher;
+        private final Consumer<Response> onResponse;
 
         @NonNull
         private final Consumer<CloseStatus> onConnectionClosed;
@@ -404,11 +497,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         @Override
         protected void handleTextMessage(WebSocketSession session, TextMessage message) {
             log.trace("handleTextMessage with {} bytes: '{}'", message.getPayloadLength(), message.getPayload());
-            if (publisher.isClosed()) {
-                log.warn("Will not submit incoming websocket message: Publisher is already closed.");
-            } else {
-                publisher.submit(message);
+
+            Response response;
+            try {
+                response = JsonReader.fromJson(message.getPayload(), Response.newBuilder());
+            } catch (RuntimeException e) {
+                // deliberately broad: whatever the reader throws must not end the connection
+                log.warn("Skipping unreadable message from {}: {}", session.getRemoteAddress(), e.getMessage());
+                return;
             }
+
+            onResponse.accept(response);
         }
 
         @Override
@@ -426,23 +525,5 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             log.debug("Connection closed to {}: {}", session.getRemoteAddress(), status);
             onConnectionClosed.accept(status);
         }
-    }
-
-    private static BiConsumer<Response, SynchronousSink<Response>> filterSubscriptionResponses(SubscriptionId subscriptionId) {
-        return (it, sink) -> {
-            boolean apply = Optional.ofNullable(switch (it.getKindCase()) {
-                        case CLOSED -> it.getClosed().getSubscriptionId();
-                        case EOSE -> it.getEose().getSubscriptionId();
-                        case EVENT -> it.getEvent().getSubscriptionId();
-                        case COUNT -> it.getCount().getSubscriptionId();
-                        default -> null;
-                    })
-                    .map(subId -> subId.equals(subscriptionId.getId()))
-                    .orElse(true);
-
-            if (apply) {
-                sink.next(it);
-            }
-        };
     }
 }

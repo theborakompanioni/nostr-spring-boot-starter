@@ -1,0 +1,891 @@
+package org.tbk.nostr.client;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.web.socket.CloseStatus;
+import org.tbk.nostr.base.RelayUri;
+import org.tbk.nostr.base.SubscriptionId;
+import org.tbk.nostr.proto.*;
+import reactor.core.scheduler.Schedulers;
+import reactor.test.subscriber.TestSubscriber;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
+
+import static org.awaitility.Awaitility.await;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.tbk.nostr.client.Messages.*;
+
+/**
+ * Responses are pushed into the client by a {@link FakeWebSocketClient}. Unless stated otherwise, they are delivered
+ * on {@link Schedulers#immediate()}, i.e. synchronously, and slow consumers are simulated by consumers that do not
+ * request responses: the tests do not depend on timing.
+ */
+@Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class SimpleNostrClientServiceTest {
+    private static final RelayUri relayUri = RelayUri.parse("ws://localhost:7000");
+
+    private static final int bufferSize = 16;
+
+    private static final OnCloseHandler noopOnCloseHandler = (service, status) -> {
+    };
+
+    private static final OnCloseHandler reconnectImmediately = (service, status) -> service.reconnect(Duration.ZERO).subscribe();
+
+    private final FakeWebSocketClient client = new FakeWebSocketClient();
+
+    private final CountDownLatch releaseBlockedConsumers = new CountDownLatch(1);
+
+    private SimpleNostrClientService sut;
+
+    @AfterEach
+    void tearDown() throws Exception {
+        releaseBlockedConsumers.countDown();
+        if (sut != null) {
+            sut.stopAsync().awaitTerminated(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Nested
+    class Routing {
+
+        @Test
+        void itShouldDeliverOnlyResponsesOfTheSubscriptionToSubscribers() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> b = subscribe(sut.subscribe(req("b"), keepOpen()));
+
+            Event eventA = note("a");
+            Event eventB = note("b");
+            client.receive(event("a", eventA));
+            client.receive(event("b", eventB));
+            client.receive(notice("hello"));
+            client.receive(ok(eventA, true, ""));
+            client.receive(auth("challenge"));
+            client.receive(count("b", 21));
+            client.receive(eose("a"));
+            client.receive(eose("b"));
+
+            assertThat(a.getReceivedOnNext(), contains(event("a", eventA), eose("a")));
+            assertThat(b.getReceivedOnNext(), contains(event("b", eventB), count("b", 21), eose("b")));
+        }
+
+        @Test
+        void itShouldDeliverAllResponsesInOrderToAttachedConsumers() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+
+            Event eventA = note("a");
+            List<Response> responses = List.of(
+                    event("a", eventA),
+                    notice("hello"),
+                    ok(eventA, false, "blocked: test"),
+                    auth("challenge"),
+                    count("b", 1),
+                    closed("b", "error: test"),
+                    eose("a")
+            );
+            responses.forEach(client::receive);
+
+            assertThat(attached.getReceivedOnNext(), is(responses));
+            assertThat(attached.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldDeliverResponsesToEveryConsumerOfASubscription() {
+            start();
+
+            TestSubscriber<Response> subscriber = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+
+            client.receive(event("a", note("a")));
+
+            assertThat(subscriber.getReceivedOnNext(), hasSize(1));
+            assertThat(attached.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldDeliverResponsesToConsumersAttachedToUnknownSubscriptions() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+
+            client.receive(event("a", note("a")));
+            client.receive(eose("a"));
+
+            assertThat(attached.getReceivedOnNext(), hasSize(2));
+            assertThat("no subscription to end on EOSE", attached.isTerminated(), is(false));
+            assertThat(sentCloseIds(), is(empty()));
+        }
+
+        @Test
+        void itShouldDeliverResponsesWithInvalidSubscriptionIdOnlyToAttachedConsumers() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+
+            Response invalid = eose("x".repeat(65));
+            client.receive(invalid);
+            client.receive(eose(""));
+            client.receive(notice("after"));
+
+            assertThat(attached.getReceivedOnNext(), contains(invalid, eose(""), notice("after")));
+        }
+
+        @Test
+        void itShouldSkipUnreadableMessages() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a")));
+
+            assertDoesNotThrow(() -> {
+                client.receive("not json");
+                client.receive("[\"EVENT\",\"a\",{\"id\":\"invalid\"}]");
+                client.receive("[\"EOSE\"]");
+            });
+            client.receive(eose("a"));
+
+            assertThat(attached.isTerminated(), is(false));
+            assertThat(attached.getReceivedOnNext(), contains(eose("a")));
+            assertThat(a.getReceivedOnNext(), contains(eose("a")));
+        }
+
+        @Test
+        void itShouldNotDeliverMessagesOfUnknownTypeToSubscribers() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a")));
+
+            // NIP-77: read as unknown message or skipped, depending on the version of nostr-proto
+            assertDoesNotThrow(() -> client.receive("[\"NEG-MSG\",\"a\",\"6181\"]"));
+            client.receive(eose("a"));
+
+            assertThat(a.getReceivedOnNext(), contains(eose("a")));
+            assertThat(attached.isTerminated(), is(false));
+            assertThat(attached.getReceivedOnNext(), hasItem(eose("a")));
+        }
+
+        @Test
+        void itShouldDeliverOnlyEventsWithValidSignatureToEventConsumers() {
+            start();
+
+            TestSubscriber<Event> events = subscribe(sut.subscribeToEvents(req("a")));
+            TestSubscriber<Event> attachedEvents = subscribe(sut.attachToEvents(SubscriptionId.of("a")));
+
+            Event valid = note("valid");
+            Event invalid = valid.toBuilder().setContent("tampered").build();
+            client.receive(event("a", invalid));
+            client.receive(event("a", valid));
+            client.receive(eose("a"));
+
+            assertThat(events.getReceivedOnNext(), contains(valid));
+            assertThat(events.isTerminatedComplete(), is(true));
+            assertThat(attachedEvents.getReceivedOnNext(), contains(valid));
+        }
+
+        @Test
+        void itShouldStopDeliveringWhenConsumerCancels() {
+            start();
+
+            TestSubscriber<Response> attached = TestSubscriber.builder().initialRequest(0).build();
+            sut.attachTo(SubscriptionId.of("a")).subscribe(attached);
+            attached.cancel();
+
+            for (int i = 0; i < 10 * bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+
+            assertThat(attached.getReceivedOnNext(), is(empty()));
+            assertThat("cancelled consumers do not overflow", sentCloseIds(), is(empty()));
+        }
+    }
+
+    @Nested
+    class SlowConsumers {
+
+        @Test
+        void itShouldNotDelayOtherSubscriptions() {
+            start();
+
+            TestSubscriber<Response> slow = subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> other = subscribe(sut.subscribe(req("b")));
+
+            for (int i = 0; i < bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            client.receive(event("b", note("b")));
+            client.receive(eose("b"));
+
+            assertThat(other.getReceivedOnNext(), hasSize(2));
+            assertThat(other.isTerminatedComplete(), is(true));
+            assertThat(slow.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldNotDelayOkOfSend() {
+            start();
+
+            subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            subscribeWithoutDemand(sut.attach());
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            for (int i = 0; i < bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            client.receive(ok(event, true, ""));
+
+            assertThat(ok.getReceivedOnNext(), contains(ok(event, true, "").getOk()));
+        }
+
+        @Test
+        void itShouldNotDelaySubscriptionsWhenAnAttachedConsumerIsSlow() {
+            start();
+
+            subscribeWithoutDemand(sut.attach());
+            TestSubscriber<Response> other = subscribe(sut.subscribe(req("b")));
+
+            for (int i = 0; i < bufferSize; i++) {
+                client.receive(notice("notice " + i));
+            }
+            client.receive(eose("b"));
+
+            assertThat(other.isTerminatedComplete(), is(true));
+        }
+
+        @Test
+        void itShouldNotDelayClosingOtherSubscriptions() {
+            start();
+
+            subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> other = subscribe(sut.subscribe(req("b"), keepOpen()));
+
+            for (int i = 0; i < bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            sut.close(SubscriptionId.of("b")).block(Duration.ofSeconds(5));
+
+            assertThat(other.isTerminatedComplete(), is(true));
+            assertThat(sentCloseIds(), contains("b"));
+        }
+    }
+
+    /**
+     * Consumers that block their thread, delivered on the default scheduler.
+     */
+    @Nested
+    class BlockingConsumers {
+
+        @Test
+        void itShouldNotDelayOtherSubscriptions() {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic()));
+
+            sut.subscribe(req("a"), keepOpen()).subscribe(it -> blockUntilReleased());
+            TestSubscriber<Response> other = subscribe(sut.subscribe(req("b")));
+
+            for (int i = 0; i < 10 * bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            client.receive(eose("b"));
+
+            await().atMost(Duration.ofSeconds(5)).until(other::isTerminatedComplete);
+        }
+
+        @Test
+        void itShouldNotDelayReconnect() {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic())
+                    .onCloseHandler(reconnectImmediately));
+
+            sut.attach().subscribe(it -> blockUntilReleased());
+            client.receive(notice("blocks the consumer"));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectionCount() == 2);
+        }
+
+        @Test
+        void itShouldNotDelayHeartbeats() {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic())
+                    .heartbeatInterval(Duration.ofMillis(10)));
+
+            sut.attach().subscribe(it -> blockUntilReleased());
+            client.receive(notice("blocks the consumer"));
+            int pingAttempts = client.pingAttempts();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > pingAttempts);
+        }
+    }
+
+    @Nested
+    class Overflow {
+
+        @Test
+        void itShouldEndOverflowingSubscriptionWithErrorAndCloseIt() {
+            start();
+
+            TestSubscriber<Response> slow = subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> other = subscribe(sut.subscribe(req("b"), keepOpen()));
+
+            for (int i = 0; i < bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            assertThat(sentCloseIds(), is(empty()));
+
+            client.receive(event("a", note("overflow")));
+            assertThat(sentCloseIds(), contains("a"));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("b")));
+
+            slow.request(Long.MAX_VALUE);
+            assertThat("buffered responses are delivered before the error", slow.getReceivedOnNext(), hasSize(bufferSize));
+            Throwable error = slow.expectTerminalError();
+            assertThat(error, isA(SlowConsumerException.class));
+            assertThat(error.getMessage(), is("Consumer of subscription 'a' is too slow: more than 16 responses buffered."));
+
+            client.receive(event("b", note("b")));
+            assertThat(other.getReceivedOnNext(), hasSize(1));
+            assertThat(other.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldCompleteOtherConsumersOfOverflowingSubscription() {
+            start();
+
+            subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+
+            for (int i = 0; i < bufferSize + 1; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+
+            assertThat(attached.isTerminatedComplete(), is(true));
+            assertThat(attached.getReceivedOnNext(), hasSize(bufferSize + 1));
+        }
+
+        @Test
+        void itShouldEndOverflowingAttachedConsumerWithError() {
+            start();
+
+            TestSubscriber<Response> slow = subscribeWithoutDemand(sut.attach());
+            TestSubscriber<Response> other = subscribe(sut.attach());
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            for (int i = 0; i < bufferSize + 1; i++) {
+                client.receive(notice("notice " + i));
+            }
+            client.receive(event("a", note("a")));
+
+            slow.request(Long.MAX_VALUE);
+            Throwable error = slow.expectTerminalError();
+            assertThat(error, isA(SlowConsumerException.class));
+            assertThat(error.getMessage(), startsWith("Consumer of all responses is too slow"));
+            assertThat(sentCloseIds(), is(empty()));
+            assertThat(other.getReceivedOnNext(), hasSize(bufferSize + 2));
+            assertThat(other.isTerminated(), is(false));
+            assertThat(a.getReceivedOnNext(), hasSize(1));
+            assertThat(a.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldNotOverflowConsumersThatKeepUp() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a")));
+
+            for (int i = 0; i < 10 * bufferSize; i++) {
+                client.receive(event("a", note("a" + i)));
+            }
+            client.receive(eose("a"));
+
+            assertThat(a.getReceivedOnNext(), hasSize(10 * bufferSize + 1));
+            assertThat(a.isTerminatedComplete(), is(true));
+        }
+
+        @Test
+        void itShouldEndOverflowingSubscriptionWhenClosingItFails() {
+            start();
+
+            TestSubscriber<Response> slow = subscribeWithoutDemand(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+            client.failSends();
+
+            assertDoesNotThrow(() -> {
+                for (int i = 0; i < bufferSize + 1; i++) {
+                    client.receive(event("a", note("a" + i)));
+                }
+            });
+
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+            assertThat(attached.isTerminatedComplete(), is(true));
+            slow.request(Long.MAX_VALUE);
+            assertThat(slow.expectTerminalError(), isA(SlowConsumerException.class));
+        }
+    }
+
+    @Nested
+    class Lifecycle {
+
+        @Test
+        void itShouldReportConnectionState() throws Exception {
+            sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+            assertThat(sut.isConnected(), is(false));
+
+            sut.startAsync().awaitRunning();
+            assertThat(sut.isConnected(), is(true));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+            assertThat(sut.isConnected(), is(false));
+        }
+
+        @Test
+        void itShouldSendReqAndRegisterSubscription() {
+            start();
+
+            ReqRequest req = req("a");
+            subscribe(sut.subscribe(req));
+
+            assertThat(client.sentRequests(), contains(Request.newBuilder().setReq(req).build()));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
+        }
+
+        @Test
+        void itShouldCompleteAndCloseSubscriptionOnEndOfStream() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a")));
+
+            client.receive(event("a", note("a")));
+            client.receive(eose("a"));
+
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(a.getReceivedOnNext(), hasSize(2));
+            assertThat(sentCloseIds(), contains("a"));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+
+        @Test
+        void itShouldCompleteSubscriptionOnEndOfStreamWhenClosingItFails() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a")));
+            client.failSends();
+
+            assertDoesNotThrow(() -> client.receive(eose("a")));
+
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+
+        @Test
+        void itShouldKeepSubscriptionOpenOnEndOfStreamIfConfigured() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(eose("a"));
+            client.receive(event("a", note("after eose")));
+
+            assertThat(a.getReceivedOnNext(), hasSize(2));
+            assertThat(a.isTerminated(), is(false));
+            assertThat(sentCloseIds(), is(empty()));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
+        }
+
+        @Test
+        void itShouldCompleteSubscriptionWhenClosedByRelay() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+            TestSubscriber<Response> b = subscribe(sut.subscribe(req("b"), keepOpen()));
+
+            client.receive(closed("a", "error: test"));
+
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(a.getReceivedOnNext(), contains(closed("a", "error: test")));
+            assertThat(attached.isTerminatedComplete(), is(true));
+            assertThat("relays do not expect CLOSE after CLOSED", sentCloseIds(), is(empty()));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("b")));
+            assertThat(b.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldCompleteSubscriptionWhenClosedByClient() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+            TestSubscriber<Response> b = subscribe(sut.subscribe(req("b"), keepOpen()));
+
+            sut.close(SubscriptionId.of("a")).block(Duration.ofSeconds(5));
+
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(attached.isTerminatedComplete(), is(true));
+            assertThat(sentCloseIds(), contains("a"));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("b")));
+            assertThat(b.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldCompleteSubscriptionWhenClosingItFails() {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.failSends();
+
+            RuntimeException e = assertThrows(RuntimeException.class, () -> sut.close(SubscriptionId.of("a")).block());
+
+            assertThat(e.getCause(), isA(java.io.IOException.class));
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+
+        @Test
+        void itShouldResubscribeAfterReconnect() {
+            start(b -> b.onCloseHandler(reconnectImmediately));
+
+            ReqRequest req = req("a");
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req, keepOpen()));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> sentReqIds().size() == 2);
+            assertThat(client.connectionCount(), is(2));
+
+            client.receive(event("a", note("after reconnect")));
+            assertThat(a.getReceivedOnNext(), hasSize(1));
+            assertThat(a.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldNotResubscribeClosedSubscriptionsAfterReconnect() {
+            start();
+
+            subscribe(sut.subscribe(req("a")));
+            subscribe(sut.subscribe(req("b"), keepOpen()));
+            client.receive(eose("a"));
+
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+
+            assertThat(sentReqIds(), contains("a", "b", "b"));
+        }
+
+        @Test
+        void itShouldNotReconnectWhenNotRunning() throws Exception {
+            sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+            assertThat("not started", sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(false));
+
+            sut.startAsync().awaitRunning();
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+            assertThat("stopped", sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(false));
+
+            assertThat(client.connectionCount(), is(1));
+        }
+
+        @Test
+        void itShouldNotCallOnCloseHandlerAfterStop() throws Exception {
+            List<CloseStatus> closeStatuses = new CopyOnWriteArrayList<>();
+            start(b -> b.onCloseHandler((service, status) -> closeStatuses.add(status)));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(closeStatuses, contains(CloseStatus.GOING_AWAY));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+            client.disconnect(CloseStatus.NORMAL);
+            assertThat(closeStatuses, contains(CloseStatus.GOING_AWAY));
+        }
+
+        @Test
+        void itShouldCloseSubscriptionsAndCompleteConsumersOnStop() throws Exception {
+            start();
+
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            assertThat(a.isTerminatedComplete(), is(true));
+            assertThat(attached.isTerminatedComplete(), is(true));
+            assertThat(sentCloseIds(), contains("a"));
+            assertThat(sut.getSubscriptions().isEmpty(), is(true));
+        }
+
+        @Test
+        void itShouldRejectConsumersWhenNotConnected() throws Exception {
+            sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+            assertThrows(IllegalStateException.class, () -> sut.attach(), "not started");
+
+            sut.startAsync().awaitRunning();
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            assertThrows(IllegalStateException.class, () -> sut.subscribe(req("a")));
+            assertThrows(IllegalStateException.class, () -> sut.attach());
+            assertThrows(IllegalStateException.class, () -> sut.attachTo(SubscriptionId.of("a")));
+        }
+
+        @Test
+        void itShouldKeepSendingHeartbeatsWhenSendingFails() {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(10)));
+            client.failSends();
+
+            int pingAttempts = client.pingAttempts();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > pingAttempts + 1);
+        }
+    }
+
+    @Nested
+    class Send {
+
+        @Test
+        void itShouldSendEventOnSubscription() {
+            start();
+
+            Event event = note("GM");
+            sut.send(event).subscribe().dispose();
+
+            assertThat(client.sentRequests(), contains(Request.newBuilder()
+                    .setEvent(EventRequest.newBuilder().setEvent(event))
+                    .build()));
+        }
+
+        @Test
+        void itShouldSendAuthOnSubscription() {
+            start();
+
+            Event event = note("auth");
+            sut.auth(event).subscribe().dispose();
+
+            assertThat(client.sentRequests(), contains(Request.newBuilder()
+                    .setAuth(AuthRequest.newBuilder().setEvent(event))
+                    .build()));
+        }
+
+        @Test
+        void itShouldNotSendWithoutSubscription() {
+            start();
+
+            sut.send(note("GM"));
+            sut.auth(note("auth"));
+
+            assertThat(client.sentRequests(), is(empty()));
+        }
+
+        @Test
+        void itShouldEmitOkOfRelayOnSend() {
+            start();
+
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(note("other"), true, ""));
+            assertThat(ok.isTerminated(), is(false));
+
+            client.receive(ok(event, false, "blocked: test"));
+            assertThat(ok.getReceivedOnNext(), contains(ok(event, false, "blocked: test").getOk()));
+            assertThat(ok.isTerminatedComplete(), is(true));
+        }
+
+        @Test
+        void itShouldEmitOkOfRelayOnAuth() {
+            start();
+
+            Event event = note("auth");
+            TestSubscriber<OkResponse> ok = subscribe(sut.auth(event));
+
+            client.receive(ok(event, true, ""));
+
+            assertThat(ok.getReceivedOnNext(), contains(ok(event, true, "").getOk()));
+        }
+
+        @Test
+        void itShouldEmitOkToEverySenderOfTheSameEvent() {
+            start();
+
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok0 = subscribe(sut.send(event));
+            TestSubscriber<OkResponse> ok1 = subscribe(sut.send(event));
+
+            client.receive(ok(event, true, ""));
+
+            assertThat(ok0.getReceivedOnNext(), contains(ok(event, true, "").getOk()));
+            assertThat(ok1.getReceivedOnNext(), contains(ok(event, true, "").getOk()));
+        }
+
+        @Test
+        void itShouldEmitOkOnlyOnce() {
+            start();
+
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, true, ""));
+            client.receive(ok(event, true, "duplicate: test"));
+
+            assertThat(ok.getReceivedOnNext(), contains(ok(event, true, "").getOk()));
+        }
+
+        @Test
+        void itShouldDeliverOkToAttachedConsumersButNotToSubscribers() {
+            start();
+
+            TestSubscriber<Response> attached = subscribe(sut.attach());
+            TestSubscriber<Response> a = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            Event event = note("GM");
+            subscribe(sut.send(event));
+            client.receive(ok(event, true, ""));
+
+            assertThat(attached.getReceivedOnNext(), contains(ok(event, true, "")));
+            assertThat(a.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldCompletePendingSendsOnStop() throws Exception {
+            start();
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            assertThat(ok.isTerminatedComplete(), is(true));
+            assertThat(ok.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldFailWhenNotConnected() throws Exception {
+            start();
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            CompletableFuture<OkResponse> ok = sut.send(note("GM")).toFuture();
+
+            ExecutionException e = assertThrows(ExecutionException.class, () -> ok.get(5, TimeUnit.SECONDS));
+            assertThat(e.getCause(), isA(IllegalStateException.class));
+        }
+
+        @Test
+        void itShouldFailWhenSendingFails() {
+            start();
+            client.failSends();
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
+
+            assertThat(ok.expectTerminalError().getCause(), isA(java.io.IOException.class));
+        }
+    }
+
+    @Nested
+    class Configuration {
+
+        // the constructor creating a StandardWebSocketClient requires a JSR-356 runtime, see integration tests
+        @Test
+        void itShouldCreateServiceWithConstructors() {
+            assertThat(new SimpleNostrClientService(relayUri, client).getRelayUri(), is(relayUri));
+            assertThat(new SimpleNostrClientService(relayUri, client, Duration.ofSeconds(1)).getRelayUri(), is(relayUri));
+            assertThat(new SimpleNostrClientService(relayUri, client, Duration.ofSeconds(1), noopOnCloseHandler).getRelayUri(), is(relayUri));
+        }
+
+        @Test
+        void itShouldRejectInvalidOptions() {
+            SimpleNostrClientService.Builder builder = SimpleNostrClientService.builder(relayUri);
+
+            assertThrows(NullPointerException.class, () -> SimpleNostrClientService.builder(null));
+            assertThrows(IllegalArgumentException.class, () -> builder.bufferSize(0));
+            assertThrows(IllegalArgumentException.class, () -> builder.heartbeatInterval(Duration.ZERO));
+            assertThrows(NullPointerException.class, () -> builder.webSocketClient(null));
+            assertThrows(NullPointerException.class, () -> builder.onCloseHandler(null));
+            assertThrows(NullPointerException.class, () -> builder.deliveryScheduler(null));
+        }
+
+        @Test
+        void itShouldDeliverResponsesOnTheDeliveryScheduler() {
+            reactor.core.scheduler.Scheduler scheduler = Schedulers.newSingle("delivery-test");
+            try {
+                start(b -> b.deliveryScheduler(scheduler));
+
+                CompletableFuture<String> thread = new CompletableFuture<>();
+                sut.attach().subscribe(it -> thread.complete(Thread.currentThread().getName()));
+                client.receive(notice("hello"));
+
+                assertThat(thread.join(), startsWith("delivery-test"));
+            } finally {
+                scheduler.dispose();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------- helpers
+
+    private void start() {
+        start(UnaryOperator.identity());
+    }
+
+    private void start(UnaryOperator<SimpleNostrClientService.Builder> customizer) {
+        sut = customizer.apply(SimpleNostrClientService.builder(relayUri)
+                        .webSocketClient(client)
+                        .heartbeatInterval(Duration.ofMinutes(1))
+                        .onCloseHandler(noopOnCloseHandler)
+                        .bufferSize(bufferSize)
+                        .deliveryScheduler(Schedulers.immediate()))
+                .build();
+        sut.startAsync().awaitRunning();
+    }
+
+    private static <T> TestSubscriber<T> subscribe(org.reactivestreams.Publisher<T> publisher) {
+        TestSubscriber<T> subscriber = TestSubscriber.create();
+        publisher.subscribe(subscriber);
+        return subscriber;
+    }
+
+    /**
+     * A consumer that does not request any responses, i.e. one that is infinitely slow without blocking a thread.
+     */
+    private static <T> TestSubscriber<T> subscribeWithoutDemand(org.reactivestreams.Publisher<T> publisher) {
+        TestSubscriber<T> subscriber = TestSubscriber.<T>builder().initialRequest(0).build();
+        publisher.subscribe(subscriber);
+        return subscriber;
+    }
+
+    private void blockUntilReleased() {
+        try {
+            releaseBlockedConsumers.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private List<String> sentCloseIds() {
+        return client.sentRequests().stream()
+                .filter(Request::hasClose)
+                .map(it -> it.getClose().getId())
+                .toList();
+    }
+
+    private List<String> sentReqIds() {
+        return client.sentRequests().stream()
+                .filter(Request::hasReq)
+                .map(it -> it.getReq().getId())
+                .toList();
+    }
+
+    private static NostrClientService.SubscribeOptions keepOpen() {
+        return NostrClientService.SubscribeOptions.builder()
+                .closeOnEndOfStream(false)
+                .build();
+    }
+}

@@ -5,6 +5,7 @@ import lombok.Value;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.Event;
+import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.Response;
 import reactor.core.publisher.Flux;
@@ -28,17 +29,39 @@ public interface NostrClientService {
 
     Flux<Event> subscribeToEvents(ReqRequest req, SubscribeOptions options);
 
+    /**
+     * Returns all responses of the relay, starting with the first response received after subscription.
+     *
+     * <p>Every consumer has its own bounded buffer: a consumer that falls too far behind is terminated with a
+     * {@link SlowConsumerException} instead of stalling the connection.
+     */
     Flux<Response> attach();
 
+    /**
+     * Returns the responses of the given subscription ({@code EVENT}, {@code EOSE}, {@code CLOSED} and
+     * {@code COUNT}), starting with the first response received after subscription. Completes when the subscription
+     * is closed.
+     *
+     * <p>A consumer that falls too far behind is terminated with a {@link SlowConsumerException} and the subscription
+     * is closed.
+     */
     Flux<Response> attachTo(SubscriptionId id);
 
     Flux<Event> attachToEvents(SubscriptionId id);
 
     Mono<Void> close(SubscriptionId id);
 
-    Mono<Void> send(Event event);
+    /**
+     * Sends the event on subscription and emits the {@code OK} response of the relay. Completes empty if the client is
+     * stopped before the relay responds; relays that do not respond are not detected, use a timeout.
+     */
+    Mono<OkResponse> send(Event event);
 
-    Mono<Void> auth(Event event);
+    /**
+     * Sends the {@code AUTH} event (NIP-42) on subscription and emits the {@code OK} response of the relay, see
+     * {@link #send(Event)}.
+     */
+    Mono<OkResponse> auth(Event event);
 
     boolean isConnected();
 
