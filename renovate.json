@@ -4,7 +4,7 @@
     "config:recommended"
   ],
   "constraints": {
-    "java": "21"
+    "java": "21.0.13+100000002.0.LTS"
   },
   "postUpgradeTasks": {
     "commands": [
