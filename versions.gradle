@@ -7,7 +7,7 @@ ext {
     postgresqlVersion = '42.7.15'
     jmoleculesBomVersion = '2026.0.0'
     bytebuddyPluginVersion = '1.18.17' // keep in sync with `jmoleculesBomVersion`
-    acinqSecp256k1KmpVersion = '0.24.0'
+    acinqSecp256k1KmpVersion = '0.25.0'
     acinqBitcoinKmpVersion = '0.33.0' // keep in sync with `acinqSecp256k1KmpVersion`
     acinqLightningKmpVersion = '1.13.2' // keep in sync with `acinqBitcoinKmpVersion`
     sqliteVersion = '3.54.1.0'
