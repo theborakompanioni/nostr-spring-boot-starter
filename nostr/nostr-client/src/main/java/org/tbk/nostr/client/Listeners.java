@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -91,15 +92,18 @@ final class Listeners<K> {
     }
 
     /**
-     * Completes the consumers of the key, except the ones of the given owner.
+     * Completes the consumers of the given owner and the consumers without owner: consumers of other owners are kept.
      */
-    void completeExcept(K key, Object owner) {
-        List<Registration> ended = new ArrayList<>();
-        registrations.computeIfPresent(key, (k, keyRegistrations) -> {
-            keyRegistrations.removeIf(it -> it.owner != owner && ended.add(it));
-            return keyRegistrations.isEmpty() ? null : keyRegistrations;
-        });
-        ended.forEach(it -> it.sink.complete());
+    void completeExceptOtherOwners(K key, Object owner) {
+        end(key, it -> it == owner || it == noOwner, ResponseSink::complete);
+    }
+
+    /**
+     * Terminates the consumers of the given owner and the consumers without owner with the error: consumers of other
+     * owners are kept.
+     */
+    void errorExceptOtherOwners(K key, Object owner, Throwable error) {
+        end(key, it -> it == owner || it == noOwner, sink -> sink.error(error));
     }
 
     void completeAll() {
@@ -118,6 +122,15 @@ final class Listeners<K> {
         if (keyRegistrations != null) {
             keyRegistrations.forEach(it -> action.accept(it.sink));
         }
+    }
+
+    private void end(K key, Predicate<Object> owners, Consumer<ResponseSink> action) {
+        List<Registration> ended = new ArrayList<>();
+        registrations.computeIfPresent(key, (k, keyRegistrations) -> {
+            keyRegistrations.removeIf(it -> owners.test(it.owner) && ended.add(it));
+            return keyRegistrations.isEmpty() ? null : keyRegistrations;
+        });
+        ended.forEach(it -> action.accept(it.sink));
     }
 
     // add and remove are atomic per key: a consumer must never be added to a set that is being dropped

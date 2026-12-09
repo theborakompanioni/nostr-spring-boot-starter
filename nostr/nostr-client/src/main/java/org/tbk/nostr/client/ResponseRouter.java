@@ -46,7 +46,7 @@ final class ResponseRouter {
     }
 
     /**
-     * Listens to the subscription on behalf of an owner, see {@link #completeExcept(SubscriptionId, Object)}.
+     * Listens to the subscription on behalf of an owner, see {@link #completeExceptOtherOwners(SubscriptionId, Object)}.
      */
     Flux<Response> listen(SubscriptionId id, Object owner) {
         return bySubscriptionId.listen(id, owner, () -> subscriptionSink(id));
@@ -78,19 +78,19 @@ final class ResponseRouter {
         }
     }
 
-    void complete(SubscriptionId id) {
-        bySubscriptionId.complete(id);
+    /**
+     * Completes the consumers listening on behalf of the given owner and the ones without owner (e.g. of
+     * {@link #listen(SubscriptionId)}): consumers of other owners (e.g. a subscription with the same id) are kept.
+     */
+    void completeExceptOtherOwners(SubscriptionId id, Object owner) {
+        bySubscriptionId.completeExceptOtherOwners(id, owner);
     }
 
     /**
-     * Completes the consumers of the subscription, except the ones listening on behalf of the given owner.
+     * Like {@link #completeExceptOtherOwners(SubscriptionId, Object)}, terminating the consumers with the error.
      */
-    void completeExcept(SubscriptionId id, Object owner) {
-        bySubscriptionId.completeExcept(id, owner);
-    }
-
-    void error(SubscriptionId id, Throwable error) {
-        bySubscriptionId.error(id, error);
+    void errorExceptOtherOwners(SubscriptionId id, Object owner, Throwable error) {
+        bySubscriptionId.errorExceptOtherOwners(id, owner, error);
     }
 
     void completeAll() {

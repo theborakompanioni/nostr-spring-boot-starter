@@ -20,6 +20,10 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
@@ -29,6 +33,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.tbk.nostr.client.Messages.*;
 
 /**
@@ -420,6 +425,51 @@ class SimpleNostrClientServiceTest {
     class Requests {
 
         @Test
+        void itShouldSendRequestsInTheOrderTheyHaveBeenIssued() {
+            start();
+            subscribe(sut.subscribe(req("x"), keepOpen()));
+
+            client.stallNextSend();
+            sut.close(SubscriptionId.of("x")).subscribe(); // keeps the connection thread busy
+            sut.subscribe(req("a"), keepOpen()).subscribe();
+            Event event = note("ephemeral");
+            sut.send(event).subscribe();
+            sut.auth(event).subscribe();
+            sut.count(CountRequest.newBuilder()
+                    .setId("q")
+                    .addFilters(Filter.newBuilder().setLimit(1).build())
+                    .build()).subscribe();
+
+            client.resumeSends();
+            sut.awaitPendingRequests();
+
+            // a relay does not deliver events (e.g. ephemeral ones) to subscriptions it has not received yet
+            assertThat(client.sentRequests().stream().map(Request::getKindCase).toList(), contains(
+                    Request.KindCase.REQ,
+                    Request.KindCase.CLOSE,
+                    Request.KindCase.REQ,
+                    Request.KindCase.EVENT,
+                    Request.KindCase.AUTH,
+                    Request.KindCase.COUNT
+            ));
+        }
+
+        @Test
+        void itShouldNotBlockSenderWhileConnectionIsStalled() {
+            start();
+            client.stallSends();
+
+            TestSubscriber<OkResponse> ok = TestSubscriber.create();
+            assertTimeoutPreemptively(Duration.ofSeconds(1), () -> sut.send(note("GM")).subscribe(ok));
+            assertTimeoutPreemptively(Duration.ofSeconds(1), () -> sut.auth(note("auth")).subscribe());
+
+            client.resumeSends();
+            sut.awaitPendingRequests();
+            assertThat(client.sentRequests().stream().map(Request::getKindCase).toList(),
+                    contains(Request.KindCase.EVENT, Request.KindCase.AUTH));
+        }
+
+        @Test
         void itShouldNotBlockReadingWhileClosingOnEndOfStream() throws Exception {
             start();
 
@@ -586,6 +636,46 @@ class SimpleNostrClientServiceTest {
             assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
             client.receive(event("a", note("a")));
             assertThat(replacing.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldNotEndSubscriptionOpenedWhileAnotherWithTheSameIdEnds() throws Exception {
+            start();
+            ExecutorService executor = Executors.newFixedThreadPool(2);
+            try {
+                for (int i = 0; i < 2_000; i++) {
+                    String id = "a" + i;
+                    TestSubscriber<Response> ending = TestSubscriber.create();
+                    sut.subscribe(req(id), keepOpen()).subscribe(ending);
+                    TestSubscriber<Response> opened = TestSubscriber.create();
+
+                    CyclicBarrier barrier = new CyclicBarrier(2);
+                    Future<?> cancel = executor.submit(() -> {
+                        awaitBarrier(barrier);
+                        ending.cancel();
+                    });
+                    Future<?> subscribe = executor.submit(() -> {
+                        awaitBarrier(barrier);
+                        sut.subscribe(req(id), keepOpen()).subscribe(opened);
+                    });
+                    cancel.get(5, TimeUnit.SECONDS);
+                    subscribe.get(5, TimeUnit.SECONDS);
+
+                    assertThat("iteration " + i, opened.isTerminated(), is(false));
+                    opened.cancel();
+                    sut.awaitPendingRequests();
+
+                    assertThat("iteration " + i + ": not left open", sut.getSubscriptions().keySet(),
+                            not(hasItem(SubscriptionId.of(id))));
+                    List<Request.KindCase> requests = client.sentRequests().stream()
+                            .filter(it -> id.equals(it.hasReq() ? it.getReq().getId() : it.getClose().getId()))
+                            .map(Request::getKindCase)
+                            .toList();
+                    assertThat("iteration " + i + ": closed on the relay", requests.getLast(), is(Request.KindCase.CLOSE));
+                }
+            } finally {
+                executor.shutdownNow();
+            }
         }
 
         @Test
@@ -946,6 +1036,25 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldSendRequestOnceWhenSubscribingWhileReconnectIsPending() {
+            start();
+            subscribe(sut.subscribe(req("x"), keepOpen()));
+
+            client.stallNextSend();
+            sut.close(SubscriptionId.of("x")).subscribe(); // keeps the connection thread busy
+            TestSubscriber<Boolean> reconnected = TestSubscriber.create();
+            sut.reconnect(Duration.ZERO).subscribe(reconnected);
+            sut.subscribe(req("a"), keepOpen()).subscribe();
+
+            client.resumeSends();
+            await().atMost(Duration.ofSeconds(5)).until(reconnected::isTerminated);
+            sut.awaitPendingRequests();
+
+            assertThat(reconnected.getReceivedOnNext(), contains(true));
+            assertThat("sent once, on the new connection", sentReqIds(), contains("x", "a"));
+        }
+
+        @Test
         void itShouldNotResubscribeClosedSubscriptionsAfterReconnect() {
             start();
 
@@ -1118,6 +1227,7 @@ class SimpleNostrClientServiceTest {
 
             Event event = note("GM");
             sut.send(event).subscribe().dispose();
+            sut.awaitPendingRequests();
 
             assertThat(client.sentRequests(), contains(Request.newBuilder()
                     .setEvent(EventRequest.newBuilder().setEvent(event))
@@ -1130,6 +1240,7 @@ class SimpleNostrClientServiceTest {
 
             Event event = note("auth");
             sut.auth(event).subscribe().dispose();
+            sut.awaitPendingRequests();
 
             assertThat(client.sentRequests(), contains(Request.newBuilder()
                     .setAuth(AuthRequest.newBuilder().setEvent(event))
@@ -1358,6 +1469,14 @@ class SimpleNostrClientServiceTest {
             case CLOSE -> "CLOSE " + request.getClose().getId();
             default -> request.getKindCase().name();
         };
+    }
+
+    private static void awaitBarrier(CyclicBarrier barrier) {
+        try {
+            barrier.await(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static ReqRequest reqForKind(String id, int kind) {

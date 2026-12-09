@@ -44,6 +44,10 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private final AtomicReference<CountDownLatch> stalledSends = new AtomicReference<>(new CountDownLatch(0));
 
+    private final AtomicBoolean stallNextSend = new AtomicBoolean();
+
+    private volatile CountDownLatch stalledNextSend = new CountDownLatch(0);
+
     @Override
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, String uriTemplate, Object... uriVariables) {
         return execute(webSocketHandler, null, URI.create(uriTemplate));
@@ -119,8 +123,17 @@ class FakeWebSocketClient implements WebSocketClient {
         stalledSends.set(new CountDownLatch(1));
     }
 
+    /**
+     * Lets the next send block until {@link #resumeSends()}: other sends (e.g. of other threads) are not blocked.
+     */
+    void stallNextSend() {
+        stalledNextSend = new CountDownLatch(1);
+        stallNextSend.set(true);
+    }
+
     void resumeSends() {
         stalledSends.get().countDown();
+        stalledNextSend.countDown();
     }
 
     int connectionCount() {
@@ -151,7 +164,11 @@ class FakeWebSocketClient implements WebSocketClient {
                 if (failSends.get()) {
                     throw new IOException("Broken pipe");
                 }
-                stalledSends.get().await();
+                if (message instanceof TextMessage && stallNextSend.compareAndSet(true, false)) {
+                    stalledNextSend.await();
+                } else {
+                    stalledSends.get().await();
+                }
                 if (message instanceof TextMessage text) {
                     sentRequests.add(JsonReader.fromJson(text.getPayload(), Request.newBuilder()));
                     if (dropConnectionsAfterSend.get()) {

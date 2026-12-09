@@ -81,11 +81,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final Object establishedSessionLock = new Object();
 
+    // see openSubscription
+    private final Object subscriptionLock = new Object();
+
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
         private final ReqRequest reqRequest;
 
         private final SubscribeOptions options;
+
+        // whether its REQ has been sent: only accessed by the connection thread
+        private boolean requested;
 
         private SubscriptionContext(@NonNull ReqRequest reqRequest, @NonNull SubscribeOptions options) {
             this.reqRequest = reqRequest;
@@ -213,9 +219,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     public Mono<Void> close(SubscriptionId id) {
         return Mono.defer(() -> {
-            subscriptions.remove(id);
-            router.complete(id);
-            return Mono.fromFuture(CompletableFuture.runAsync(() -> sendClose(id), connectionExecutor));
+            SubscriptionContext ctx;
+            CompletableFuture<Void> sent;
+            synchronized (subscriptionLock) {
+                ctx = subscriptions.remove(id);
+                sent = queue(closeRequest(id));
+            }
+            router.completeExceptOtherOwners(id, ctx);
+            return Mono.fromFuture(sent, true);
         });
     }
 
@@ -242,11 +253,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         checkOpenSession();
 
         SubscriptionId queryId = SubscriptionId.of(request.getId());
-        // sent in order with REQ and CLOSE; a failure ends this consumer only
-        Mono<Response> sendRequest = Mono.<Response>fromRunnable(() -> send(Request.newBuilder()
-                        .setCount(request)
-                        .build()))
-                .subscribeOn(Schedulers.fromExecutor(connectionExecutor));
+        Mono<Response> sendRequest = sendInOrder(Request.newBuilder()
+                .setCount(request)
+                .build()).then(Mono.empty());
 
         // the consumer is registered (subscribed first) before the request is sent, so that the count cannot be missed
         return Flux.defer(() -> router.listen(queryId, new Object()))
@@ -354,24 +363,48 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private Mono<OkResponse> sendAndAwaitOk(Event event, Request request) {
-        // the consumer of the OK is registered before the request is sent, so that the OK cannot be missed
+        // the consumer of the OK is registered (subscribed first) before the request is sent, so that the OK cannot be
+        // missed; a failure ends this consumer only
         return router.listenForOk(event.getId())
-                .doOnSubscribe(it -> send(request));
+                .mergeWith(sendInOrder(request).then(Mono.empty()))
+                .next();
+    }
+
+    /**
+     * Sends the request on subscription by the connection thread, i.e. in the order requests are issued (e.g. an
+     * {@code EVENT} after the {@code REQ} of a subscription opened before), without blocking the caller. The request is
+     * sent even if the consumer cancels in the meantime.
+     */
+    private Mono<Void> sendInOrder(Request request) {
+        return Mono.defer(() -> Mono.fromFuture(queue(request), true));
+    }
+
+    /**
+     * Queues the request to be sent by the connection thread.
+     */
+    private CompletableFuture<Void> queue(Request request) {
+        return queue(() -> send(request));
+    }
+
+    private CompletableFuture<Void> queue(Runnable task) {
+        try {
+            return CompletableFuture.runAsync(task, connectionExecutor);
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Client has been stopped", e));
+        }
     }
 
     // invoked on the thread reading from the websocket: must not block
     private void onResponse(Response response) {
         Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
-        if (response.hasClosed()) {
-            // the relay ended the subscription (before it is routed: it does not expect a CLOSE message)
-            subscriptionId.ifPresent(subscriptions::remove);
-        }
+        // the relay ended the subscription (removed before it is routed: it does not expect a CLOSE message)
+        SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(subscriptions::remove).orElse(null) : null;
 
         router.route(response);
 
         subscriptionId.ifPresent(id -> {
             switch (response.getKindCase()) {
-                case CLOSED -> router.complete(id);
+                case CLOSED -> router.completeExceptOtherOwners(id, closed);
                 case EOSE -> {
                     SubscriptionContext ctx = subscriptions.get(id);
                     if (ctx != null && ctx.options.isCloseOnEndOfStream()) {
@@ -393,25 +426,36 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
+    /*
+     * Registering and removing a subscription is atomic with queueing its REQ and CLOSE (subscriptionLock): the relay
+     * receives them in the order of the changes. Consumers are completed outside the lock (they might run code of the
+     * caller), only the ones of the affected subscription: a subscription with the same id opened concurrently, whose
+     * consumer is registered before the subscription itself, is not affected.
+     */
+
     /**
      * Registers the subscription and sends its REQ afterwards: never blocks. A subscription with the same id is
      * replaced (NIP-01): its consumers are completed, the REQ replaces it on the relay.
      */
     private void openSubscription(SubscriptionId id, SubscriptionContext ctx) {
-        if (subscriptions.put(id, ctx) != null) {
-            router.completeExcept(id, ctx);
-        }
-        connectionExecutor.execute(() -> {
-            try {
+        SubscriptionContext replaced;
+        synchronized (subscriptionLock) {
+            replaced = subscriptions.put(id, ctx);
+            queue(() -> {
+                ctx.requested = true;
                 send(Request.newBuilder()
                         .setReq(ctx.reqRequest)
                         .build());
-            } catch (RuntimeException e) {
+            }).exceptionally(e -> {
                 if (subscriptions.remove(id, ctx)) {
-                    router.error(id, e);
+                    router.errorExceptOtherOwners(id, ctx, unwrap(e));
                 }
-            }
-        });
+                return null;
+            });
+        }
+        if (replaced != null) {
+            router.completeExceptOtherOwners(id, replaced);
+        }
     }
 
     /**
@@ -419,17 +463,20 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * REQ has been sent): never blocks. Does nothing if the subscription has already ended or has been replaced.
      */
     private void endSubscription(SubscriptionId id, SubscriptionContext ctx) {
-        if (!subscriptions.remove(id, ctx)) {
-            return;
-        }
-        router.complete(id);
-        connectionExecutor.execute(() -> {
-            try {
-                sendClose(id);
-            } catch (RuntimeException e) {
-                log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
+        synchronized (subscriptionLock) {
+            if (!subscriptions.remove(id, ctx)) {
+                return;
             }
-        });
+            queue(closeRequest(id)).exceptionally(e -> {
+                log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
+                return null;
+            });
+        }
+        router.completeExceptOtherOwners(id, ctx);
+    }
+
+    private static Throwable unwrap(Throwable e) {
+        return e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
     }
 
     /**
@@ -466,11 +513,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private void sendClose(SubscriptionId id) {
-        this.send(Request.newBuilder()
+        this.send(closeRequest(id));
+    }
+
+    private static Request closeRequest(SubscriptionId id) {
+        return Request.newBuilder()
                 .setClose(CloseRequest.newBuilder()
                         .setId(id.getId())
                         .build())
-                .build());
+                .build();
     }
 
     private void send(Request request) {
@@ -485,11 +536,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
+    // invoked on the connection thread: subscriptions whose REQ is still queued send it on the new session anyway
     private void resubscribe() {
         for (SubscriptionContext ctx : this.subscriptions.values()) {
-            this.send(Request.newBuilder()
-                    .setReq(ctx.reqRequest)
-                    .build());
+            if (ctx.requested) {
+                this.send(Request.newBuilder()
+                        .setReq(ctx.reqRequest)
+                        .build());
+            }
         }
     }
 
