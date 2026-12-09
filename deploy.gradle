@@ -1,4 +1,22 @@
+// Deploys all published modules with JReleaser, see deploy.md
+//
+// Applied to the root project only: all modules publish to a single staging repository in the root project's build
+// directory (task 'publishNebulaPublicationToStagingDeployRepository', see publish.gradle), which is deployed in one
+// go as a single Maven Central deployment.
+// Applying JReleaser to every module would also make it look up all properties of the root project from each module,
+// which Gradle deprecates (and will fail with Gradle 10).
 apply plugin: 'org.jreleaser'
+
+def stagingDeployDir = layout.buildDirectory.dir('staging-deploy').get().asFile
+
+// make 'clean' remove staged artifacts and jreleaser output of previous runs,
+// otherwise they would be deployed again (e.g. snapshots along with a release)
+tasks.named('clean').configure {
+    doLast {
+        delete stagingDeployDir
+        delete layout.buildDirectory.dir('jreleaser')
+    }
+}
 
 jreleaser {
     dryrun = false
@@ -30,7 +48,7 @@ jreleaser {
                 'release-deploy' {
                     active = 'RELEASE'
                     url = 'https://central.sonatype.com/api/v1/publisher'
-                    stagingRepository(layout.buildDirectory.dir('staging-deploy').get().toString())
+                    stagingRepository(stagingDeployDir.path)
                     sign = false // done with nebula
                 }
             }

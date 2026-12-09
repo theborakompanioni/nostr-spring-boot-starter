@@ -33,7 +33,8 @@ publishing {
         maven {
             // creates a task `publishNebulaPublicationToStagingDeployRepository`
             it.name = 'StagingDeploy'
-            url = layout.buildDirectory.dir('staging-deploy')
+            // shared by all modules, so `jreleaserDeploy` (root project) uploads them as a single deployment
+            url = rootProject.layout.buildDirectory.dir('staging-deploy')
         }
     }
 }

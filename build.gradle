@@ -371,5 +371,7 @@ configure(subprojects.findAll { project -> project.subprojects.isEmpty() &&
         !project.pluginManager.hasPlugin('org.springframework.boot') &&
         project.name.indexOf('-example-application') < 0 }) {
     apply from: "${project.rootDir}/publish.gradle"
-    apply from: "${project.rootDir}/deploy.gradle"
 }
+
+// deploy all modules from one shared staging directory as a single Maven Central deployment
+apply from: "${project.rootDir}/deploy.gradle"
