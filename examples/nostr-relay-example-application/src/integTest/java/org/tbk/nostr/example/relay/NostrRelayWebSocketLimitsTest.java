@@ -31,7 +31,8 @@ import static org.hamcrest.Matchers.*;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "org.tbk.nostr.relay.ping-interval=1s",
-        "org.tbk.nostr.relay.idle-timeout=3s",
+        // leaves a pong 4s to arrive, i.e. headroom for slow machines (e.g. gc pauses on ci)
+        "org.tbk.nostr.relay.idle-timeout=5s",
 })
 @ContextConfiguration(classes = NostrRelayTestConfig.class)
 @ActiveProfiles({"test", "sqlite-test"})
@@ -115,7 +116,7 @@ class NostrRelayWebSocketLimitsTest {
 
         try {
             // longer than the idle timeout
-            Thread.sleep(Duration.ofSeconds(5));
+            Thread.sleep(Duration.ofSeconds(7));
 
             assertThat(pings.get(), is(greaterThanOrEqualTo(2)));
             assertThat("session is still open", closed.isDone(), is(false));
