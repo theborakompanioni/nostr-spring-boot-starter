@@ -113,6 +113,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // when the latest message of the relay (or the connection) arrived, see System#nanoTime
     private volatile long lastReceivedNanos = System.nanoTime();
 
+    // why the client gave up, null if it has not
+    private volatile Throwable giveUpCause;
+
     // requests awaiting their answer, in the order they have been issued: resent after a reconnect if written
     private final Queue<Unanswered> unanswered = new ConcurrentLinkedQueue<>();
 
@@ -351,6 +354,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                         }
                     })
                     .next()
+                    // the consumers are completed when the client stops
+                    .switchIfEmpty(Mono.error(this::stoppedException))
                     .doFinally(signal -> unanswered.remove(pending));
         });
     }
@@ -403,6 +408,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     public void giveUp(Throwable cause) {
         log.error("Giving up on relay {}: {}", this.relayUri.getUri(), cause.getMessage());
+        this.giveUpCause = cause;
         stopAsync();
     }
 
@@ -508,7 +514,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
                 closeSubscriptions();
                 closeSession();
-                failHeldRequests(new IllegalStateException("Client has been stopped"));
+                failHeldRequests(stoppedException());
             }).get(remaining(deadline).toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -577,6 +583,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return router.listenForOk(event.getId())
                     .mergeWith(Mono.defer(() -> awaitSent(queue(request, pending))).then(Mono.empty()))
                     .next()
+                    // the consumer is completed when the client stops
+                    .switchIfEmpty(Mono.error(this::stoppedException))
                     .doFinally(signal -> unanswered.remove(pending));
         });
     }
@@ -584,7 +592,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private Mono<Void> awaitSent(CompletableFuture<Void> sent) {
         // requests dropped by a forced stop are never sent
         return Mono.firstWithSignal(Mono.fromFuture(sent, true),
-                        stopped.asMono().then(Mono.error(() -> new IllegalStateException("Client has been stopped"))))
+                        stopped.asMono().then(Mono.error(this::stoppedException)))
                 .publishOn(deliveryScheduler);
     }
 
@@ -667,7 +675,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         try {
             return CompletableFuture.runAsync(task, connectionExecutor);
         } catch (RejectedExecutionException e) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Client has been stopped", e));
+            return CompletableFuture.failedFuture(stoppedException());
         }
     }
 
@@ -763,6 +771,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
             return null;
         });
+    }
+
+    private ClientStoppedException stoppedException() {
+        Throwable cause = this.giveUpCause;
+        return cause == null
+                ? new ClientStoppedException("Client has been stopped", null)
+                : new ClientStoppedException("Client gave up on relay %s".formatted(relayUri.getUri()), cause);
     }
 
     private static Throwable unwrap(Throwable e) {

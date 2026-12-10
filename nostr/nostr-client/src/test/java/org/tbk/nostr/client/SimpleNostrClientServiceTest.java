@@ -1640,14 +1640,14 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
-        void itShouldCompleteEmptyWhenClientStopsBeforeRelayResponds() {
+        void itShouldFailWhenClientStopsBeforeRelayResponds() {
             start();
 
             TestSubscriber<CountResult> count = subscribe(sut.count(request));
             sut.stopAsync().awaitTerminated();
 
-            assertThat(count.isTerminatedComplete(), is(true));
-            assertThat(count.getReceivedOnNext(), is(empty()));
+            await().atMost(Duration.ofSeconds(5)).until(count::isTerminated);
+            assertThat(count.expectTerminalError(), isA(ClientStoppedException.class));
         }
     }
 
@@ -1760,15 +1760,29 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
-        void itShouldCompletePendingSendsOnStop() throws Exception {
+        void itShouldFailPendingSendsOnStop() throws Exception {
             start();
 
             TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
 
             sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
 
-            assertThat(ok.isTerminatedComplete(), is(true));
-            assertThat(ok.getReceivedOnNext(), is(empty()));
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldFailPendingSendsWithCauseWhenGivingUp() {
+            start();
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
+
+            sut.giveUp(new IOException("Relay unreachable"));
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            Throwable error = ok.expectTerminalError();
+            assertThat(error, isA(ClientStoppedException.class));
+            assertThat(error.getCause().getMessage(), is("Relay unreachable"));
         }
 
         @Test

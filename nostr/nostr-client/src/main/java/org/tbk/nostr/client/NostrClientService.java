@@ -68,22 +68,25 @@ public interface NostrClientService {
     Mono<Void> close(SubscriptionId id);
 
     /**
-     * Sends the event on subscription and emits the {@code OK} response of the relay. Completes empty if the client
-     * stops first. Use a timeout.
+     * Sends the event on subscription and emits the {@code OK} response of the relay. While the connection is lost, it
+     * waits for the reconnect; it is sent again if the connection is lost before the relay answered. Ends with a
+     * {@link ClientStoppedException} if the client stops first. Use a timeout.
      */
     Mono<OkResponse> send(Event event);
 
     /**
      * Sends the {@code AUTH} event (NIP-42) on subscription and emits the {@code OK} response of the relay, see
-     * {@link #send(Event)}.
+     * {@link #send(Event)}. Ends with a {@link ConnectionLostException} if the connection is lost before the relay
+     * answered: authenticate again on the new connection.
      */
     Mono<OkResponse> auth(Event event);
 
     /**
      * Sends the {@code COUNT} request (NIP-45) on subscription and emits the count of the relay. Ends with a
-     * {@link SubscriptionClosedException} if the relay refuses it, completes empty if the client stops first. Use a
-     * timeout: relays not supporting NIP-45 might not respond. Use a unique id per request: a late reply to an earlier
-     * request with the same id (e.g. after a timeout) would be taken for the count.
+     * {@link SubscriptionClosedException} if the relay refuses it, with a {@link ClientStoppedException} if the client
+     * stops first. Waits for the reconnect like {@link #send(Event)}. Use a timeout: relays not supporting NIP-45 might
+     * not respond. Use a unique id per request: a late reply to an earlier request with the same id (e.g. after a
+     * timeout) would be taken for the count.
      */
 
     Mono<CountResult> count(CountRequest request);
