@@ -6,7 +6,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.*;
@@ -1660,6 +1662,21 @@ class SimpleNostrClientServiceTest {
             assertThrows(NullPointerException.class, () -> builder.webSocketClient(null));
             assertThrows(NullPointerException.class, () -> builder.onCloseHandler(null));
             assertThrows(NullPointerException.class, () -> builder.deliveryScheduler(null));
+            assertThrows(NullPointerException.class, () -> builder.handshakeHeaders(null));
+        }
+
+        @Test
+        void itShouldSendHandshakeHeadersOnEveryConnect() {
+            WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+            headers.set(HttpHeaders.USER_AGENT, "test-agent");
+            start(b -> b.handshakeHeaders(headers));
+            headers.set(HttpHeaders.USER_AGENT, "changed after build");
+
+            assertThat(client.handshakeHeaders().getFirst(HttpHeaders.USER_AGENT), is("test-agent"));
+
+            sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5));
+            assertThat(client.connectionCount(), is(2));
+            assertThat(client.handshakeHeaders().getFirst(HttpHeaders.USER_AGENT), is("test-agent"));
         }
 
         @Test

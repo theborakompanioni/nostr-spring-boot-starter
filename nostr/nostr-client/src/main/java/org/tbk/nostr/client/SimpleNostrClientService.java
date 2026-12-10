@@ -7,6 +7,7 @@ import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.*;
 import org.springframework.web.socket.client.WebSocketClient;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -92,6 +93,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final Duration shutdownTimeout;
 
+    private final HttpHeaders handshakeHeaders;
+
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
         private final ReqRequest reqRequest;
@@ -152,6 +155,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         this.deliveryScheduler = builder.deliveryScheduler;
         this.shutdownTimeout = builder.shutdownTimeout;
+        this.handshakeHeaders = builder.handshakeHeaders;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
@@ -606,7 +610,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             throw new IllegalStateException("Session is already present");
         }
 
-        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders(HttpHeaders.copyOf(handshakeHeaders));
         this.session = client.execute(textWebSocketHandler, headers, relayUri.getUri())
                 .thenApply(it -> new ConcurrentWebSocketSessionDecorator(it, (int) Duration.ofSeconds(60).toMillis(), 512 * 1024))
                 .get(defaultSocketTimeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -687,6 +691,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private Duration shutdownTimeout = defaultSocketTimeout;
 
+        private HttpHeaders handshakeHeaders = new HttpHeaders();
+
         private Builder(RelayUri relayUri) {
             this.relayUri = requireNonNull(relayUri);
         }
@@ -742,6 +748,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         Builder shutdownTimeout(Duration shutdownTimeout) {
             checkArgument(shutdownTimeout.isPositive(), "shutdownTimeout must be positive");
             this.shutdownTimeout = shutdownTimeout;
+            return this;
+        }
+
+        /**
+         * Headers sent with every handshake, e.g. {@code User-Agent} (defaults to none).
+         */
+        public Builder handshakeHeaders(WebSocketHttpHeaders handshakeHeaders) {
+            this.handshakeHeaders = HttpHeaders.copyOf(requireNonNull(handshakeHeaders));
             return this;
         }
 

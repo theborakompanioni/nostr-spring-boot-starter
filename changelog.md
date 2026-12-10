@@ -151,6 +151,7 @@ API:
 - client: `SubscriptionClosedException` (subscription id, reason and its machine-readable prefix)
 - client: `NostrClientService#count` sends a `COUNT` request (NIP-45)
 - client: `SimpleNostrClientService#builder` (adds `bufferSize`, `deliveryScheduler`); `SlowConsumerException`
+- client: `SimpleNostrClientService.Builder#handshakeHeaders` (e.g. `User-Agent`, defaults to none)
 - the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
   2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since

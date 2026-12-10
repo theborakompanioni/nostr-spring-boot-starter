@@ -36,6 +36,8 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private volatile WebSocketSession session;
 
+    private volatile WebSocketHttpHeaders handshakeHeaders;
+
     private final AtomicBoolean failSends = new AtomicBoolean();
 
     private final AtomicBoolean dropConnectionsOnSend = new AtomicBoolean();
@@ -89,10 +91,18 @@ class FakeWebSocketClient implements WebSocketClient {
             Thread.currentThread().interrupt();
             return CompletableFuture.failedFuture(e);
         }
+        this.handshakeHeaders = headers;
         this.handler = webSocketHandler;
         this.session = newSession(webSocketHandler);
         this.connectionCount.incrementAndGet();
         return CompletableFuture.completedFuture(session);
+    }
+
+    /**
+     * @return the handshake headers of the latest connection attempt
+     */
+    WebSocketHttpHeaders handshakeHeaders() {
+        return handshakeHeaders;
     }
 
     void receive(Response response) {
