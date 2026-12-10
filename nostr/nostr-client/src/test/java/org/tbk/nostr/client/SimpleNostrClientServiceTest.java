@@ -1931,6 +1931,57 @@ class SimpleNostrClientServiceTest {
             assertThat(sentEvents(), containsInAnyOrder(first, second, first, second));
         }
 
+        private final CountRequest countRequest = CountRequest.newBuilder()
+                .setId("q")
+                .addFilters(Filter.newBuilder().setLimit(1).build())
+                .build();
+
+        private long sentCountRequests() {
+            awaitPendingRequests();
+            return client.sentRequests().stream().filter(Request::hasCount).count();
+        }
+
+        @Test
+        void itShouldAuthenticateAndResendCountRefusedWithAuthRequired() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+
+            client.receive(closed("q", authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            assertThat(sentCountRequests(), is(2L));
+
+            client.receive(count("q", 42));
+            assertThat(count.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldPassCountRefusalOnWithoutAuthenticator() {
+            start();
+            client.receive(auth("challenge-1"));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+
+            client.receive(closed("q", authRequired));
+
+            assertThat(count.expectTerminalError(), isA(SubscriptionClosedException.class));
+            assertThat(sentCountRequests(), is(1L));
+        }
+
+        @Test
+        void itShouldSendRefusedCountOnlyOnceMore() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+
+            client.receive(closed("q", authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            awaitPendingRequests();
+            client.receive(closed("q", authRequired));
+
+            assertThat(((SubscriptionClosedException) count.expectTerminalError()).getPrefix(), is("auth-required"));
+            assertThat(sentCountRequests(), is(2L));
+        }
+
         @Test
         void itShouldAnswerChallengeOfTheCurrentConnection() {
             start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));

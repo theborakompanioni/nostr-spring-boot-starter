@@ -387,6 +387,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     public Mono<CountResult> count(CountRequest request) {
         checkRunning();
 
+        return countOnce(request).onErrorResume(e -> e instanceof SubscriptionClosedException closed
+                                                      && isAuthRequired(closed.getReason())
+                ? authenticate().flatMap(accepted -> accepted ? countOnce(request) : Mono.error(e))
+                : Mono.error(e));
+    }
+
+    private Mono<CountResult> countOnce(CountRequest request) {
         SubscriptionId queryId = SubscriptionId.of(request.getId());
         Request countRequest = Request.newBuilder()
                 .setCount(request)
@@ -1152,8 +1159,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * Authenticates (NIP-42) when the relay refuses a request with {@code auth-required:}, answering its latest
-         * challenge, then sends the request once more (defaults to none: the refusal is passed on).
+         * Authenticates (NIP-42) when the relay refuses an event or count with {@code auth-required:}, answering its
+         * latest challenge, then sends the request once more (defaults to none: the refusal is passed on).
          */
         public Builder authenticator(Authenticator authenticator) {
             this.authenticator = requireNonNull(authenticator);
