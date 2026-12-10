@@ -224,8 +224,8 @@ API:
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
   to 2 minutes)
 - client: requests issued while the connection is lost wait for the reconnect and are sent in order (they failed,
-  or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running; requests whose
-  consumer is gone meanwhile (e.g. timed out) are not sent. When the client stops, waiting `send`, `auth` and `count`
+  or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running; held requests
+  are dropped once their consumer is gone (e.g. timed out). When the client stops, waiting `send`, `auth` and `count`
   fail with `ClientStoppedException`, subscriptions complete
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
   they already have with `duplicate:`); an unanswered `AUTH` fails with the new `ConnectionLostException` when the

@@ -9,6 +9,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Routes each response of a relay to the consumers interested in it: consumers of all responses, consumers of a
@@ -80,6 +81,14 @@ final class ResponseRouter {
      */
     void routeToAll(Response response) {
         all.emit(Scope.ALL, response);
+    }
+
+    /**
+     * Routes the response only to the consumers of the subscription listening on behalf of matching owners. A consumer
+     * that is too slow ends on its own.
+     */
+    void routeTo(SubscriptionId id, Predicate<Object> owners, Response response) {
+        bySubscriptionId.emitTo(id, owners, response);
     }
 
     /**

@@ -159,6 +159,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private record HeldRequest(Request request, CompletableFuture<Void> sent, Unanswered unanswered) {
     }
 
+    // the owner of the consumer of a count: counts are told apart from subscriptions with the same id
+    private static final class CountOwner {
+    }
+
     // whether a ping is waiting for the connection thread: at most one is queued
     private final AtomicBoolean pingQueued = new AtomicBoolean();
 
@@ -361,13 +365,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * @return whether the relay accepted the authentication
      */
     private Mono<Boolean> authenticate() {
+        // read before the challenge: an authentication of a newer challenge installed meanwhile is never replaced
+        Authentication existing = authentication.get();
         Challenge challenge = this.latestChallenge;
         WebSocketSession current = this.session;
         if (authenticator == null || challenge == null || current == null
             || !challenge.sessionId().equals(current.getId())) {
             return Mono.just(false);
         }
-        Authentication existing = authentication.get();
         // by value: relays send the same challenge again, e.g. with every refusal
         if (existing != null && existing.challenge().equals(challenge)) {
             return existing.accepted();
@@ -424,7 +429,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             Mono<Response> sendRequest = Mono.defer(() -> awaitSent(queue(countRequest, pending))).then(Mono.empty());
 
             // the consumer is registered before the request is sent, so that the count cannot be missed
-            return router.listen(queryId, new Object())
+            return router.listen(queryId, new CountOwner())
                     .mergeWith(sendRequest)
                     .<CountResult>handle((response, sink) -> {
                         switch (response.getKindCase()) {
@@ -726,6 +731,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             if (request.hasClose()) {
                 // the subscription is not reopened after the reconnect: nothing to close
                 sent.complete(null);
+            } else if (unanswered != null && unanswered.abandoned) {
+                // its consumer is gone already
+                sent.cancel(false);
             } else if (!hold(new HeldRequest(request, sent, unanswered))) {
                 sent.completeExceptionally(stoppedException());
             }
@@ -856,8 +864,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
             ctx.authenticating = true;
         }
-        // consumers of all responses see the CLOSED now, the subscription only if authenticating fails
+        // consumers of all responses and counts with the same id see the CLOSED now (it may refuse a count: counts
+        // authenticate themselves), the subscription only if authenticating fails
         router.routeToAll(closedResponse);
+        router.routeTo(id, owner -> owner instanceof CountOwner, closedResponse);
         WebSocketSession refusing = this.session;
         authenticate().subscribe(accepted -> {
             if (refusing == null || refusing != this.session || !refusing.isOpen()) {

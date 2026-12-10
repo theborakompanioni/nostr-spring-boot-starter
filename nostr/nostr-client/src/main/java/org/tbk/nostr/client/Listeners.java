@@ -68,7 +68,7 @@ final class Listeners<K> {
      * @return {@code false} if a consumer overflowed (it has been terminated and removed)
      */
     boolean emit(K key, Response response) {
-        return emit(key, owner -> true, response);
+        return emitTo(key, owner -> true, response);
     }
 
     /**
@@ -77,10 +77,15 @@ final class Listeners<K> {
      * @return {@code false} if a consumer overflowed (it has been terminated and removed)
      */
     boolean emitExceptOtherOwners(K key, Object owner, Response response) {
-        return emit(key, it -> it == owner || it == noOwner, response);
+        return emitTo(key, it -> it == owner || it == noOwner, response);
     }
 
-    private boolean emit(K key, Predicate<Object> owners, Response response) {
+    /**
+     * Emits to the consumers of matching owners only.
+     *
+     * @return {@code false} if a consumer overflowed (it has been terminated and removed)
+     */
+    boolean emitTo(K key, Predicate<Object> owners, Response response) {
         Set<Registration> keyRegistrations = registrations.get(key);
         if (keyRegistrations == null) {
             return true;

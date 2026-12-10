@@ -1526,12 +1526,16 @@ class SimpleNostrClientServiceTest {
 
         @Test
         void itShouldKeepConnectionWhileRelayAnswersPings() {
-            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50))
+                    .heartbeatTimeout(Duration.ofMillis(200))
+                    .onCloseHandler((service, status) -> lost.add(status)));
 
-            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 5);
+            // well beyond the timeout
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 15);
 
+            assertThat(lost, is(empty()));
             assertThat(client.isConnected(), is(true));
-            assertThat(client.connectionCount(), is(1));
         }
 
         @Test
@@ -1563,15 +1567,17 @@ class SimpleNostrClientServiceTest {
 
         @Test
         void itShouldKeepConnectionWhenHeartbeatTimeoutIsDisabled() {
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
             start(b -> b.heartbeatInterval(Duration.ofMillis(50))
                     .heartbeatTimeout(Duration.ofMillis(200))
-                    .disableHeartbeatTimeout());
+                    .disableHeartbeatTimeout()
+                    .onCloseHandler((service, status) -> lost.add(status)));
             client.ignorePings();
             await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 0);
 
             // well beyond the timeout set before disabling it
             await().during(Duration.ofMillis(600)).atMost(Duration.ofSeconds(2)).until(client::isConnected);
-            assertThat(client.connectionCount(), is(1));
+            assertThat(lost, is(empty()));
         }
 
         @Test
@@ -2271,6 +2277,21 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldPassRefusalOnToCountWithTheIdOfASubscription() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            subscribe(sut.subscribe(req("q"), keepOpen()));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+
+            // the relay may refuse either request with the same id
+            client.receive(closed("q", authRequired));
+            client.receive(ok(sentAuthEvent(0), false, "restricted: not on the allowlist"));
+
+            await().atMost(Duration.ofSeconds(5)).until(count::isTerminated);
+            assertThat(count.expectTerminalError(), isA(SubscriptionClosedException.class));
+        }
+
+        @Test
         void itShouldFailOnTheDeliverySchedulerWhenClientStopsWhileAuthenticating() throws Exception {
             reactor.core.scheduler.Scheduler scheduler = Schedulers.newSingle("delivery-test");
             try {
@@ -2515,6 +2536,25 @@ class SimpleNostrClientServiceTest {
 
             await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
             assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldNotHoldRequestWhoseConsumerIsGoneBeforeTheConnectionThreadTakesIt() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler));
+            // keeps the connection thread busy
+            client.stallNextSend();
+            sut.send(note("blocks on writing")).subscribe(it -> {
+            }, e -> {
+            });
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            // e.g. timed out while waiting for the connection thread
+            sut.send(note("GM")).subscribe().dispose();
+            client.resumeSends();
+            awaitPendingRequests();
+
+            assertThat(sut.heldRequestCount(), is(0));
         }
 
         @Test
