@@ -27,7 +27,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 
 class ReconnectOnCloseTest {
 
-    private static final DoubleSupplier noJitter = () -> 1.0;
+    private static final DoubleSupplier fullDelay = () -> 1.0;
 
     private final NostrClientService service = mock(NostrClientService.class);
 
@@ -37,7 +37,7 @@ class ReconnectOnCloseTest {
     void itShouldReconnectWithConfiguredDelay() {
         List<Duration> delays = reconnectDelays(1);
 
-        handler(Duration.ofMillis(10), Duration.ofSeconds(1), noJitter).doOnClose(service, CloseStatus.GOING_AWAY);
+        handler(Duration.ofMillis(10), Duration.ofSeconds(1), fullDelay).doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, contains(Duration.ofMillis(10)));
     }
@@ -46,7 +46,7 @@ class ReconnectOnCloseTest {
     void itShouldDoubleDelayOnFailedReconnectsUpToMaxDelay() {
         List<Duration> delays = reconnectDelays(5);
 
-        handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter).doOnClose(service, CloseStatus.GOING_AWAY);
+        handler(Duration.ofMillis(10), Duration.ofMillis(50), fullDelay).doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, contains(
                 Duration.ofMillis(10),
@@ -61,7 +61,7 @@ class ReconnectOnCloseTest {
     void itShouldGiveUpWithLastErrorAfterMaxAttempts() {
         List<Duration> delays = reconnectDelays(Integer.MAX_VALUE);
 
-        new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 3, clock, noJitter)
+        new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 3, clock, fullDelay)
                 .doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, hasSize(3));
@@ -71,7 +71,7 @@ class ReconnectOnCloseTest {
     @Test
     void itShouldCountAttemptsPerLostConnection() {
         List<Duration> delays = reconnectDelays(2);
-        ReconnectOnClose sut = new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 2, clock, noJitter);
+        ReconnectOnClose sut = new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 2, clock, fullDelay);
 
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
@@ -93,7 +93,7 @@ class ReconnectOnCloseTest {
             return Mono.just(false);
         });
 
-        handler(Duration.ofMillis(10), Duration.ofSeconds(1), noJitter).doOnClose(service, CloseStatus.GOING_AWAY);
+        handler(Duration.ofMillis(10), Duration.ofSeconds(1), fullDelay).doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, contains(Duration.ofMillis(10)));
     }
@@ -101,7 +101,7 @@ class ReconnectOnCloseTest {
     @Test
     void itShouldKeepBackingOffWhenConnectionIsLostSoonAfterReconnecting() {
         List<Duration> delays = reconnectDelays(1);
-        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter);
+        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), fullDelay);
 
         // the relay accepts every connection and drops it right away
         for (int i = 0; i < 5; i++) {
@@ -121,7 +121,7 @@ class ReconnectOnCloseTest {
     @Test
     void itShouldResetDelayWhenConnectionHasBeenStableForMaxDelay() {
         List<Duration> delays = reconnectDelays(1);
-        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter);
+        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), fullDelay);
 
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
@@ -140,7 +140,7 @@ class ReconnectOnCloseTest {
     @Test
     void itShouldNotResetDelayBeforeConnectionHasBeenStableForMaxDelay() {
         List<Duration> delays = reconnectDelays(1);
-        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter);
+        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), fullDelay);
 
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
         clock.advance(Duration.ofMillis(49));
@@ -159,7 +159,7 @@ class ReconnectOnCloseTest {
             attempts.add(attempt);
             return attempt.asMono();
         });
-        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter);
+        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), fullDelay);
 
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
         // the new connection is lost before its reconnect reports success
@@ -175,10 +175,10 @@ class ReconnectOnCloseTest {
     @Test
     void itShouldJitterDelaysBetweenHalfAndFullDelay() {
         List<Duration> delays = reconnectDelays(3);
-        double[] randoms = {0.0, 0.5, 0.999};
+        double[] jitters = {0.0, 0.5, 0.999};
         int[] next = {0};
 
-        handler(Duration.ofMillis(100), Duration.ofSeconds(1), () -> randoms[next[0]++])
+        handler(Duration.ofMillis(100), Duration.ofSeconds(1), () -> jitters[next[0]++])
                 .doOnClose(service, CloseStatus.GOING_AWAY);
 
         // the backoff doubles regardless of the jitter: 100ms, 200ms, 400ms
@@ -218,8 +218,8 @@ class ReconnectOnCloseTest {
         assertThat(delays.get(2), greaterThanOrEqualTo(Duration.ofSeconds(150)));
     }
 
-    private ReconnectOnClose handler(Duration delay, Duration maxDelay, DoubleSupplier random) {
-        return new ReconnectOnClose(delay, maxDelay, clock, random);
+    private ReconnectOnClose handler(Duration delay, Duration maxDelay, DoubleSupplier jitter) {
+        return new ReconnectOnClose(delay, maxDelay, clock, jitter);
     }
 
     /**

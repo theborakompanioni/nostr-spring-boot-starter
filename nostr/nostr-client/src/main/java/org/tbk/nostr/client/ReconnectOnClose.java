@@ -23,19 +23,14 @@ public class ReconnectOnClose implements OnCloseHandler {
 
     private static final Duration defaultMaxDelay = Duration.ofMinutes(2);
 
-    private final Duration delay;
-
     private final Duration maxDelay;
 
     private final int maxAttempts;
 
     private final Clock clock;
 
-    // in [0, 1]
-    private final DoubleSupplier random;
-
     // guarded by this
-    private Duration nextDelay;
+    private final Backoff backoff;
 
     // guarded by this: when the last reconnect succeeded, null if the connection has been lost since
     private Instant reconnectedAt;
@@ -65,34 +60,31 @@ public class ReconnectOnClose implements OnCloseHandler {
         this(delay, maxDelay, maxAttempts, Clock.systemUTC(), () -> ThreadLocalRandom.current().nextDouble());
     }
 
-    ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, @NonNull Clock clock, @NonNull DoubleSupplier random) {
-        this(delay, maxDelay, Integer.MAX_VALUE, clock, random);
+    ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, @NonNull Clock clock, @NonNull DoubleSupplier jitter) {
+        this(delay, maxDelay, Integer.MAX_VALUE, clock, jitter);
     }
 
-    ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, int maxAttempts, @NonNull Clock clock, @NonNull DoubleSupplier random) {
-        checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
+    ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, int maxAttempts, @NonNull Clock clock, @NonNull DoubleSupplier jitter) {
         checkArgument(maxAttempts > 0, "maxAttempts must be positive");
-        this.delay = delay;
+        this.backoff = new Backoff(delay, maxDelay, jitter);
         this.maxDelay = maxDelay;
         this.maxAttempts = maxAttempts;
         this.clock = clock;
-        this.random = random;
-        this.nextDelay = delay;
     }
 
     @Override
     public void doOnClose(NostrClientService service, CloseStatus closeStatus) {
         long loss;
-        Duration backoff;
+        Duration delay;
         synchronized (this) {
             loss = ++losses;
-            backoff = nextDelayAfterConnectionLoss();
+            delay = nextDelayAfterConnectionLoss();
         }
-        scheduleReconnect(service, loss, backoff, 1);
+        scheduleReconnect(service, loss, delay, 1);
     }
 
-    private void scheduleReconnect(NostrClientService service, long loss, Duration backoff, int attempt) {
-        service.reconnect(jittered(backoff))
+    private void scheduleReconnect(NostrClientService service, long loss, Duration delay, int attempt) {
+        service.reconnect(delay)
                 .subscribe(success -> {
                     log.info("Reconnect attempt returned: {}", success);
                     if (success) {
@@ -104,7 +96,7 @@ public class ReconnectOnClose implements OnCloseHandler {
                     if (attempt >= maxAttempts) {
                         service.giveUp(e);
                     } else {
-                        scheduleReconnect(service, loss, advanceDelay(), attempt + 1);
+                        scheduleReconnect(service, loss, nextDelay(), attempt + 1);
                     }
                 });
     }
@@ -112,10 +104,10 @@ public class ReconnectOnClose implements OnCloseHandler {
     private synchronized Duration nextDelayAfterConnectionLoss() {
         boolean stable = reconnectedAt != null && !clock.instant().isBefore(reconnectedAt.plus(maxDelay));
         if (stable) {
-            nextDelay = delay;
+            backoff.reset();
         }
         reconnectedAt = null;
-        return advanceDelay();
+        return backoff.nextDelay();
     }
 
     private synchronized void onReconnected(long loss) {
@@ -125,19 +117,7 @@ public class ReconnectOnClose implements OnCloseHandler {
         }
     }
 
-
-    /**
-     * @return the current delay, doubling the delay of the next attempt (up to {@code maxDelay})
-     */
-    private synchronized Duration advanceDelay() {
-        Duration current = nextDelay;
-        Duration doubled = current.multipliedBy(2);
-        nextDelay = doubled.compareTo(maxDelay) > 0 ? maxDelay : doubled;
-        return current;
-    }
-
-    private Duration jittered(Duration backoff) {
-        long half = backoff.toNanos() / 2;
-        return Duration.ofNanos(half + (long) (random.getAsDouble() * (backoff.toNanos() - half)));
+    private synchronized Duration nextDelay() {
+        return backoff.nextDelay();
     }
 }
