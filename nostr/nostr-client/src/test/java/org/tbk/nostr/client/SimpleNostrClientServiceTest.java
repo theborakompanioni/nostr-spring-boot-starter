@@ -1055,7 +1055,27 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseConnectionAndFailPendingRequestsWhenStopIsForced() throws Exception {
+            start(b -> b.shutdownTimeout(Duration.ofMillis(500)));
+            client.stallSends();
+            try {
+                sut.send(note("blocks the connection thread")).subscribe();
+                TestSubscriber<Void> close = TestSubscriber.create();
+                sut.close(SubscriptionId.of("a")).subscribe(close);
+
+                sut.stopAsync().awaitTerminated(10, TimeUnit.SECONDS);
+
+                await().atMost(Duration.ofSeconds(5)).until(close::isTerminated);
+                assertThat(close.expectTerminalError(), isA(IllegalStateException.class));
+                assertThat("the connection is closed", client.isConnected(), is(false));
+            } finally {
+                client.resumeSends();
+            }
+        }
+
+        @Test
         void itShouldSendReqAndRegisterSubscription() {
+
 
 
             start();

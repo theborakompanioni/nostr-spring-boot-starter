@@ -86,7 +86,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final Sinks.Empty<Void> stopping = Sinks.empty();
 
+    private final Sinks.Empty<Void> stopped = Sinks.empty();
+
     private final reactor.core.scheduler.Scheduler deliveryScheduler;
+
+    private final Duration shutdownTimeout;
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
@@ -147,6 +151,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.heartbeatScheduler = Scheduler.newFixedDelaySchedule(builder.heartbeatInterval, builder.heartbeatInterval);
 
         this.deliveryScheduler = builder.deliveryScheduler;
+        this.shutdownTimeout = builder.shutdownTimeout;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
@@ -224,7 +229,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 sent = queue(closeRequest(id));
             }
             router.completeExceptOtherOwners(id, ctx);
-            return Mono.fromFuture(sent, true).publishOn(deliveryScheduler);
+            return awaitSent(sent);
         });
     }
 
@@ -341,7 +346,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
                 closeSubscriptions();
                 closeSession();
-            }).get(2 * defaultSocketTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            }).get(shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("Interrupted while closing the connection to relay {}", this.relayUri.getUri());
@@ -351,10 +356,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         router.completeAll();
 
-        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.connectionExecutor, Duration.ofSeconds(60));
+        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.connectionExecutor, shutdownTimeout);
         if (!success) {
             log.warn("Could not cleanly shutdown connection executor");
         }
+        // the teardown did not run if the connection thread was blocked, e.g. by a write
+        closeSession();
+        stopped.tryEmitEmpty();
     }
 
     private static ScheduledExecutorService newConnectionExecutor(String serviceId) {
@@ -400,9 +408,16 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * Queues the request on subscription; it is sent even if the consumer cancels in the meantime.
      */
     private Mono<Void> sendInOrder(Request request) {
-        return Mono.defer(() -> Mono.fromFuture(queue(request), true))
+        return Mono.defer(() -> awaitSent(queue(request)));
+    }
+
+    private Mono<Void> awaitSent(CompletableFuture<Void> sent) {
+        // requests dropped by a forced stop are never sent
+        return Mono.firstWithSignal(Mono.fromFuture(sent, true),
+                        stopped.asMono().then(Mono.error(() -> new IllegalStateException("Client has been stopped"))))
                 .publishOn(deliveryScheduler);
     }
+
 
     private CompletableFuture<Void> queue(Request request) {
         return queue(() -> send(request));
@@ -670,6 +685,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private reactor.core.scheduler.Scheduler deliveryScheduler = Schedulers.boundedElastic();
 
+        private Duration shutdownTimeout = defaultSocketTimeout;
+
         private Builder(RelayUri relayUri) {
             this.relayUri = requireNonNull(relayUri);
         }
@@ -719,7 +736,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return this;
         }
 
+        /**
+         * How long stopping waits for the connection thread, e.g. for a blocked write, before forcing it.
+         */
+        Builder shutdownTimeout(Duration shutdownTimeout) {
+            checkArgument(shutdownTimeout.isPositive(), "shutdownTimeout must be positive");
+            this.shutdownTimeout = shutdownTimeout;
+            return this;
+        }
+
         public SimpleNostrClientService build() {
+
             return new SimpleNostrClientService(this);
         }
     }
