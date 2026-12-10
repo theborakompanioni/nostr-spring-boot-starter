@@ -1663,6 +1663,7 @@ class SimpleNostrClientServiceTest {
             assertThrows(NullPointerException.class, () -> builder.onCloseHandler(null));
             assertThrows(NullPointerException.class, () -> builder.deliveryScheduler(null));
             assertThrows(NullPointerException.class, () -> builder.handshakeHeaders(null));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
         }
 
         @Test
@@ -1677,6 +1678,21 @@ class SimpleNostrClientServiceTest {
             sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5));
             assertThat(client.connectionCount(), is(2));
             assertThat(client.handshakeHeaders().getFirst(HttpHeaders.USER_AGENT), is("test-agent"));
+        }
+
+        @Test
+        void itShouldFailToStartWhenConnectTimesOut() {
+            client.neverConnect();
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectTimeout(Duration.ofMillis(200))
+                    .build();
+
+            service.startAsync();
+
+            assertThrows(IllegalStateException.class, () -> service.awaitRunning(5, TimeUnit.SECONDS));
+            assertThat(service.failureCause(), isA(java.util.concurrent.TimeoutException.class));
         }
 
         @Test

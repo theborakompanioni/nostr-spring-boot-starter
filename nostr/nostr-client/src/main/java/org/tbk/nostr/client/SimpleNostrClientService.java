@@ -56,6 +56,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      */
     public static final int defaultBufferSize = 4096;
 
+    /**
+     * The default time opening a connection may take, see {@link Builder#connectTimeout(Duration)}.
+     */
+    public static final Duration defaultConnectTimeout = Duration.ofSeconds(60);
+
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
     private final ScheduledExecutorService connectionExecutor = newConnectionExecutor(serviceId);
@@ -94,6 +99,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final Duration shutdownTimeout;
 
     private final HttpHeaders handshakeHeaders;
+
+    private final Duration connectTimeout;
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
@@ -156,6 +163,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.deliveryScheduler = builder.deliveryScheduler;
         this.shutdownTimeout = builder.shutdownTimeout;
         this.handshakeHeaders = builder.handshakeHeaders;
+        this.connectTimeout = builder.connectTimeout;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
@@ -613,7 +621,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders(HttpHeaders.copyOf(handshakeHeaders));
         this.session = client.execute(textWebSocketHandler, headers, relayUri.getUri())
                 .thenApply(it -> new ConcurrentWebSocketSessionDecorator(it, (int) Duration.ofSeconds(60).toMillis(), 512 * 1024))
-                .get(defaultSocketTimeout.toMillis(), TimeUnit.MILLISECONDS);
+                .get(connectTimeout.toMillis(), TimeUnit.MILLISECONDS);
 
         log.info("Successfully connected to relay {}", relayUri.getUri());
     }
@@ -693,6 +701,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private HttpHeaders handshakeHeaders = new HttpHeaders();
 
+        private Duration connectTimeout = defaultConnectTimeout;
+
         private Builder(RelayUri relayUri) {
             this.relayUri = requireNonNull(relayUri);
         }
@@ -756,6 +766,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          */
         public Builder handshakeHeaders(WebSocketHttpHeaders handshakeHeaders) {
             this.handshakeHeaders = HttpHeaders.copyOf(requireNonNull(handshakeHeaders));
+            return this;
+        }
+
+        /**
+         * How long opening a connection may take (defaults to {@link #defaultConnectTimeout}).
+         */
+        public Builder connectTimeout(Duration connectTimeout) {
+            checkArgument(connectTimeout.isPositive(), "connectTimeout must be positive");
+            this.connectTimeout = connectTimeout;
             return this;
         }
 

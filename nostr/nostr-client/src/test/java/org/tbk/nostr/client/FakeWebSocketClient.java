@@ -70,6 +70,15 @@ class FakeWebSocketClient implements WebSocketClient {
         return connecting;
     }
 
+    private final AtomicBoolean neverConnect = new AtomicBoolean();
+
+    /**
+     * Lets connection attempts never complete, e.g. like an unresponsive relay.
+     */
+    void neverConnect() {
+        neverConnect.set(true);
+    }
+
     void resumeConnect() {
         stalledConnect.countDown();
     }
@@ -92,6 +101,9 @@ class FakeWebSocketClient implements WebSocketClient {
             return CompletableFuture.failedFuture(e);
         }
         this.handshakeHeaders = headers;
+        if (neverConnect.get()) {
+            return new CompletableFuture<>();
+        }
         this.handler = webSocketHandler;
         this.session = newSession(webSocketHandler);
         this.connectionCount.incrementAndGet();
