@@ -1773,8 +1773,6 @@ class SimpleNostrClientServiceTest {
             assertThrows(NullPointerException.class, () -> builder.deliveryScheduler(null));
             assertThrows(NullPointerException.class, () -> builder.handshakeHeaders(null));
             assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
-            assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ZERO));
-            assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ofDays(30)));
             assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(0, Duration.ZERO, Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ZERO, Duration.ofSeconds(1)));
@@ -1893,13 +1891,6 @@ class SimpleNostrClientServiceTest {
             client.completePendingConnect();
 
             await().atMost(Duration.ofSeconds(5)).until(() -> !client.isConnected());
-        }
-
-        @Test
-        void itShouldLimitSendTime() {
-            start(b -> b.sendTimeout(Duration.ofMillis(1500)));
-
-            assertThat(((ConcurrentWebSocketSessionDecorator) sut.getSession()).getSendTimeLimit(), is(1500));
         }
 
         @Test

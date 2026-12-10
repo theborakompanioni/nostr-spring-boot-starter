@@ -153,7 +153,6 @@ API:
 - client: `SimpleNostrClientService#builder` (adds `bufferSize`, `deliveryScheduler`); `SlowConsumerException`
 - client: `SimpleNostrClientService.Builder#handshakeHeaders` (e.g. `User-Agent`, defaults to none)
 - client: `SimpleNostrClientService.Builder#connectTimeout` (defaults to 60 seconds)
-- client: `SimpleNostrClientService.Builder#sendTimeout` (defaults to 60 seconds)
 - client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
 - client: `ReconnectOnClose` takes an optional `maxAttempts` per lost connection (unlimited by default); then it
   calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`

@@ -60,10 +60,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      */
     public static final Duration defaultConnectTimeout = Duration.ofSeconds(60);
 
-    /**
-     * The default time sending a message may take, see {@link Builder#sendTimeout(Duration)}.
-     */
-    public static final Duration defaultSendTimeout = Duration.ofSeconds(60);
 
     /**
      * The default time stopping may take, see {@link Builder#shutdownTimeout(Duration)}.
@@ -116,8 +112,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final HttpHeaders handshakeHeaders;
 
     private final Duration connectTimeout;
-
-    private final Duration sendTimeout;
 
     private final int connectAttempts;
 
@@ -187,7 +181,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.shutdownTimeout = builder.shutdownTimeout;
         this.handshakeHeaders = builder.handshakeHeaders;
         this.connectTimeout = builder.connectTimeout;
-        this.sendTimeout = builder.sendTimeout;
         this.connectAttempts = builder.connectAttempts;
         this.connectRetryDelay = builder.connectRetryDelay;
         this.connectRetryMaxDelay = builder.connectRetryMaxDelay;
@@ -732,7 +725,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             connecting.thenAccept(SimpleNostrClientService::closeAbandonedSession);
             return false;
         }
-        this.session = new ConcurrentWebSocketSessionDecorator(connecting.get(), (int) sendTimeout.toMillis(), 512 * 1024);
+        this.session = new ConcurrentWebSocketSessionDecorator(connecting.get(), (int) Duration.ofSeconds(60).toMillis(), 512 * 1024);
 
         log.info("Successfully connected to relay {}", relayUri.getUri());
         return true;
@@ -829,8 +822,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private Duration connectTimeout = defaultConnectTimeout;
 
-        private Duration sendTimeout = defaultSendTimeout;
-
         private int connectAttempts = 1;
 
         private Duration connectRetryDelay = Duration.ofSeconds(1);
@@ -910,18 +901,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         public Builder connectTimeout(Duration connectTimeout) {
             checkArgument(connectTimeout.isPositive(), "connectTimeout must be positive");
             this.connectTimeout = connectTimeout;
-            return this;
-        }
-
-        /**
-         * How long sending a message may block before a further send closes the connection (defaults to
-         * {@link #defaultSendTimeout}).
-         */
-        public Builder sendTimeout(Duration sendTimeout) {
-            checkArgument(sendTimeout.isPositive(), "sendTimeout must be positive");
-            checkArgument(sendTimeout.toMillis() <= Integer.MAX_VALUE, "sendTimeout must be at most %s ms",
-                    Integer.MAX_VALUE);
-            this.sendTimeout = sendTimeout;
             return this;
         }
 
