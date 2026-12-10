@@ -1058,6 +1058,21 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseConnectionOfReconnectCompletingAfterStopIsForced() throws Exception {
+            start(b -> b.shutdownTimeout(Duration.ofMillis(300)));
+            CountDownLatch connecting = client.stallNextConnectUninterruptibly();
+            sut.reconnect(Duration.ZERO).subscribe(it -> {
+            }, e -> {
+            });
+            assertThat(connecting.await(5, TimeUnit.SECONDS), is(true));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+            client.resumeConnect();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectionCount() == 2 && !client.isConnected());
+        }
+
+        @Test
         void itShouldCloseConnectionAndFailPendingRequestsWhenStopIsForced() throws Exception {
             start(b -> b.shutdownTimeout(Duration.ofMillis(500)));
             client.stallSends();
@@ -1074,6 +1089,27 @@ class SimpleNostrClientServiceTest {
             } finally {
                 client.resumeSends();
             }
+        }
+
+        @Test
+        void itShouldStopWithinShutdownTimeoutWhenConnectionThreadIsBlocked() throws Exception {
+            Duration shutdownTimeout = Duration.ofSeconds(2);
+            start(b -> b.shutdownTimeout(shutdownTimeout));
+            client.stallSends();
+            sut.send(note("blocks the connection thread")).subscribe();
+
+            long startedAt = System.nanoTime();
+            sut.stopAsync().awaitTerminated(10, TimeUnit.SECONDS);
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+
+            assertThat(elapsed, lessThan(shutdownTimeout.plusMillis(500)));
+        }
+
+        @Test
+        void itShouldStopWithinTenSecondsByDefault() {
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+
+            assertThat(service.getShutdownTimeout(), is(Duration.ofSeconds(10)));
         }
 
         @Test
@@ -1667,6 +1703,7 @@ class SimpleNostrClientServiceTest {
             assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ofDays(30)));
+            assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(Duration.ZERO));
         }
 
         @Test

@@ -44,8 +44,6 @@ import static java.util.Objects.requireNonNull;
  */
 @Slf4j
 public class SimpleNostrClientService extends AbstractScheduledService implements NostrClientService {
-    private static final Duration defaultSocketTimeout = Duration.ofSeconds(60);
-
     // of texts in log messages that might contain parts of the messages of the relay
     private static final int maxLoggedLength = 256;
 
@@ -65,6 +63,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * The default time sending a message may take, see {@link Builder#sendTimeout(Duration)}.
      */
     public static final Duration defaultSendTimeout = Duration.ofSeconds(60);
+
+    /**
+     * The default time stopping may take, see {@link Builder#shutdownTimeout(Duration)}.
+     */
+    public static final Duration defaultShutdownTimeout = Duration.ofSeconds(10);
 
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
@@ -315,6 +318,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
             closeSession();
             openSession();
+            if (state() != State.RUNNING) {
+                // stopping may have been forced meanwhile: then its teardown missed this connection
+                closeSession();
+                return false;
+            }
             try {
                 resubscribe();
                 establishSession();
@@ -359,6 +367,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     protected void shutDown() {
         stopping.tryEmitEmpty();
+        long deadline = System.nanoTime() + shutdownTimeout.toNanos();
 
         // on the connection thread, after a reconnect in progress: no connection is left open
         try {
@@ -366,7 +375,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
                 closeSubscriptions();
                 closeSession();
-            }).get(shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            }).get(remaining(deadline).toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("Interrupted while closing the connection to relay {}", this.relayUri.getUri());
@@ -376,13 +385,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         router.completeAll();
 
-        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.connectionExecutor, shutdownTimeout);
+        boolean success = MoreExecutors.shutdownAndAwaitTermination(this.connectionExecutor, remaining(deadline));
         if (!success) {
             log.warn("Could not cleanly shutdown connection executor");
         }
         // the teardown did not run if the connection thread was blocked, e.g. by a write
         closeSession();
         stopped.tryEmitEmpty();
+    }
+
+    private static Duration remaining(long deadline) {
+        return Duration.ofNanos(Math.max(0, deadline - System.nanoTime()));
     }
 
     private static ScheduledExecutorService newConnectionExecutor(String serviceId) {
@@ -682,6 +695,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     @VisibleForTesting
+    Duration getShutdownTimeout() {
+        return this.shutdownTimeout;
+    }
+
+    @VisibleForTesting
     WebSocketSession getSession() {
         return this.session;
     }
@@ -705,7 +723,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private reactor.core.scheduler.Scheduler deliveryScheduler = Schedulers.boundedElastic();
 
-        private Duration shutdownTimeout = defaultSocketTimeout;
+        private Duration shutdownTimeout = defaultShutdownTimeout;
 
         private HttpHeaders handshakeHeaders = new HttpHeaders();
 
@@ -763,9 +781,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * How long stopping waits for the connection thread, e.g. for a blocked write, before forcing it.
+         * How long stopping may take (defaults to {@link #defaultShutdownTimeout}): then the connection is closed and
+         * requests not sent fail, e.g. if a write is blocked.
          */
-        Builder shutdownTimeout(Duration shutdownTimeout) {
+        public Builder shutdownTimeout(Duration shutdownTimeout) {
             checkArgument(shutdownTimeout.isPositive(), "shutdownTimeout must be positive");
             this.shutdownTimeout = shutdownTimeout;
             return this;

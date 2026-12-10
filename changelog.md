@@ -154,6 +154,7 @@ API:
 - client: `SimpleNostrClientService.Builder#handshakeHeaders` (e.g. `User-Agent`, defaults to none)
 - client: `SimpleNostrClientService.Builder#connectTimeout` (defaults to 60 seconds)
 - client: `SimpleNostrClientService.Builder#sendTimeout` (defaults to 60 seconds)
+- client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
 - the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
   2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since
@@ -201,6 +202,10 @@ API:
 - relay-core: large responses (e.g. many stored events of a `REQ`) are sent in batches while the message is handled
   (the handling thread waits while more than 1 MiB is buffered), instead of buffering all responses in memory till
   the message has been handled; other responses (e.g. `OK`) are still sent after all interceptors have been invoked
+
+### Changed
+- client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
+  to 2 minutes)
 
 ## [0.6.0] - 2026-09-09
 ### Changed

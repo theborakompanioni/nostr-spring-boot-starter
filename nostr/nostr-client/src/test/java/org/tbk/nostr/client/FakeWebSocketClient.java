@@ -65,6 +65,7 @@ class FakeWebSocketClient implements WebSocketClient {
      * @return a latch released when the attempt has started
      */
     CountDownLatch stallNextConnect() {
+        ignoreInterrupts = false;
         stalledConnect = new CountDownLatch(1);
         connecting = new CountDownLatch(1);
         return connecting;
@@ -77,6 +78,17 @@ class FakeWebSocketClient implements WebSocketClient {
      */
     void neverConnect() {
         neverConnect.set(true);
+    }
+
+    private volatile boolean ignoreInterrupts;
+
+    /**
+     * Like {@link #stallNextConnect()}, but the attempt ignores interrupts, e.g. like a connect just completing.
+     */
+    CountDownLatch stallNextConnectUninterruptibly() {
+        CountDownLatch latch = stallNextConnect();
+        ignoreInterrupts = true;
+        return latch;
     }
 
     void resumeConnect() {
@@ -95,7 +107,11 @@ class FakeWebSocketClient implements WebSocketClient {
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, WebSocketHttpHeaders headers, URI uri) {
         connecting.countDown();
         try {
-            stalledConnect.await();
+            if (ignoreInterrupts) {
+                com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly(stalledConnect);
+            } else {
+                stalledConnect.await();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return CompletableFuture.failedFuture(e);
