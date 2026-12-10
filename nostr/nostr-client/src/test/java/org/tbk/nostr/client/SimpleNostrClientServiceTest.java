@@ -741,6 +741,30 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseReplacingSubscriptionOnRelayWhenEndedByClosedOfReplacedOne() {
+            start();
+            subscribe(sut.subscribe(req("x"), keepOpen()));
+
+            client.stallNextSend();
+            sut.close(SubscriptionId.of("y")).subscribe(); // keeps the connection thread busy
+            TestSubscriber<Response> replacing = TestSubscriber.create();
+            sut.subscribe(reqForKind("x", 7), keepOpen()).subscribe(replacing); // its REQ is still queued
+            // the relay closes the replaced subscription: cannot be told apart from closing the replacing one
+            client.receive(closed("x", "error: for the replaced subscription"));
+            client.resumeSends();
+            sut.awaitPendingRequests();
+
+            assertThat(replacing.isTerminatedComplete(), is(true));
+            assertThat(sut.getSubscriptions().keySet(), not(hasItem(SubscriptionId.of("x"))));
+            // the relay received the REQ of the replacing subscription afterwards: it is closed, not left open
+            List<Request.KindCase> requests = client.sentRequests().stream()
+                    .filter(it -> it.hasReq() ? it.getReq().getId().equals("x") : it.hasClose() && it.getClose().getId().equals("x"))
+                    .map(Request::getKindCase)
+                    .toList();
+            assertThat(requests, contains(Request.KindCase.REQ, Request.KindCase.REQ, Request.KindCase.CLOSE));
+        }
+
+        @Test
         void itShouldReplaceSubscriptionWhenSubscribingToTheSameFluxAgain() {
             start();
 

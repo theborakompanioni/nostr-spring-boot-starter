@@ -97,6 +97,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // whether its REQ has been sent: only accessed by the connection thread
         private boolean requested;
 
+        // whether it replaced a subscription with the same id: guarded by subscriptionLock
+        private boolean replacing;
+
         private SubscriptionContext(@NonNull ReqRequest reqRequest, @NonNull SubscribeOptions options) {
             this.reqRequest = reqRequest;
             this.options = options;
@@ -431,7 +434,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void onResponse(Response response) {
         Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
         // the relay ended the subscription (removed before it is routed: it does not expect a CLOSE message)
-        SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(subscriptions::remove).orElse(null) : null;
+        SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(this::onClosedByRelay).orElse(null) : null;
 
         router.route(response);
 
@@ -448,6 +451,25 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 }
             }
         });
+    }
+
+    /**
+     * The relay does not expect a CLOSE for a subscription it closed. But if the subscription replaced another one
+     * with the same id, the CLOSED might be meant for the replaced one, received by the relay before the REQ of the
+     * replacing one: a CLOSE (queued after that REQ) makes sure the relay does not keep a subscription open that is no
+     * longer tracked. It is harmless if the relay has closed it already.
+     */
+    private SubscriptionContext onClosedByRelay(SubscriptionId id) {
+        synchronized (subscriptionLock) {
+            SubscriptionContext closed = subscriptions.remove(id);
+            if (closed != null && closed.replacing) {
+                queue(closeRequest(id)).exceptionally(e -> {
+                    log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
+                    return null;
+                });
+            }
+            return closed;
+        }
     }
 
     private void onSubscriptionOverflow(SubscriptionId id) {
@@ -474,6 +496,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         SubscriptionContext replaced;
         synchronized (subscriptionLock) {
             replaced = subscriptions.put(id, ctx);
+            ctx.replacing = replaced != null;
             queue(() -> {
                 ctx.requested = true;
                 send(Request.newBuilder()
