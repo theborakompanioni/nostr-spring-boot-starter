@@ -425,6 +425,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
         // removed before routing: a consumer cancelling on CLOSED must not send a CLOSE
         SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(this::onClosedByRelay).orElse(null) : null;
+        // looked up before routing: a consumer might replace the subscription meanwhile
+        SubscriptionContext ended = response.hasEose() ? subscriptionId.map(subscriptions::get).orElse(null) : null;
 
         router.route(response);
 
@@ -432,11 +434,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             switch (response.getKindCase()) {
                 case CLOSED -> router.completeExceptOtherOwners(id, closed);
                 case EOSE -> {
-                    SubscriptionContext ctx = subscriptions.get(id);
-                    if (ctx != null && ctx.options.isCloseOnEndOfStream()) {
-                        endSubscription(id, ctx);
+                    if (ended != null && ended.options.isCloseOnEndOfStream()) {
+                        endSubscription(id, ended);
                     }
                 }
+
                 default -> {
                 }
             }

@@ -741,7 +741,29 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldNotEndSubscriptionOpenedWhileEoseOfReplacedOneIsHandled() {
+            start();
+            TestSubscriber<Response> replaced = subscribe(sut.subscribe(req("x")));
+            TestSubscriber<Response> replacing = TestSubscriber.create();
+            // opens the replacing subscription while the EOSE is delivered (synchronously, see class docs)
+            sut.attach()
+                    .filter(Response::hasEose)
+                    .take(1)
+                    .subscribe(it -> sut.subscribe(reqWithLimit("x", 7)).subscribe(replacing));
+
+
+            client.receive(eose("x"));
+            sut.awaitPendingRequests();
+
+            assertThat(replaced.isTerminatedComplete(), is(true));
+            assertThat(replacing.isTerminated(), is(false));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("x")));
+            assertThat(sentCloseIds(), is(empty()));
+        }
+
+        @Test
         void itShouldCloseReplacingSubscriptionOnRelayWhenEndedByClosedOfReplacedOne() {
+
             start();
             subscribe(sut.subscribe(req("x"), keepOpen()));
 
