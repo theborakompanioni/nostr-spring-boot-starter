@@ -439,14 +439,16 @@ class SimpleNostrClientServiceTest {
                         .toList();
                 client.receive(notice("blocks the consumer"));
 
+                // at most a full buffer each: a healthy consumer must not overflow before its thread runs
                 for (int i = 0; i < 200; i++) {
-                    for (int j = 0; j < 2 * bufferSize; j++) {
+                    for (int j = 0; j < bufferSize; j++) {
                         client.receive(event("b" + i, note("b" + j)));
                     }
                 }
 
                 await().atMost(Duration.ofSeconds(10))
-                        .until(() -> others.stream().allMatch(it -> it.getReceivedOnNext().size() == 2 * bufferSize));
+                        .until(() -> others.stream().allMatch(it -> it.getReceivedOnNext().size() == bufferSize));
+
                 assertThat(others.stream().noneMatch(TestSubscriber::isTerminated), is(true));
             } finally {
                 releaseBlockedConsumers.countDown();
