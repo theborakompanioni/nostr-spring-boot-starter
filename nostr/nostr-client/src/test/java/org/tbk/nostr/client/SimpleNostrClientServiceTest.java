@@ -1016,7 +1016,23 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseNewConnectionWhenReconnectCannotResubscribe() {
+            start();
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.failSends();
+
+            TestSubscriber<Boolean> reconnect = TestSubscriber.create();
+            sut.reconnect(Duration.ZERO).subscribe(reconnect);
+            await().atMost(Duration.ofSeconds(5)).until(reconnect::isTerminated);
+
+            assertThat(reconnect.isTerminatedError(), is(true));
+            assertThat(client.connectionCount(), is(2));
+            assertThat("the connection of the failed attempt is closed", client.isConnected(), is(false));
+        }
+
+        @Test
         void itShouldSendReqAndRegisterSubscription() {
+
 
             start();
 

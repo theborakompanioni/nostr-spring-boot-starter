@@ -290,10 +290,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
             closeSession();
             openSession();
-            resubscribe();
-            establishSession();
+            try {
+                resubscribe();
+                establishSession();
+            } catch (RuntimeException e) {
+                // the attempt failed: its connection must not stay open
+                closeSession();
+                throw e;
+            }
 
             return true;
+
         }).delaySubscription(delay, Schedulers.fromExecutor(connectionExecutor));
 
         // a pending attempt is dropped when the client stops
