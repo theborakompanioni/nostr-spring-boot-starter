@@ -276,9 +276,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<Boolean> reconnect(Duration delay) {
-        if (connectionExecutor.isShutdown()) {
+        if (state() != State.RUNNING) {
             return Mono.just(false);
         }
+
 
         Mono<Boolean> attempt = Mono.fromCallable(() -> {
             State serviceState = this.state();
@@ -401,6 +402,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private CompletableFuture<Void> queue(Runnable task) {
+        // a client that has never been started is never shut down: its thread must not be started
+        State state = state();
+        if (state != State.RUNNING && state != State.STOPPING) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Client is not running (%s)".formatted(state)));
+        }
         try {
             return CompletableFuture.runAsync(task, connectionExecutor);
         } catch (RejectedExecutionException e) {

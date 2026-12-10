@@ -997,7 +997,27 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldRejectRequestsBeforeStartWithoutStartingAThread() {
+            sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+            String threadPrefix = "nostr-connection-" + Integer.toHexString(System.identityHashCode(sut));
+
+            for (Mono<?> request : List.of(sut.send(note("GM")), sut.auth(note("auth")), sut.close(SubscriptionId.of("a")))) {
+                ExecutionException e = assertThrows(ExecutionException.class, () -> request.toFuture().get(5, TimeUnit.SECONDS));
+                assertThat(e.getCause(), isA(IllegalStateException.class));
+            }
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(false));
+
+            // a thread would keep the JVM running: a client that has never been started is not shut down
+            List<String> threads = Thread.getAllStackTraces().keySet().stream()
+                    .map(Thread::getName)
+                    .filter(it -> it.startsWith(threadPrefix))
+                    .toList();
+            assertThat(threads, is(empty()));
+        }
+
+        @Test
         void itShouldSendReqAndRegisterSubscription() {
+
             start();
 
             ReqRequest req = req("a");
