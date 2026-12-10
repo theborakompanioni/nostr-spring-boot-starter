@@ -93,6 +93,13 @@ final class ResponseRouter {
         bySubscriptionId.errorExceptOtherOwners(id, owner, error);
     }
 
+    /**
+     * Terminates the consumers of the {@code OK} of the event with the error.
+     */
+    void errorOk(ByteString eventId, Throwable error) {
+        byEventId.error(eventId, error);
+    }
+
     void completeAll() {
         all.completeAll();
         bySubscriptionId.completeAll();

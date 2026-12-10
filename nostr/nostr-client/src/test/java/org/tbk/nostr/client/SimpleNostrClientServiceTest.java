@@ -1867,6 +1867,91 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldResendUnansweredEventAfterReconnect() {
+            start();
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            reconnect();
+            assertThat(sentEvents(), contains(event, event));
+
+            client.receive(ok(event, true, "duplicate: already have this event"));
+            assertThat(ok.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldNotResendAnsweredEvent() {
+            start();
+            Event event = note("GM");
+            subscribe(sut.send(event));
+            client.receive(ok(event, true, ""));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            reconnect();
+
+            assertThat(sentEvents(), contains(event));
+        }
+
+        @Test
+        void itShouldNotResendEventWhoseConsumerCancelled() {
+            start();
+            Event event = note("GM");
+            subscribe(sut.send(event)).cancel();
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            reconnect();
+
+            assertThat(sentEvents(), contains(event));
+        }
+
+        @Test
+        void itShouldResendUnansweredEventsBeforeRequestsIssuedWhileConnectionIsLost() {
+            start();
+            Event first = note("first");
+            subscribe(sut.send(first));
+            client.disconnect(CloseStatus.GOING_AWAY);
+            Event second = note("second");
+            subscribe(sut.send(second));
+
+            reconnect();
+
+            assertThat(sentEvents(), contains(first, first, second));
+        }
+
+        @Test
+        void itShouldResendUnansweredCountAfterReconnect() {
+            start();
+            CountRequest request = CountRequest.newBuilder()
+                    .setId("q")
+                    .addFilters(Filter.newBuilder().setLimit(1).build())
+                    .build();
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            reconnect();
+            assertThat(client.sentRequests().stream().filter(Request::hasCount).count(), is(2L));
+
+            client.receive(count("q", 42));
+            assertThat(count.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldFailUnansweredAuthWhenConnectionIsLost() {
+            start();
+            Event event = note("auth");
+            TestSubscriber<OkResponse> ok = subscribe(sut.auth(event));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+
+            reconnect();
+            assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(1L));
+        }
+
+        @Test
         void itShouldAttachWhileConnectionIsLost() {
             loseConnection();
 
@@ -2149,6 +2234,14 @@ class SimpleNostrClientServiceTest {
                 .setId(id)
                 .addFilters(Filter.newBuilder().setLimit(limit).build())
                 .build();
+    }
+
+    private List<Event> sentEvents() {
+        awaitPendingRequests();
+        return client.sentRequests().stream()
+                .filter(Request::hasEvent)
+                .map(it -> it.getEvent().getEvent())
+                .toList();
     }
 
     private List<String> sentCloseIds() {

@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -112,10 +113,24 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // when the latest message of the relay (or the connection) arrived, see System#nanoTime
     private volatile long lastReceivedNanos = System.nanoTime();
 
+    // requests awaiting their answer, in the order they have been issued: resent after a reconnect if written
+    private final Queue<Unanswered> unanswered = new ConcurrentLinkedQueue<>();
+
+    private static final class Unanswered {
+        private final Request request;
+
+        // whether it has been written to a connection
+        private volatile boolean written;
+
+        private Unanswered(Request request) {
+            this.request = request;
+        }
+    }
+
     // requests issued while the connection is lost (connection thread only)
     private final List<HeldRequest> heldRequests = new ArrayList<>();
 
-    private record HeldRequest(Request request, CompletableFuture<Void> sent) {
+    private record HeldRequest(Request request, CompletableFuture<Void> sent, Unanswered unanswered) {
     }
 
     // whether a ping is waiting for the connection thread: at most one is queued
@@ -315,22 +330,29 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         checkRunning();
 
         SubscriptionId queryId = SubscriptionId.of(request.getId());
-        Mono<Response> sendRequest = sendInOrder(Request.newBuilder()
+        Request countRequest = Request.newBuilder()
                 .setCount(request)
-                .build()).then(Mono.empty());
+                .build();
 
-        // the consumer is registered before the request is sent, so that the count cannot be missed
-        return router.listen(queryId, new Object())
-                .mergeWith(sendRequest)
-                .<CountResult>handle((response, sink) -> {
-                    switch (response.getKindCase()) {
-                        case COUNT -> sink.next(response.getCount().getResult());
-                        case CLOSED -> sink.error(SubscriptionClosedException.of(response.getClosed()));
-                        default -> {
+        return Mono.defer(() -> {
+            Unanswered pending = new Unanswered(countRequest);
+            unanswered.add(pending);
+            Mono<Response> sendRequest = Mono.defer(() -> awaitSent(queue(countRequest, pending))).then(Mono.empty());
+
+            // the consumer is registered before the request is sent, so that the count cannot be missed
+            return router.listen(queryId, new Object())
+                    .mergeWith(sendRequest)
+                    .<CountResult>handle((response, sink) -> {
+                        switch (response.getKindCase()) {
+                            case COUNT -> sink.next(response.getCount().getResult());
+                            case CLOSED -> sink.error(SubscriptionClosedException.of(response.getClosed()));
+                            default -> {
+                            }
                         }
-                    }
-                })
-                .next();
+                    })
+                    .next()
+                    .doFinally(signal -> unanswered.remove(pending));
+        });
     }
 
     @Override
@@ -361,6 +383,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             try {
                 resubscribe();
                 establishSession();
+                resendUnanswered();
                 sendHeldRequests();
             } catch (RuntimeException e) {
                 // the attempt failed: its connection must not stay open
@@ -547,17 +570,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private Mono<OkResponse> sendAndAwaitOk(Event event, Request request) {
-        // the consumer is registered before the request is sent, so that the OK cannot be missed
-        return router.listenForOk(event.getId())
-                .mergeWith(sendInOrder(request).then(Mono.empty()))
-                .next();
-    }
-
-    /**
-     * Queues the request on subscription; it is sent even if the consumer cancels in the meantime.
-     */
-    private Mono<Void> sendInOrder(Request request) {
-        return Mono.defer(() -> awaitSent(queue(request)));
+        return Mono.defer(() -> {
+            Unanswered pending = new Unanswered(request);
+            unanswered.add(pending);
+            // the consumer is registered before the request is sent, so that the OK cannot be missed
+            return router.listenForOk(event.getId())
+                    .mergeWith(Mono.defer(() -> awaitSent(queue(request, pending))).then(Mono.empty()))
+                    .next()
+                    .doFinally(signal -> unanswered.remove(pending));
+        });
     }
 
     private Mono<Void> awaitSent(CompletableFuture<Void> sent) {
@@ -569,8 +590,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
 
     private CompletableFuture<Void> queue(Request request) {
+        return queue(request, null);
+    }
+
+    private CompletableFuture<Void> queue(Request request, Unanswered unanswered) {
         CompletableFuture<Void> sent = new CompletableFuture<>();
-        queue(() -> sendOrHold(request, sent)).exceptionally(e -> {
+        queue(() -> sendOrHold(request, sent, unanswered)).exceptionally(e -> {
             sent.completeExceptionally(unwrap(e));
             return null;
         });
@@ -580,18 +605,21 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     /**
      * Sends the request, or holds it while the connection is lost (connection thread only).
      */
-    private void sendOrHold(Request request, CompletableFuture<Void> sent) {
+    private void sendOrHold(Request request, CompletableFuture<Void> sent, Unanswered unanswered) {
         if (!isConnected() && state() == State.RUNNING) {
             if (request.hasClose()) {
                 // the subscription is not reopened after the reconnect: nothing to close
                 sent.complete(null);
             } else {
-                heldRequests.add(new HeldRequest(request, sent));
+                heldRequests.add(new HeldRequest(request, sent, unanswered));
             }
             return;
         }
         try {
             send(request);
+            if (unanswered != null) {
+                unanswered.written = true;
+            }
             sent.complete(null);
         } catch (RuntimeException e) {
             sent.completeExceptionally(e);
@@ -602,7 +630,27 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void sendHeldRequests() {
         List<HeldRequest> held = List.copyOf(heldRequests);
         heldRequests.clear();
-        held.forEach(it -> sendOrHold(it.request(), it.sent()));
+        held.forEach(it -> sendOrHold(it.request(), it.sent(), it.unanswered()));
+    }
+
+    // after the reconnect, before the held requests (connection thread only)
+    private void resendUnanswered() {
+        failUnansweredAuth();
+        for (Unanswered it : unanswered) {
+            if (it.written && !it.request.hasAuth()) {
+                send(it.request);
+            }
+        }
+    }
+
+    // an AUTH answers the challenge of its connection: it cannot be sent again on another one
+    private void failUnansweredAuth() {
+        for (Unanswered it : unanswered) {
+            if (it.written && it.request.hasAuth() && unanswered.remove(it)) {
+                router.errorOk(it.request.getAuth().getEvent().getId(), new ConnectionLostException(
+                        "Connection lost before the relay answered the AUTH: authenticate again on the new connection"));
+            }
+        }
     }
 
     private void failHeldRequests(Throwable cause) {
@@ -744,6 +792,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
             this.establishedSessionId = null;
         }
+        failUnansweredAuth();
 
         State serviceState = this.state();
         if (serviceState != State.RUNNING) {

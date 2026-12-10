@@ -219,6 +219,9 @@ API:
   to 2 minutes)
 - client: requests issued while the connection is lost wait for the reconnect and are sent in order (they failed,
   or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running
+- client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
+  they already have with `duplicate:`); an unanswered `AUTH` fails with the new `ConnectionLostException` when the
+  connection is lost
 
 ## [0.6.0] - 2026-09-09
 ### Changed
