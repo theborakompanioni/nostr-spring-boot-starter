@@ -10,6 +10,7 @@ import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.client.NostrClientService;
+import org.tbk.nostr.client.SubscriptionClosedException;
 import org.tbk.nostr.nip19.Nip19;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.ReqRequest;
@@ -67,7 +68,11 @@ class MainApplicationRunner implements ApplicationRunner, DisposableBean {
                             ```
                             """, displayId, displayPubkey, it.getContent());
                 }, e -> {
-                    log.error("[ALL] Error during event stream.", e);
+                    if (e instanceof SubscriptionClosedException closed) {
+                        log.warn("[ALL] Relay closed subscription '{}': {}", closed.getSubscriptionId().getId(), closed.getReason());
+                    } else {
+                        log.error("[ALL] Error during event stream.", e);
+                    }
                 }, () -> {
                     log.info("[ALL] Completed.");
                 });
