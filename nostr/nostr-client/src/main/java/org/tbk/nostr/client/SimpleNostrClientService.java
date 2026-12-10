@@ -56,6 +56,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     public static final int defaultBufferSize = 4096;
 
     /**
+     * The default time to wait for messages after a ping, see {@link Builder#heartbeatTimeout(Duration)}.
+     */
+    public static final Duration defaultHeartbeatTimeout = Duration.ofSeconds(20);
+
+    /**
      * The default time opening a connection may take, see {@link Builder#connectTimeout(Duration)}.
      */
     public static final Duration defaultConnectTimeout = Duration.ofSeconds(60);
@@ -98,6 +103,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final Sinks.Empty<Void> stopping = Sinks.empty();
 
     private final Sinks.Empty<Void> stopped = Sinks.empty();
+
+    // null if disabled
+    private final Duration heartbeatTimeout;
+
+    // when the latest message of the relay (or the connection) arrived, see System#nanoTime
+    private volatile long lastReceivedNanos = System.nanoTime();
 
     // whether a ping is waiting for the connection thread: at most one is queued
     private final AtomicBoolean pingQueued = new AtomicBoolean();
@@ -185,7 +196,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.connectRetryDelay = builder.connectRetryDelay;
         this.connectRetryMaxDelay = builder.connectRetryMaxDelay;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
-        this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
+        this.heartbeatTimeout = builder.heartbeatTimeout;
+        this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed,
+                () -> this.lastReceivedNanos = System.nanoTime());
         this.subscriptions = new ConcurrentHashMap<>();
         addListener(new Listener() {
             @Override
@@ -368,6 +381,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     protected void runOneIteration() {
+        if (heartbeatTimeout != null) {
+            // also if the ping cannot be sent, e.g. as a write is blocked: then no answer arrives either
+            long pingNanos = System.nanoTime();
+            WebSocketSession pinged = this.session;
+            Mono.delay(heartbeatTimeout, Schedulers.boundedElastic())
+                    .subscribe(it -> closeIfSilentSince(pinged, pingNanos));
+        }
         // on the connection thread: a blocked write must not block stopping, which waits for this method
         if (pingQueued.compareAndSet(false, true)) {
             try {
@@ -378,6 +398,19 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             } catch (RejectedExecutionException e) {
                 pingQueued.set(false);
             }
+        }
+    }
+
+    private void closeIfSilentSince(WebSocketSession pinged, long pingNanos) {
+        if (pinged == null || pinged != this.session || !pinged.isOpen() || lastReceivedNanos - pingNanos >= 0) {
+            return;
+        }
+        log.warn("No message from relay {} within {} after ping: closing the connection", relayUri.getUri(),
+                heartbeatTimeout);
+        try {
+            pinged.close(CloseStatus.SESSION_NOT_RELIABLE);
+        } catch (IOException e) {
+            log.warn("Error while closing the connection to relay {}: {}", relayUri.getUri(), e.getMessage());
         }
     }
 
@@ -726,6 +759,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return false;
         }
         this.session = new ConcurrentWebSocketSessionDecorator(connecting.get(), (int) Duration.ofSeconds(60).toMillis(), 512 * 1024);
+        this.lastReceivedNanos = System.nanoTime();
 
         log.info("Successfully connected to relay {}", relayUri.getUri());
         return true;
@@ -808,6 +842,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         private WebSocketClient webSocketClient;
 
         private Duration heartbeatInterval = defaultHeartbeatInterval;
+
+        // null if disabled
+        private Duration heartbeatTimeout = defaultHeartbeatTimeout;
 
         private OnCloseHandler onCloseHandler;
 
@@ -918,6 +955,24 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return this;
         }
 
+        /**
+         * How long to wait for any message of the relay after a ping (defaults to {@link #defaultHeartbeatTimeout});
+         * then the connection is closed as lost, and the {@link OnCloseHandler} is invoked.
+         */
+        public Builder heartbeatTimeout(Duration heartbeatTimeout) {
+            checkArgument(heartbeatTimeout.isPositive(), "heartbeatTimeout must be positive");
+            this.heartbeatTimeout = heartbeatTimeout;
+            return this;
+        }
+
+        /**
+         * Keeps connections the relay does not answer pings on: only failing writes are detected as lost.
+         */
+        public Builder disableHeartbeatTimeout() {
+            this.heartbeatTimeout = null;
+            return this;
+        }
+
         public SimpleNostrClientService build() {
 
             return new SimpleNostrClientService(this);
@@ -934,6 +989,16 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         @NonNull
         private final BiConsumer<WebSocketSession, CloseStatus> onConnectionClosed;
+
+        // any message, also a pong, shows that the connection is alive
+        @NonNull
+        private final Runnable onAnyMessage;
+
+        @Override
+        public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
+            onAnyMessage.run();
+            super.handleMessage(session, message);
+        }
 
         // unreadable messages are logged at WARN once per session: a relay must not flood the log
         private volatile String warnedSessionId;

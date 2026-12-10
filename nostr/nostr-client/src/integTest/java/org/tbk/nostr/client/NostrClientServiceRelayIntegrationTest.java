@@ -81,6 +81,17 @@ class NostrClientServiceRelayIntegrationTest {
     }
 
     @Test
+    void itShouldKeepIdleConnectionAsRelayAnswersPings() {
+        sut = start(SimpleNostrClientService.builder(relayUri)
+                .heartbeatInterval(Duration.ofMillis(100))
+                .heartbeatTimeout(Duration.ofMillis(300)));
+
+        // without pongs, the connection would be closed as lost and reconnected
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3)).until(connections::get, is(1));
+        assertThat(sut.isConnected(), is(true));
+    }
+
+    @Test
     void itShouldReconnectOnceAndKeepSubscriptions() {
         sut = start(SimpleNostrClientService.builder(relayUri)
                 .onCloseHandler(new ReconnectOnClose(Duration.ofMillis(100))));

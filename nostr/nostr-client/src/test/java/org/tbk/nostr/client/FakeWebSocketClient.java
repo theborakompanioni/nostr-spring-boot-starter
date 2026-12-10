@@ -40,6 +40,8 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private final AtomicBoolean failSends = new AtomicBoolean();
 
+    private final AtomicBoolean ignorePings = new AtomicBoolean();
+
     private final AtomicBoolean dropConnectionsOnSend = new AtomicBoolean();
 
     private final AtomicBoolean dropConnectionsAfterSend = new AtomicBoolean();
@@ -215,6 +217,13 @@ class FakeWebSocketClient implements WebSocketClient {
     }
 
     /**
+     * Lets the relay not answer pings with pongs (it answers them by default), e.g. like a dead connection.
+     */
+    void ignorePings() {
+        ignorePings.set(true);
+    }
+
+    /**
      * Lets sending messages fail with an {@link IOException}, e.g. like a broken connection.
      */
     void failSends() {
@@ -287,6 +296,9 @@ class FakeWebSocketClient implements WebSocketClient {
                     stalledNextSend.await();
                 } else {
                     stalledSends.get().await();
+                }
+                if (message instanceof PingMessage && !ignorePings.get()) {
+                    sessionHandler.handleMessage(mock, new PongMessage());
                 }
                 if (message instanceof TextMessage text) {
                     sentRequests.add(JsonReader.fromJson(text.getPayload(), Request.newBuilder()));

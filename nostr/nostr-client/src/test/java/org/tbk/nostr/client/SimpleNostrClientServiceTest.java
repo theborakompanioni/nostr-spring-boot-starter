@@ -1506,6 +1506,68 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseConnectionAsLostWhenNothingArrivesWithinHeartbeatTimeout() {
+            List<CloseStatus> lost = new CopyOnWriteArrayList<>();
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50))
+                    .heartbeatTimeout(Duration.ofMillis(200))
+                    .onCloseHandler((service, status) -> lost.add(status)));
+            client.ignorePings();
+
+            await().atMost(Duration.ofSeconds(3)).until(() -> !client.isConnected());
+            await().atMost(Duration.ofSeconds(3)).until(() -> lost.size() == 1);
+        }
+
+        @Test
+        void itShouldKeepConnectionWhileRelayAnswersPings() throws Exception {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
+
+            Thread.sleep(1000);
+
+            assertThat(client.pingAttempts(), greaterThan(5));
+            assertThat(client.isConnected(), is(true));
+        }
+
+        @Test
+        void itShouldKeepConnectionWhileMessagesArrive() throws Exception {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
+            client.ignorePings();
+
+            for (int i = 0; i < 20; i++) {
+                client.receive(notice("still alive"));
+                Thread.sleep(50);
+            }
+
+            assertThat(client.isConnected(), is(true));
+        }
+
+        @Test
+        void itShouldCloseConnectionWhenWritingIsBlockedBeyondHeartbeatTimeout() {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
+            client.stallSends();
+
+            sut.send(note("blocks on writing")).subscribe(it -> {
+            }, e -> {
+            });
+
+            await().atMost(Duration.ofSeconds(3)).until(() -> !client.isConnected());
+        }
+
+        @Test
+        void itShouldKeepConnectionWhenHeartbeatTimeoutIsDisabled() throws Exception {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).disableHeartbeatTimeout());
+            client.ignorePings();
+
+            Thread.sleep(1000);
+
+            assertThat(client.isConnected(), is(true));
+        }
+
+        @Test
+        void itShouldWaitTwentySecondsForMessagesAfterPingByDefault() {
+            assertThat(SimpleNostrClientService.defaultHeartbeatTimeout, is(Duration.ofSeconds(20)));
+        }
+
+        @Test
         void itShouldKeepSendingHeartbeatsWhenSendingFails() {
             start(b -> b.heartbeatInterval(Duration.ofMillis(10)));
             client.failSends();
@@ -1774,6 +1836,7 @@ class SimpleNostrClientServiceTest {
             assertThrows(NullPointerException.class, () -> builder.handshakeHeaders(null));
             assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.heartbeatTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(0, Duration.ZERO, Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ZERO, Duration.ofSeconds(1)));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(2), Duration.ofSeconds(1)));
