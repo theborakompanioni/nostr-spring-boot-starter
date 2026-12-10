@@ -93,9 +93,10 @@ class NostrClientServiceRelayIntegrationTest {
 
         // without pongs, the connection would be closed as lost and reconnected
         await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3)).until(connections::get, is(1));
+        // the relay answers pings while idle
+        await().atMost(Duration.ofSeconds(5)).until(pongs::get, greaterThan(5));
+        assertThat(connections.get(), is(1));
         assertThat(sut.isConnected(), is(true));
-        // the relay has answered pings while idle
-        assertThat(pongs.get(), greaterThan(5));
     }
 
     @Test

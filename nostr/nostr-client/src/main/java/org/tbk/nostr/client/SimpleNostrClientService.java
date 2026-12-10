@@ -26,8 +26,8 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -153,8 +153,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    // requests issued while the connection is lost (connection thread only)
-    private final List<HeldRequest> heldRequests = new ArrayList<>();
+    // requests issued while the connection is lost, in order, by request (guarded by itself): only held while running
+    private final Map<Object, HeldRequest> heldRequests = new LinkedHashMap<>();
 
     private record HeldRequest(Request request, CompletableFuture<Void> sent, Unanswered unanswered) {
     }
@@ -373,7 +373,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return existing.accepted();
         }
         Mono<Event> signed = Mono.defer(() -> authenticator.authenticate(challenge.value(), relayUri));
-        Mono<Boolean> accepted = Mono.firstWithSignal(signed, stopping.asMono().then(Mono.error(this::stoppedException)))
+        // the stop error is delivered like other results: not on the thread stopping the client
+        Mono<Event> stopped = stopping.asMono().publishOn(deliveryScheduler).then(Mono.error(this::stoppedException));
+        Mono<Boolean> accepted = Mono.firstWithSignal(signed, stopped)
                 // only on the connection of the challenge
                 .flatMap(event -> sendAndAwaitOk(event, authRequest(event), challenge.sessionId()))
                 .map(OkResponse::getSuccess)
@@ -615,6 +617,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
         // the teardown did not run if the connection thread was blocked, e.g. by a write
         closeSession();
+        failHeldRequests(stoppedException());
         stopped.tryEmitEmpty();
     }
 
@@ -684,8 +687,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void answered(Unanswered pending) {
         pending.abandoned = true;
         unanswered.remove(pending);
-        if (!isConnected()) {
-            queue(() -> heldRequests.removeIf(it -> it.unanswered() == pending));
+        synchronized (heldRequests) {
+            heldRequests.remove(pending);
         }
     }
 
@@ -723,9 +726,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             if (request.hasClose()) {
                 // the subscription is not reopened after the reconnect: nothing to close
                 sent.complete(null);
-            } else if (state() == State.RUNNING) {
-                heldRequests.add(new HeldRequest(request, sent, unanswered));
-            } else {
+            } else if (!hold(new HeldRequest(request, sent, unanswered))) {
                 sent.completeExceptionally(stoppedException());
             }
             return;
@@ -741,10 +742,26 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
+    /**
+     * @return {@code false} if the client is not running: then nothing is held anymore, see {@link #shutDown()}
+     */
+    private boolean hold(HeldRequest request) {
+        synchronized (heldRequests) {
+            if (state() != State.RUNNING) {
+                return false;
+            }
+            heldRequests.put(request.unanswered() != null ? request.unanswered() : request.sent(), request);
+            return true;
+        }
+    }
+
     // after the reconnect, in the order they have been issued (connection thread only)
     private void sendHeldRequests() {
-        List<HeldRequest> held = List.copyOf(heldRequests);
-        heldRequests.clear();
+        List<HeldRequest> held;
+        synchronized (heldRequests) {
+            held = List.copyOf(heldRequests.values());
+            heldRequests.clear();
+        }
         // requests whose consumer is gone (e.g. timed out) while the connection was lost are dropped
         held.stream()
                 .filter(it -> it.unanswered() == null || !it.unanswered().abandoned)
@@ -772,8 +789,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private void failHeldRequests(Throwable cause) {
-        heldRequests.forEach(it -> it.sent().completeExceptionally(cause));
-        heldRequests.clear();
+        List<HeldRequest> held;
+        synchronized (heldRequests) {
+            held = List.copyOf(heldRequests.values());
+            heldRequests.clear();
+        }
+        held.forEach(it -> it.sent().completeExceptionally(cause));
     }
 
     private CompletableFuture<Void> queue(Runnable task) {
@@ -839,8 +860,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         router.routeToAll(closedResponse);
         WebSocketSession refusing = this.session;
         authenticate().subscribe(accepted -> {
-            if (refusing != this.session) {
-                // the connection has been lost meanwhile: the REQ has been sent again on the new one
+            if (refusing == null || refusing != this.session || !refusing.isOpen()) {
+                // the connection has been lost meanwhile: the REQ is sent again on the new one
                 return;
             }
             if (accepted) {
@@ -861,14 +882,16 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return true;
     }
 
-    // passes on the CLOSED held back while authenticating, only to the subscription it belongs to
+    // passes on the CLOSED held back while authenticating to the subscription it belongs to, if still open: consumers
+    // attached to the id follow a replacing subscription (consumers of all responses have seen the CLOSED already)
     private void passOnHeldBackClosed(SubscriptionId id, SubscriptionContext ctx, Response closedResponse) {
-        SubscriptionContext closed;
         synchronized (subscriptionLock) {
-            closed = subscriptions.remove(id, ctx) ? ctx : null;
+            if (!subscriptions.remove(id, ctx)) {
+                return;
+            }
         }
         router.routeExceptOtherOwners(id, ctx, closedResponse);
-        router.completeExceptOtherOwners(id, closed);
+        router.completeExceptOtherOwners(id, ctx);
     }
 
     /**
@@ -1112,6 +1135,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             throw new IllegalStateException(e);
         } catch (ExecutionException | TimeoutException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    @VisibleForTesting
+    int heldRequestCount() {
+        synchronized (heldRequests) {
+            return heldRequests.size();
         }
     }
 

@@ -84,12 +84,11 @@ final class ResponseRouter {
 
     /**
      * Routes the response only to the consumers of the subscription listening on behalf of the given owner and the
-     * ones without owner, see {@link #completeExceptOtherOwners(SubscriptionId, Object)}.
+     * ones without owner, see {@link #completeExceptOtherOwners(SubscriptionId, Object)}. A consumer that is too slow
+     * ends on its own: the subscription (possibly a newer one with the same id) is not closed.
      */
     void routeExceptOtherOwners(SubscriptionId id, Object owner, Response response) {
-        if (!bySubscriptionId.emitExceptOtherOwners(id, owner, response)) {
-            onOverflow(id);
-        }
+        bySubscriptionId.emitExceptOtherOwners(id, owner, response);
     }
 
     private void onOverflow(SubscriptionId id) {

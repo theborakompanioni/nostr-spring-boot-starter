@@ -2236,6 +2236,65 @@ class SimpleNostrClientServiceTest {
             await().atMost(Duration.ofSeconds(5)).until(() -> all.getReceivedOnNext().stream().anyMatch(Response::hasOk));
             assertThat(all.getReceivedOnNext().stream().filter(Response::hasClosed).count(), is(1L));
         }
+
+        @Test
+        void itShouldKeepSubscriptionWhenConnectionIsLostWhileAwaitingOkOfAuth() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+            assertThat(sentAuthCount(), is(1L));
+
+            // fails the AUTH: no reconnect yet
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2)).until(() -> !subscription.isTerminated());
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            assertThat(sentReqIds(), contains("a", "a"));
+        }
+
+        @Test
+        void itShouldNotPassHeldBackRefusalOnToConsumersAttachedToReplacingSubscription() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+            Event authEvent = sentAuthEvent(0);
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
+
+            client.receive(ok(authEvent, false, "restricted: not on the allowlist"));
+
+            await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2)).until(() -> !attached.isTerminated());
+            assertThat(attached.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldFailOnTheDeliverySchedulerWhenClientStopsWhileAuthenticating() throws Exception {
+            reactor.core.scheduler.Scheduler scheduler = Schedulers.newSingle("delivery-test");
+            try {
+                CompletableFuture<Void> signing = new CompletableFuture<>();
+                start(b -> b.deliveryScheduler(scheduler).authenticator((challenge, relay) -> {
+                    signing.complete(null);
+                    return Mono.never();
+                }));
+                client.receive(auth("challenge-1"));
+                Event event = note("GM");
+                CompletableFuture<String> thread = new CompletableFuture<>();
+                sut.send(event).subscribe(it -> {
+                }, e -> thread.complete(Thread.currentThread().getName()));
+                awaitPendingRequests();
+                client.receive(ok(event, false, authRequired));
+                signing.get(5, TimeUnit.SECONDS);
+
+                sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+                assertThat(thread.get(5, TimeUnit.SECONDS), startsWith("delivery-test"));
+            } finally {
+                scheduler.dispose();
+            }
+        }
     }
 
     /**
@@ -2456,6 +2515,26 @@ class SimpleNostrClientServiceTest {
 
             await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
             assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldReleaseRequestsIssuedWhileConnectionIsLostWhenStoppingTimesOut() throws Exception {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).shutdownTimeout(Duration.ofMillis(300)));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.disconnect(CloseStatus.GOING_AWAY);
+            subscribe(sut.send(note("GM")));
+            assertThat(sut.heldRequestCount(), is(1));
+
+            // the reconnect blocks on sending the REQ again: stopping cannot clean up on the connection thread
+            client.stallSends();
+            sut.reconnect(Duration.ZERO).subscribe(it -> {
+            }, e -> {
+            });
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            assertThat(sut.heldRequestCount(), is(0));
+            client.resumeSends();
         }
     }
 
