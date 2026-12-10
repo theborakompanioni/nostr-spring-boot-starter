@@ -758,6 +758,67 @@ class SimpleNostrClientServiceTest {
         }
     }
 
+    /**
+     * Code of the caller chained to the results of the client must not run on the connection thread: if it waited for
+     * the client (e.g. another blocking call), the client would deadlock.
+     */
+    @Nested
+    class CallerContinuations {
+
+        private final List<String> threads = new CopyOnWriteArrayList<>();
+
+        private void blockOnClient() {
+            threads.add(Thread.currentThread().getName());
+            sut.awaitPendingRequests(); // waits for the connection thread, like a blocking call of the client
+        }
+
+        /**
+         * Keeps the connection thread busy with a reconnect till shortly after the call, so the result is emitted
+         * asynchronously.
+         */
+        private void delayConnectionThread() throws InterruptedException {
+            CountDownLatch connecting = client.stallNextConnect();
+            sut.reconnect(Duration.ZERO).subscribe();
+            assertThat(connecting.await(5, TimeUnit.SECONDS), is(true));
+            CompletableFuture.runAsync(client::resumeConnect, CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS));
+        }
+
+        @Test
+        void itShouldNotRunContinuationOfCloseOnConnectionThread() throws Exception {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic()));
+            delayConnectionThread();
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> sut.close(SubscriptionId.of("x"))
+                    .doOnSuccess(it -> blockOnClient())
+                    .block());
+            assertThat(threads, everyItem(not(startsWith("nostr-connection"))));
+        }
+
+        @Test
+        void itShouldNotRunContinuationOfReconnectOnConnectionThread() {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic()));
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> sut.reconnect(Duration.ZERO)
+                    .doOnNext(it -> blockOnClient())
+                    .block());
+            assertThat(threads, everyItem(not(startsWith("nostr-connection"))));
+        }
+
+        @Test
+        void itShouldNotRunContinuationOfFailedSendOnConnectionThread() throws Exception {
+            start(b -> b.deliveryScheduler(Schedulers.boundedElastic()));
+            delayConnectionThread();
+            client.failSends();
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> sut.send(note("GM"))
+                    .doOnError(e -> blockOnClient())
+                    .onErrorComplete()
+                    .block());
+            assertThat(threads, hasSize(1));
+            assertThat(threads, everyItem(not(startsWith("nostr-connection"))));
+        }
+    }
+
     @Nested
     class Overflow {
 

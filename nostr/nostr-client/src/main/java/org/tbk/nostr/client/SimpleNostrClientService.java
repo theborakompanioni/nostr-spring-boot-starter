@@ -85,6 +85,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // completes when the client is being stopped
     private final Sinks.Empty<Void> stopping = Sinks.empty();
 
+    // responses and results are emitted on it: code of the caller must never run on the connection thread
+    private final reactor.core.scheduler.Scheduler deliveryScheduler;
+
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
         private final ReqRequest reqRequest;
@@ -139,6 +142,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         this.heartbeatScheduler = Scheduler.newFixedDelaySchedule(builder.heartbeatInterval, builder.heartbeatInterval);
 
+        this.deliveryScheduler = builder.deliveryScheduler;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
@@ -227,7 +231,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 sent = queue(closeRequest(id));
             }
             router.completeExceptOtherOwners(id, ctx);
-            return Mono.fromFuture(sent, true);
+            return Mono.fromFuture(sent, true).publishOn(deliveryScheduler);
         });
     }
 
@@ -303,7 +307,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }).delaySubscription(delay, Schedulers.fromExecutor(connectionExecutor));
 
         // a pending attempt is dropped when the client stops
-        return Mono.firstWithSignal(attempt, stopping.asMono().then(Mono.just(false)));
+        return Mono.firstWithSignal(attempt, stopping.asMono().then(Mono.just(false)))
+                .publishOn(deliveryScheduler);
     }
 
     @Override
@@ -403,7 +408,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * sent even if the consumer cancels in the meantime.
      */
     private Mono<Void> sendInOrder(Request request) {
-        return Mono.defer(() -> Mono.fromFuture(queue(request), true));
+        return Mono.defer(() -> Mono.fromFuture(queue(request), true))
+                .publishOn(deliveryScheduler);
     }
 
     /**
@@ -698,7 +704,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * The scheduler responses are delivered to consumers on (defaults to {@link Schedulers#boundedElastic()}).
+         * The scheduler responses are delivered to consumers on, as well as the results of {@code close},
+         * {@code reconnect} and failures of sending (defaults to {@link Schedulers#boundedElastic()}).
          * It must not run tasks on the calling thread (like {@link Schedulers#immediate()}): consumers would then run
          * on the thread reading from the websocket and could block the connection.
          *
