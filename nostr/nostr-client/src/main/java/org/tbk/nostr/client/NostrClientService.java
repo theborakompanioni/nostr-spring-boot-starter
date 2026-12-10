@@ -82,8 +82,10 @@ public interface NostrClientService {
     /**
      * Sends the {@code COUNT} request (NIP-45) on subscription and emits the count of the relay. Ends with a
      * {@link SubscriptionClosedException} if the relay refuses it, completes empty if the client stops first. Use a
-     * timeout: relays not supporting NIP-45 might not respond. The id must not be the one of an open subscription.
+     * timeout: relays not supporting NIP-45 might not respond. Use a unique id per request: a late reply to an earlier
+     * request with the same id (e.g. after a timeout) would be taken for the count.
      */
+
     Mono<CountResult> count(CountRequest request);
 
     boolean isConnected();
