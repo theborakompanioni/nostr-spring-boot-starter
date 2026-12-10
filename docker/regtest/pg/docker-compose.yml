@@ -23,7 +23,7 @@ services:
       retries: 5
 
   pgadmin:
-    image: dpage/pgadmin4:9.18.0@sha256:c332c5f6dfba995d9ebc4af261d93506d6876085d712eaaa3defc8dd1a3f26de
+    image: dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
     restart: no
     volumes:
       - nsbs-pgadmin-data:/var/lib/pgadmin
