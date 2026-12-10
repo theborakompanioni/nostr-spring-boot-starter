@@ -122,7 +122,9 @@ API:
 - client: `subscribeToEvents` and `attachToEvents` end with `SubscriptionClosedException` when the relay closes the
   subscription (`CLOSED`)
 - client: `ReconnectOnClose` backs off exponentially (also when a connection is lost soon after reconnecting), resets
-  after a connection has been stable for `maxDelay`, and adds jitter. Use one instance per client
+  after a connection has been stable for `maxDelay`, and adds jitter. Use one instance per client; `delay` must not
+  exceed `maxDelay`
+
 - client: subscribing with the id of an open subscription replaces it, like the relay does (NIP-01): the consumers of
   the replaced subscription complete
 

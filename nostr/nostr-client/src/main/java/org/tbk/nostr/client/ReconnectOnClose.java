@@ -10,12 +10,17 @@ import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
+
 /**
  * Reconnects with exponential backoff (from {@code delay} up to {@code maxDelay}, with jitter). The delay resets once a
  * connection has been stable for {@code maxDelay}. Use one instance per client.
  */
 @Slf4j
 public class ReconnectOnClose implements OnCloseHandler {
+
+    private static final Duration defaultMaxDelay = Duration.ofMinutes(2);
 
     private final Duration delay;
 
@@ -36,8 +41,11 @@ public class ReconnectOnClose implements OnCloseHandler {
         this(Duration.ofSeconds(5));
     }
 
+    /**
+     * Backs off up to 2 minutes, or {@code delay} if greater.
+     */
     public ReconnectOnClose(Duration delay) {
-        this(delay, Duration.ofMinutes(2));
+        this(delay, delay.compareTo(defaultMaxDelay) > 0 ? delay : defaultMaxDelay);
     }
 
     public ReconnectOnClose(Duration delay, Duration maxDelay) {
@@ -45,6 +53,7 @@ public class ReconnectOnClose implements OnCloseHandler {
     }
 
     ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, @NonNull Clock clock, @NonNull DoubleSupplier random) {
+        checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
         this.delay = delay;
         this.maxDelay = maxDelay;
         this.clock = clock;

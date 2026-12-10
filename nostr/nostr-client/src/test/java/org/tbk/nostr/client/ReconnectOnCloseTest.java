@@ -14,6 +14,8 @@ import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -142,6 +144,22 @@ class ReconnectOnCloseTest {
                 .and(lessThanOrEqualTo(Duration.ofSeconds(1))))));
         Set<Duration> distinct = delays.stream().collect(Collectors.toSet());
         assertThat(distinct.size(), greaterThan(1));
+    }
+
+    @Test
+    void itShouldRejectDelayGreaterThanMaxDelay() {
+        assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ofMinutes(3), Duration.ofMinutes(2)));
+    }
+
+    @Test
+    void itShouldNotWaitLongerThanDelayIfOnlyDelayIsGiven() {
+        List<Duration> delays = reconnectDelays(3);
+
+        // the default max delay (2 minutes) is less than the delay
+        new ReconnectOnClose(Duration.ofMinutes(5)).doOnClose(service, CloseStatus.GOING_AWAY);
+
+        assertThat(delays, everyItem(lessThanOrEqualTo(Duration.ofMinutes(5))));
+        assertThat(delays.get(2), greaterThanOrEqualTo(Duration.ofSeconds(150)));
     }
 
     private ReconnectOnClose handler(Duration delay, Duration maxDelay, DoubleSupplier random) {
