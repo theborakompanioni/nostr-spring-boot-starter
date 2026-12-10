@@ -1726,7 +1726,7 @@ class SimpleNostrClientServiceTest {
             assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ofDays(30)));
             assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(0, Duration.ZERO, Duration.ZERO));
-            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofMillis(-1), Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ZERO, Duration.ofSeconds(1)));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(2), Duration.ofSeconds(1)));
         }
 

@@ -86,6 +86,11 @@ class ReconnectOnCloseTest {
     }
 
     @Test
+    void itShouldRejectZeroDelayAsItWouldNeverGrow() {
+        assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ZERO, Duration.ofSeconds(1)));
+    }
+
+    @Test
     void itShouldNotRetryWhenReconnectIsDeclined() {
         List<Duration> delays = new CopyOnWriteArrayList<>();
         when(service.reconnect(any())).thenAnswer(it -> {

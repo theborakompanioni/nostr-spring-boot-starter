@@ -797,9 +797,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private int connectAttempts = 1;
 
-        private Duration connectRetryDelay = Duration.ZERO;
+        private Duration connectRetryDelay = Duration.ofSeconds(1);
 
-        private Duration connectRetryMaxDelay = Duration.ZERO;
+        private Duration connectRetryMaxDelay = Duration.ofSeconds(1);
 
         private Builder(RelayUri relayUri) {
             this.relayUri = requireNonNull(relayUri);
@@ -895,7 +895,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          */
         public Builder connectAttempts(int maxAttempts, Duration delay, Duration maxDelay) {
             checkArgument(maxAttempts > 0, "maxAttempts must be positive");
-            checkArgument(!delay.isNegative(), "delay must not be negative");
+            checkArgument(delay.isPositive(), "delay must be positive");
             checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
             this.connectAttempts = maxAttempts;
             this.connectRetryDelay = delay;

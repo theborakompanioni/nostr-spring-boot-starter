@@ -27,7 +27,7 @@ final class Backoff {
     }
 
     Backoff(@NonNull Duration delay, @NonNull Duration maxDelay, @NonNull DoubleSupplier jitter) {
-        checkArgument(!delay.isNegative(), "delay must not be negative");
+        checkArgument(delay.isPositive(), "delay must be positive");
         checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
         this.delay = delay;
         this.maxDelay = maxDelay;

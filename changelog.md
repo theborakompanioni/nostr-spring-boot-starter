@@ -207,6 +207,7 @@ API:
   (the handling thread waits while more than 1 MiB is buffered), instead of buffering all responses in memory till
   the message has been handled; other responses (e.g. `OK`) are still sent after all interceptors have been invoked
 - client: a connection opened after its connect timed out is closed (it stayed open)
+- client: `ReconnectOnClose` rejects a zero `delay`: doubling it never backed off
 
 ### Changed
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
