@@ -20,6 +20,7 @@ import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.util.MoreEvents;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
@@ -52,12 +53,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
-    // sends REQ and CLOSE messages and reconnects, one after another: keeps them in order (e.g. a CLOSE before the REQ
-    // of a new subscription with the same id) and off the thread reading from the websocket
-    private final ScheduledExecutorService connectionExecutor = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
-            .setNameFormat("nostr-connection-" + serviceId + "-%d")
-            .setDaemon(false)
-            .build());
+    // sends all messages and reconnects, one after another: keeps them in order (e.g. a CLOSE before the REQ of a new
+    // subscription with the same id) and off the thread reading from the websocket
+    private final ScheduledExecutorService connectionExecutor = newConnectionExecutor(serviceId);
 
     private final RelayUri relayUri;
 
@@ -83,6 +81,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     // see openSubscription
     private final Object subscriptionLock = new Object();
+
+    // completes when the client is being stopped
+    private final Sinks.Empty<Void> stopping = Sinks.empty();
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
@@ -282,7 +283,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return Mono.just(false);
         }
 
-        return Mono.fromCallable(() -> {
+        Mono<Boolean> attempt = Mono.fromCallable(() -> {
             if (connectionExecutor.isShutdown()) {
                 return false;
             }
@@ -300,6 +301,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
             return true;
         }).delaySubscription(delay, Schedulers.fromExecutor(connectionExecutor));
+
+        // a pending attempt is dropped when the client stops
+        return Mono.firstWithSignal(attempt, stopping.asMono().then(Mono.just(false)));
     }
 
     @Override
@@ -327,10 +331,22 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     protected void shutDown() {
-        log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
+        stopping.tryEmitEmpty();
 
-        closeSubscriptions();
-        closeSession();
+        // on the connection thread: after a reconnect in progress (attempts starting afterwards see the client
+        // stopping) and after the messages queued so far, so that no connection is left open
+        try {
+            connectionExecutor.submit(() -> {
+                log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
+                closeSubscriptions();
+                closeSession();
+            }).get(2 * defaultSocketTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Interrupted while closing the connection to relay {}", this.relayUri.getUri());
+        } catch (ExecutionException | TimeoutException e) {
+            log.warn("Error while closing the connection to relay {}: {}", this.relayUri.getUri(), e.getMessage());
+        }
 
         router.completeAll();
 
@@ -344,6 +360,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * The text might contain parts of the message of the relay: line breaks are escaped (no forged log lines) and
      * the length is limited.
      */
+    private static ScheduledExecutorService newConnectionExecutor(String serviceId) {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, new ThreadFactoryBuilder()
+                .setNameFormat("nostr-connection-" + serviceId + "-%d")
+                .setDaemon(false)
+                .build());
+        // a pending (delayed) reconnect must not hold up stopping the client
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
+
     @VisibleForTesting
     OnCloseHandler getOnCloseHandler() {
         return this.onCloseHandler;

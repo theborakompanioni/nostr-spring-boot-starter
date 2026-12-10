@@ -1,6 +1,7 @@
 package org.tbk.nostr.client;
 
 import ch.qos.logback.classic.Level;
+import com.google.common.util.concurrent.Service;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1138,6 +1139,39 @@ class SimpleNostrClientServiceTest {
             assertThat("stopped", sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(false));
 
             assertThat(client.connectionCount(), is(1));
+        }
+
+        @Test
+        void itShouldNotWaitForPendingReconnectOnStop() {
+            start();
+            TestSubscriber<Boolean> reconnect = TestSubscriber.create();
+            sut.reconnect(Duration.ofMinutes(1)).subscribe(reconnect);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> sut.stopAsync().awaitTerminated());
+            assertThat(client.connectionCount(), is(1));
+
+            await().atMost(Duration.ofSeconds(5)).until(reconnect::isTerminated);
+            assertThat("not reconnected", reconnect.getReceivedOnNext(), contains(false));
+        }
+
+        @Test
+        void itShouldNotLeaveConnectionOpenWhenStoppedWhileReconnecting() throws Exception {
+            start();
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            CountDownLatch connecting = client.stallNextConnect();
+            TestSubscriber<Boolean> reconnect = TestSubscriber.create();
+            sut.reconnect(Duration.ZERO).subscribe(reconnect);
+            assertThat(connecting.await(5, TimeUnit.SECONDS), is(true));
+
+            sut.stopAsync();
+            await().atMost(Duration.ofSeconds(5)).until(() -> sut.state() == Service.State.STOPPING);
+            Thread.sleep(300); // lets stopping proceed while the connection is still being opened
+            client.resumeConnect();
+            sut.awaitTerminated(10, TimeUnit.SECONDS);
+
+            assertThat("the connection opened while stopping is closed", client.isConnected(), is(false));
+            assertThat(client.connectionCount(), is(2));
         }
 
         @Test

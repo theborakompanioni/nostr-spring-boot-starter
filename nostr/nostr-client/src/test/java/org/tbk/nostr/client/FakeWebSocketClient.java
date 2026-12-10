@@ -53,8 +53,42 @@ class FakeWebSocketClient implements WebSocketClient {
         return execute(webSocketHandler, null, URI.create(uriTemplate));
     }
 
+    private volatile CountDownLatch stalledConnect = new CountDownLatch(0);
+
+    private volatile CountDownLatch connecting = new CountDownLatch(0);
+
+    /**
+     * Lets the next connection attempt block until {@link #resumeConnect()}, e.g. like a slow handshake.
+     *
+     * @return a latch released when the attempt has started
+     */
+    CountDownLatch stallNextConnect() {
+        stalledConnect = new CountDownLatch(1);
+        connecting = new CountDownLatch(1);
+        return connecting;
+    }
+
+    void resumeConnect() {
+        stalledConnect.countDown();
+    }
+
+    /**
+     * @return whether the latest connection is open
+     */
+    boolean isConnected() {
+        WebSocketSession current = session;
+        return current != null && current.isOpen();
+    }
+
     @Override
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, WebSocketHttpHeaders headers, URI uri) {
+        connecting.countDown();
+        try {
+            stalledConnect.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return CompletableFuture.failedFuture(e);
+        }
         this.handler = webSocketHandler;
         this.session = newSession(webSocketHandler);
         this.connectionCount.incrementAndGet();
