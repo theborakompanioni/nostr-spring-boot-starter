@@ -217,6 +217,8 @@ API:
 ### Changed
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
   to 2 minutes)
+- client: requests issued while the connection is lost wait for the reconnect and are sent in order (they failed,
+  or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running
 
 ## [0.6.0] - 2026-09-09
 ### Changed

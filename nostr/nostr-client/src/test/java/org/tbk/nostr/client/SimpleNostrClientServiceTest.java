@@ -1793,6 +1793,102 @@ class SimpleNostrClientServiceTest {
         }
     }
 
+    /**
+     * While the connection is lost, requests wait for the reconnect.
+     */
+    @Nested
+    class LostConnection {
+
+        private void loseConnection() {
+            start();
+            client.disconnect(CloseStatus.GOING_AWAY);
+        }
+
+        private void reconnect() {
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            awaitPendingRequests();
+        }
+
+        @Test
+        void itShouldSendEventIssuedWhileConnectionIsLostAfterReconnect() {
+            loseConnection();
+            Event event = note("GM");
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            assertThat(ok.isTerminated(), is(false));
+            assertThat(client.sentRequests(), is(empty()));
+
+            reconnect();
+            assertThat(client.sentRequests(), contains(Request.newBuilder()
+                    .setEvent(EventRequest.newBuilder().setEvent(event).build())
+                    .build()));
+
+            client.receive(ok(event, true, ""));
+            assertThat(ok.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldSendRequestsIssuedWhileConnectionIsLostInOrder() {
+            loseConnection();
+            Event first = note("first");
+            Event second = note("second");
+
+            subscribe(sut.send(first));
+            subscribe(sut.send(second));
+            reconnect();
+
+            assertThat(client.sentRequests().stream().map(it -> it.getEvent().getEvent()).toList(),
+                    contains(first, second));
+        }
+
+        @Test
+        void itShouldSendCountIssuedWhileConnectionIsLostAfterReconnect() {
+            loseConnection();
+            CountRequest request = CountRequest.newBuilder()
+                    .setId("q")
+                    .addFilters(Filter.newBuilder().setLimit(1).build())
+                    .build();
+
+            TestSubscriber<CountResult> count = subscribe(sut.count(request));
+            reconnect();
+            client.receive(count("q", 42));
+
+            assertThat(count.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldSendReqOfSubscriptionOpenedWhileConnectionIsLostOnceAfterReconnect() {
+            loseConnection();
+
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            reconnect();
+
+            assertThat(sentReqIds(), contains("a"));
+        }
+
+        @Test
+        void itShouldAttachWhileConnectionIsLost() {
+            loseConnection();
+
+            assertDoesNotThrow(() -> sut.attach());
+            assertDoesNotThrow(() -> sut.attachTo(SubscriptionId.of("a")));
+        }
+
+        @Test
+        void itShouldCloseSubscriptionWhileConnectionIsLostWithoutSendingClose() {
+            start();
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            TestSubscriber<Void> close = subscribe(sut.close(SubscriptionId.of("a")));
+            reconnect();
+
+            assertThat(close.isTerminatedComplete(), is(true));
+            assertThat(sentReqIds(), contains("a"));
+            assertThat(sentCloseIds(), is(empty()));
+        }
+    }
+
     @Nested
     class Configuration {
 

@@ -26,7 +26,9 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -109,6 +111,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     // when the latest message of the relay (or the connection) arrived, see System#nanoTime
     private volatile long lastReceivedNanos = System.nanoTime();
+
+    // requests issued while the connection is lost (connection thread only)
+    private final List<HeldRequest> heldRequests = new ArrayList<>();
+
+    private record HeldRequest(Request request, CompletableFuture<Void> sent) {
+    }
 
     // whether a ping is waiting for the connection thread: at most one is queued
     private final AtomicBoolean pingQueued = new AtomicBoolean();
@@ -215,7 +223,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Flux<Response> subscribe(ReqRequest req, SubscribeOptions options) {
-        checkOpenSession();
+        checkRunning();
 
         SubscriptionId subscriptionId = SubscriptionId.of(req.getId());
 
@@ -258,14 +266,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Flux<Response> attachTo(SubscriptionId id) {
-        checkOpenSession();
+        checkRunning();
 
         return router.listen(id);
     }
 
     @Override
     public Flux<Response> attach() {
-        checkOpenSession();
+        checkRunning();
 
         return router.listen();
     }
@@ -304,7 +312,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<CountResult> count(CountRequest request) {
-        checkOpenSession();
+        checkRunning();
 
         SubscriptionId queryId = SubscriptionId.of(request.getId());
         Mono<Response> sendRequest = sendInOrder(Request.newBuilder()
@@ -353,6 +361,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             try {
                 resubscribe();
                 establishSession();
+                sendHeldRequests();
             } catch (RuntimeException e) {
                 // the attempt failed: its connection must not stay open
                 closeSession();
@@ -476,6 +485,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
                 closeSubscriptions();
                 closeSession();
+                failHeldRequests(new IllegalStateException("Client has been stopped"));
             }).get(remaining(deadline).toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -527,6 +537,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return escaped.length() <= maxLoggedLength ? escaped : escaped.substring(0, maxLoggedLength) + "...";
     }
 
+    private void checkRunning() {
+        State state = state();
+        checkState(state == State.RUNNING, "Client is not running (%s)", state);
+    }
+
     private void checkOpenSession() {
         checkState(this.session != null && this.session.isOpen(), "Session must be open");
     }
@@ -554,7 +569,45 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
 
     private CompletableFuture<Void> queue(Request request) {
-        return queue(() -> send(request));
+        CompletableFuture<Void> sent = new CompletableFuture<>();
+        queue(() -> sendOrHold(request, sent)).exceptionally(e -> {
+            sent.completeExceptionally(unwrap(e));
+            return null;
+        });
+        return sent;
+    }
+
+    /**
+     * Sends the request, or holds it while the connection is lost (connection thread only).
+     */
+    private void sendOrHold(Request request, CompletableFuture<Void> sent) {
+        if (!isConnected() && state() == State.RUNNING) {
+            if (request.hasClose()) {
+                // the subscription is not reopened after the reconnect: nothing to close
+                sent.complete(null);
+            } else {
+                heldRequests.add(new HeldRequest(request, sent));
+            }
+            return;
+        }
+        try {
+            send(request);
+            sent.complete(null);
+        } catch (RuntimeException e) {
+            sent.completeExceptionally(e);
+        }
+    }
+
+    // after the reconnect, in the order they have been issued (connection thread only)
+    private void sendHeldRequests() {
+        List<HeldRequest> held = List.copyOf(heldRequests);
+        heldRequests.clear();
+        held.forEach(it -> sendOrHold(it.request(), it.sent()));
+    }
+
+    private void failHeldRequests(Throwable cause) {
+        heldRequests.forEach(it -> it.sent().completeExceptionally(cause));
+        heldRequests.clear();
     }
 
     private CompletableFuture<Void> queue(Runnable task) {
@@ -627,7 +680,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             ctx.replacing = replaced != null;
             queue(() -> {
                 ctx.requested = true;
-                send(reqRequest(ctx));
+                // else the resubscribe after the reconnect sends it
+                if (isConnected()) {
+                    send(reqRequest(ctx));
+                }
             }).exceptionally(e -> {
                 if (subscriptions.remove(id, ctx)) {
                     router.errorExceptOtherOwners(id, ctx, unwrap(e));
