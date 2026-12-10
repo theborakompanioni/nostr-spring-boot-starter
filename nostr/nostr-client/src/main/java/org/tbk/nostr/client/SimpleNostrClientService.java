@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -101,6 +102,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final Sinks.Empty<Void> stopping = Sinks.empty();
 
     private final Sinks.Empty<Void> stopped = Sinks.empty();
+
+    // whether a ping is waiting for the connection thread: at most one is queued
+    private final AtomicBoolean pingQueued = new AtomicBoolean();
 
     // released when stopping is requested, also while starting
     private final CountDownLatch stopRequested = new CountDownLatch(1);
@@ -372,10 +376,25 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     protected void runOneIteration() {
-        if (session != null && session.isOpen()) {
-            log.trace("Sending ping to {}", session.getRemoteAddress());
+        // on the connection thread: a blocked write must not block stopping, which waits for this method
+        if (pingQueued.compareAndSet(false, true)) {
             try {
-                this.session.sendMessage(new PingMessage());
+                connectionExecutor.execute(() -> {
+                    pingQueued.set(false);
+                    sendPing();
+                });
+            } catch (RejectedExecutionException e) {
+                pingQueued.set(false);
+            }
+        }
+    }
+
+    private void sendPing() {
+        WebSocketSession current = this.session;
+        if (current != null && current.isOpen()) {
+            log.trace("Sending ping to {}", current.getRemoteAddress());
+            try {
+                current.sendMessage(new PingMessage());
             } catch (IOException e) {
                 log.warn("Error while sending ping message: {}", e.getMessage());
             }

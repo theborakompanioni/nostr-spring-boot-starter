@@ -208,6 +208,8 @@ API:
   the message has been handled; other responses (e.g. `OK`) are still sent after all interceptors have been invoked
 - client: a connection opened after its connect timed out is closed (it stayed open)
 - client: `ReconnectOnClose` rejects a zero `delay`: doubling it never backed off
+- client: a ping blocked on writing no longer blocks stopping: pings are sent by the connection thread, like all
+  other messages
 
 ### Changed
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up

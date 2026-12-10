@@ -1455,6 +1455,20 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldStopWithinShutdownTimeoutWhenHeartbeatIsBlocked() {
+            Duration shutdownTimeout = Duration.ofMillis(500);
+            start(b -> b.heartbeatInterval(Duration.ofMillis(10)).shutdownTimeout(shutdownTimeout));
+            client.stallSends();
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 0);
+
+            long startedAt = System.nanoTime();
+            assertDoesNotThrow(() -> sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS));
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+
+            assertThat(elapsed, lessThan(shutdownTimeout.plusMillis(500)));
+        }
+
+        @Test
         void itShouldKeepSendingHeartbeatsWhenSendingFails() {
             start(b -> b.heartbeatInterval(Duration.ofMillis(10)));
             client.failSends();
