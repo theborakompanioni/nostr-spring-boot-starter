@@ -640,11 +640,27 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders(HttpHeaders.copyOf(handshakeHeaders));
-        this.session = client.execute(textWebSocketHandler, headers, relayUri.getUri())
-                .thenApply(it -> new ConcurrentWebSocketSessionDecorator(it, (int) sendTimeout.toMillis(), 512 * 1024))
-                .get(connectTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        CompletableFuture<WebSocketSession> connecting = client.execute(textWebSocketHandler, headers, relayUri.getUri());
+        try {
+            this.session = new ConcurrentWebSocketSessionDecorator(
+                    connecting.get(connectTimeout.toMillis(), TimeUnit.MILLISECONDS),
+                    (int) sendTimeout.toMillis(), 512 * 1024);
+        } catch (TimeoutException | InterruptedException e) {
+            // the attempt goes on: a connection opened later must not stay open
+            connecting.thenAccept(SimpleNostrClientService::closeAbandonedSession);
+            throw e;
+        }
 
         log.info("Successfully connected to relay {}", relayUri.getUri());
+    }
+
+    private static void closeAbandonedSession(WebSocketSession abandoned) {
+        log.debug("Closing connection opened after its attempt has been abandoned: {}", abandoned.getId());
+        try {
+            abandoned.close();
+        } catch (IOException e) {
+            log.debug("Error while closing abandoned connection {}: {}", abandoned.getId(), e.getMessage());
+        }
     }
 
     private void closeSession() {

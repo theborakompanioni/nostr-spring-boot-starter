@@ -1736,6 +1736,22 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldCloseConnectionOpenedAfterConnectTimedOut() {
+            client.neverConnect();
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectTimeout(Duration.ofMillis(200))
+                    .build();
+            service.startAsync();
+            assertThrows(IllegalStateException.class, () -> service.awaitRunning(5, TimeUnit.SECONDS));
+
+            client.completePendingConnect();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> !client.isConnected());
+        }
+
+        @Test
         void itShouldLimitSendTime() {
             start(b -> b.sendTimeout(Duration.ofMillis(1500)));
 

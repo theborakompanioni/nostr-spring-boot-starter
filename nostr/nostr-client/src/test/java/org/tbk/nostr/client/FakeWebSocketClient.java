@@ -73,11 +73,22 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private final AtomicBoolean neverConnect = new AtomicBoolean();
 
+    private volatile CompletableFuture<WebSocketSession> pendingConnect;
+
     /**
-     * Lets connection attempts never complete, e.g. like an unresponsive relay.
+     * Lets connection attempts not complete until {@link #completePendingConnect()}, e.g. like an unresponsive relay.
      */
     void neverConnect() {
         neverConnect.set(true);
+    }
+
+    /**
+     * Completes the latest connection attempt held back by {@link #neverConnect()}, e.g. like a relay responding late.
+     */
+    void completePendingConnect() {
+        this.session = newSession(handler);
+        this.connectionCount.incrementAndGet();
+        pendingConnect.complete(session);
     }
 
     private volatile boolean ignoreInterrupts;
@@ -117,10 +128,11 @@ class FakeWebSocketClient implements WebSocketClient {
             return CompletableFuture.failedFuture(e);
         }
         this.handshakeHeaders = headers;
-        if (neverConnect.get()) {
-            return new CompletableFuture<>();
-        }
         this.handler = webSocketHandler;
+        if (neverConnect.get()) {
+            pendingConnect = new CompletableFuture<>();
+            return pendingConnect;
+        }
         this.session = newSession(webSocketHandler);
         this.connectionCount.incrementAndGet();
         return CompletableFuture.completedFuture(session);
