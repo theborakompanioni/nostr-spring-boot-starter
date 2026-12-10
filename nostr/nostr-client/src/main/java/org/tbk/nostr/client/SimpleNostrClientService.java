@@ -107,7 +107,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final AtomicBoolean pingQueued = new AtomicBoolean();
 
     // released when stopping is requested, also while starting
-    private final CountDownLatch stopRequested = new CountDownLatch(1);
+    private final CompletableFuture<Void> stopRequested = new CompletableFuture<>();
 
     private final reactor.core.scheduler.Scheduler deliveryScheduler;
 
@@ -197,7 +197,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         addListener(new Listener() {
             @Override
             public void stopping(State from) {
-                stopRequested.countDown();
+                stopRequested.complete(null);
             }
         }, MoreExecutors.directExecutor());
     }
@@ -339,8 +339,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
 
             closeSession();
-            openSession();
-            if (state() != State.RUNNING) {
+            if (!openSession() || state() != State.RUNNING) {
                 // stopping may have been forced meanwhile: then its teardown missed this connection
                 closeSession();
                 return false;
@@ -406,8 +405,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         Backoff backoff = new Backoff(connectRetryDelay, connectRetryMaxDelay);
         for (int attempt = 1; ; attempt++) {
             try {
-                openSession();
-                establishSession();
+                if (openSession()) {
+                    establishSession();
+                }
+                // else the service stops right after starting
                 return;
             } catch (ExecutionException | TimeoutException | RuntimeException e) {
                 closeSession();
@@ -428,7 +429,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * @return whether {@code delay} has passed, {@code false} if the service is stopped meanwhile
      */
     private boolean awaitUnlessStopped(Duration delay) throws InterruptedException {
-        return !stopRequested.await(delay.toNanos(), TimeUnit.NANOSECONDS);
+        try {
+            stopRequested.get(delay.toNanos(), TimeUnit.NANOSECONDS);
+            return false;
+        } catch (TimeoutException e) {
+            return true;
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
@@ -699,7 +707,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    private void openSession() throws InterruptedException, ExecutionException, TimeoutException {
+    /**
+     * @return whether connected, {@code false} if stopping has been requested meanwhile
+     */
+    private boolean openSession() throws InterruptedException, ExecutionException, TimeoutException {
         log.info("Trying to connect to relay {}", relayUri.getUri());
 
         if (this.session != null && this.session.isOpen()) {
@@ -709,16 +720,22 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders(HttpHeaders.copyOf(handshakeHeaders));
         CompletableFuture<WebSocketSession> connecting = client.execute(textWebSocketHandler, headers, relayUri.getUri());
         try {
-            this.session = new ConcurrentWebSocketSessionDecorator(
-                    connecting.get(connectTimeout.toMillis(), TimeUnit.MILLISECONDS),
-                    (int) sendTimeout.toMillis(), 512 * 1024);
+            // a stop ends the wait: stopping must not wait for the connect timeout
+            CompletableFuture.anyOf(connecting, stopRequested).get(connectTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException | InterruptedException e) {
             // the attempt goes on: a connection opened later must not stay open
             connecting.thenAccept(SimpleNostrClientService::closeAbandonedSession);
             throw e;
         }
+        if (!connecting.isDone()) {
+            log.info("Not waiting for the connection to relay {} anymore: stopping", relayUri.getUri());
+            connecting.thenAccept(SimpleNostrClientService::closeAbandonedSession);
+            return false;
+        }
+        this.session = new ConcurrentWebSocketSessionDecorator(connecting.get(), (int) sendTimeout.toMillis(), 512 * 1024);
 
         log.info("Successfully connected to relay {}", relayUri.getUri());
+        return true;
     }
 
     private static void closeAbandonedSession(WebSocketSession abandoned) {

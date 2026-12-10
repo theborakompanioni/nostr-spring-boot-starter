@@ -1455,6 +1455,43 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldStopWithinShutdownTimeoutWhileConnectingOnStart() {
+            Duration shutdownTimeout = Duration.ofMillis(500);
+            client.neverConnect();
+            sut = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectTimeout(Duration.ofSeconds(30))
+                    .shutdownTimeout(shutdownTimeout)
+                    .build();
+            sut.startAsync();
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectAttempts() == 1);
+
+            long startedAt = System.nanoTime();
+            assertDoesNotThrow(() -> sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS));
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+
+            assertThat(elapsed, lessThan(shutdownTimeout.plusMillis(500)));
+        }
+
+        @Test
+        void itShouldCloseConnectionCompletingAfterStopWhileConnectingOnStart() throws Exception {
+            client.neverConnect();
+            sut = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectTimeout(Duration.ofSeconds(30))
+                    .build();
+            sut.startAsync();
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectAttempts() == 1);
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            client.completePendingConnect();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectionCount() == 1 && !client.isConnected());
+        }
+
+        @Test
         void itShouldStopWithinShutdownTimeoutWhenHeartbeatIsBlocked() {
             Duration shutdownTimeout = Duration.ofMillis(500);
             start(b -> b.heartbeatInterval(Duration.ofMillis(10)).shutdownTimeout(shutdownTimeout));

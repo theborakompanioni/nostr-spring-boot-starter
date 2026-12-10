@@ -210,6 +210,7 @@ API:
 - client: `ReconnectOnClose` rejects a zero `delay`: doubling it never backed off
 - client: a ping blocked on writing no longer blocks stopping: pings are sent by the connection thread, like all
   other messages
+- client: stopping no longer waits for a pending connect (up to `connectTimeout`), on start or reconnect
 
 ### Changed
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
