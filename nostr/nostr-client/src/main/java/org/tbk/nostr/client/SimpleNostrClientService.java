@@ -184,6 +184,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // whether it replaced a subscription with the same id (guarded by subscriptionLock)
         private boolean replacing;
 
+        // whether its REQ is sent once more after authenticating on this connection (guarded by subscriptionLock)
+        private boolean authenticating;
+
         private SubscriptionContext(@NonNull ReqRequest reqRequest, @NonNull SubscribeOptions options) {
             this.reqRequest = reqRequest;
             this.options = options;
@@ -743,6 +746,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private void onResponse(Response response) {
         Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
+        if (response.hasClosed() && subscriptionId.filter(id -> resubscribeAfterAuthentication(id, response)).isPresent()) {
+            return;
+        }
         // removed before routing: a consumer cancelling on CLOSED must not send a CLOSE
         SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(this::onClosedByRelay).orElse(null) : null;
         // looked up before routing: a consumer might replace the subscription meanwhile
@@ -763,6 +769,49 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 }
             }
         });
+    }
+
+    /**
+     * Keeps a subscription the relay closed with {@code auth-required:} open while authenticating, once per connection:
+     * then its REQ is sent once more, or the CLOSED is passed on.
+     *
+     * @return whether the CLOSED is held back
+     */
+    private boolean resubscribeAfterAuthentication(SubscriptionId id, Response closedResponse) {
+        if (authenticator == null || !isAuthRequired(closedResponse.getClosed().getMessage())) {
+            return false;
+        }
+        SubscriptionContext ctx;
+        synchronized (subscriptionLock) {
+            ctx = subscriptions.get(id);
+            // the CLOSED of a replacing subscription may be meant for the replaced one
+            if (ctx == null || ctx.replacing || ctx.authenticating) {
+                return false;
+            }
+            ctx.authenticating = true;
+        }
+        authenticate().subscribe(accepted -> {
+            if (accepted) {
+                queue(() -> {
+                    if (subscriptions.get(id) == ctx && isConnected()) {
+                        send(reqRequest(ctx));
+                    }
+                });
+            } else {
+                passOnHeldBackClosed(id, ctx, closedResponse);
+            }
+        });
+        return true;
+    }
+
+    // passes on the CLOSED held back while authenticating
+    private void passOnHeldBackClosed(SubscriptionId id, SubscriptionContext ctx, Response closedResponse) {
+        SubscriptionContext closed;
+        synchronized (subscriptionLock) {
+            closed = subscriptions.remove(id, ctx) ? ctx : null;
+        }
+        router.route(closedResponse);
+        router.completeExceptOtherOwners(id, closed);
     }
 
     /**
@@ -909,6 +958,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // subscriptions whose REQ is still queued send it themselves
     private void resubscribe() {
         for (SubscriptionContext ctx : this.subscriptions.values()) {
+            synchronized (subscriptionLock) {
+                // a new connection: the relay may require to authenticate again
+                ctx.authenticating = false;
+            }
             if (ctx.requested) {
                 this.send(reqRequest(ctx));
             }
@@ -1159,8 +1212,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * Authenticates (NIP-42) when the relay refuses an event or count with {@code auth-required:}, answering its
-         * latest challenge, then sends the request once more (defaults to none: the refusal is passed on).
+         * Authenticates (NIP-42) when the relay refuses a request with {@code auth-required:} (an event, count or
+         * subscription), answering its latest challenge, then sends the request once more; a subscription once per
+         * connection (defaults to none: the refusal is passed on).
          */
         public Builder authenticator(Authenticator authenticator) {
             this.authenticator = requireNonNull(authenticator);

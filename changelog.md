@@ -157,9 +157,9 @@ API:
 - client: `SimpleNostrClientService.Builder#heartbeatTimeout` (defaults to 20 seconds): a connection on which nothing
   arrives within it after a ping (e.g. a half-open connection or a blocked write) is closed as lost, and the
   `OnCloseHandler` is invoked; `disableHeartbeatTimeout` turns it off
-- client: `SimpleNostrClientService.Builder#authenticator` and `Authenticator` (NIP-42): an event or count refused
-  with `auth-required:` is sent once more after answering the latest challenge of the relay (`Authenticator.of(Signer)`,
-  or empty to decline); also after a reconnect
+- client: `SimpleNostrClientService.Builder#authenticator` and `Authenticator` (NIP-42): an event, count or
+  subscription refused with `auth-required:` is sent once more after answering the latest challenge of the relay
+  (`Authenticator.of(Signer)`, or empty to decline); also after a reconnect
 - client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
 - client: `ReconnectOnClose` takes an optional `maxAttempts` per lost connection (unlimited by default); then it
   calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`

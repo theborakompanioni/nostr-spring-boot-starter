@@ -1983,6 +1983,87 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldAuthenticateAndResubscribeWhenRelayRequiresAuth() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+            assertThat(subscription.isTerminated(), is(false));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            assertThat(sentReqIds(), contains("a", "a"));
+
+            Event event = note("GM");
+            client.receive(event("a", event));
+            assertThat(subscription.getReceivedOnNext(), contains(event("a", event)));
+        }
+
+        @Test
+        void itShouldEndSubscriptionRefusedWithAuthRequiredWithoutAuthenticator() {
+            start();
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+
+            assertThat(subscription.isTerminatedComplete(), is(true));
+            assertThat(subscription.getReceivedOnNext(), contains(closed("a", authRequired)));
+            assertThat(sentReqIds(), contains("a"));
+        }
+
+        @Test
+        void itShouldEndSubscriptionWhenAuthIsRefused() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+            client.receive(ok(sentAuthEvent(0), false, "restricted: not on the allowlist"));
+
+            await().atMost(Duration.ofSeconds(5)).until(subscription::isTerminated);
+            assertThat(subscription.getReceivedOnNext(), contains(closed("a", authRequired)));
+            assertThat(sentReqIds(), contains("a"));
+            assertThat(sut.getSubscriptions().keySet(), is(empty()));
+        }
+
+        @Test
+        void itShouldResubscribeOnlyOnceMorePerConnection() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            awaitPendingRequests();
+            client.receive(closed("a", authRequired));
+
+            assertThat(subscription.isTerminatedComplete(), is(true));
+            assertThat(sentReqIds(), contains("a", "a"));
+            assertThat(sentAuthCount(), is(1L));
+        }
+
+        @Test
+        void itShouldAuthenticateAgainAfterReconnectWhenRelayRequiresAuth() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            assertThat(sentReqIds(), contains("a", "a"));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            client.receive(auth("challenge-2"));
+            client.receive(closed("a", authRequired));
+            Event authEvent = sentAuthEvent(1);
+            assertThat(Nip42.getChallenge(authEvent), is(Optional.of("challenge-2")));
+            client.receive(ok(authEvent, true, ""));
+
+            assertThat(sentReqIds(), contains("a", "a", "a", "a"));
+            assertThat(subscription.isTerminated(), is(false));
+        }
+
+        @Test
         void itShouldAnswerChallengeOfTheCurrentConnection() {
             start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
             client.receive(auth("challenge-1"));
