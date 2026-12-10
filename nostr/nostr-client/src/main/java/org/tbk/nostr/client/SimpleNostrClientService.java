@@ -35,6 +35,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -112,6 +113,21 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     // when the latest message of the relay (or the connection) arrived, see System#nanoTime
     private volatile long lastReceivedNanos = System.nanoTime();
+
+    // null if none
+    private final Authenticator authenticator;
+
+    // the latest AUTH challenge of the relay (NIP-42), null if none
+    private volatile Challenge latestChallenge;
+
+    private record Challenge(String sessionId, String value) {
+    }
+
+    // the authentication answering a challenge, shared by all requests refused meanwhile
+    private final AtomicReference<Authentication> authentication = new AtomicReference<>();
+
+    private record Authentication(Challenge challenge, Mono<Boolean> accepted) {
+    }
 
     // why the client gave up, null if it has not
     private volatile Throwable giveUpCause;
@@ -223,8 +239,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.connectRetryMaxDelay = builder.connectRetryMaxDelay;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.heartbeatTimeout = builder.heartbeatTimeout;
+        this.authenticator = builder.authenticator;
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed,
-                () -> this.lastReceivedNanos = System.nanoTime());
+                () -> this.lastReceivedNanos = System.nanoTime(),
+                (sessionId, challenge) -> this.latestChallenge = new Challenge(sessionId, challenge));
         this.subscriptions = new ConcurrentHashMap<>();
         addListener(new Listener() {
             @Override
@@ -312,11 +330,48 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<OkResponse> send(Event event) {
-        return sendAndAwaitOk(event, Request.newBuilder()
+        Request request = Request.newBuilder()
                 .setEvent(EventRequest.newBuilder()
                         .setEvent(event)
                         .build())
-                .build());
+                .build();
+        return sendAndAwaitOk(event, request)
+                .flatMap(ok -> !ok.getSuccess() && isAuthRequired(ok.getMessage())
+                        ? authenticate().flatMap(accepted -> accepted ? sendAndAwaitOk(event, request) : Mono.just(ok))
+                        : Mono.just(ok));
+    }
+
+    private static boolean isAuthRequired(String reason) {
+        return reason.startsWith("auth-required:");
+    }
+
+    /**
+     * Answers the latest challenge of the current connection, once per challenge.
+     *
+     * @return whether the relay accepted the authentication
+     */
+    private Mono<Boolean> authenticate() {
+        Challenge challenge = this.latestChallenge;
+        WebSocketSession current = this.session;
+        if (authenticator == null || challenge == null || current == null
+            || !challenge.sessionId().equals(current.getId())) {
+            return Mono.just(false);
+        }
+        Authentication existing = authentication.get();
+        if (existing != null && existing.challenge() == challenge) {
+            return existing.accepted();
+        }
+        Mono<Boolean> accepted = Mono.defer(() -> authenticator.authenticate(challenge.value(), relayUri))
+                .flatMap(this::auth)
+                .map(OkResponse::getSuccess)
+                .defaultIfEmpty(false)
+                .onErrorResume(e -> {
+                    log.warn("Error while authenticating to relay {}: {}", relayUri.getUri(), e.getMessage());
+                    return Mono.just(false);
+                })
+                .cache();
+        Authentication created = new Authentication(challenge, accepted);
+        return authentication.compareAndSet(existing, created) ? accepted : authenticate();
     }
 
     @Override
@@ -966,6 +1021,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // null if disabled
         private Duration heartbeatTimeout = defaultHeartbeatTimeout;
 
+        // null if none
+        private Authenticator authenticator;
+
         private OnCloseHandler onCloseHandler;
 
 
@@ -1093,6 +1151,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return this;
         }
 
+        /**
+         * Authenticates (NIP-42) when the relay refuses a request with {@code auth-required:}, answering its latest
+         * challenge, then sends the request once more (defaults to none: the refusal is passed on).
+         */
+        public Builder authenticator(Authenticator authenticator) {
+            this.authenticator = requireNonNull(authenticator);
+            return this;
+        }
+
         public SimpleNostrClientService build() {
 
             return new SimpleNostrClientService(this);
@@ -1113,6 +1180,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // any message, also a pong, shows that the connection is alive
         @NonNull
         private final Runnable onAnyMessage;
+
+        // session id and challenge of an AUTH message (NIP-42)
+        @NonNull
+        private final BiConsumer<String, String> onChallenge;
 
         @Override
         public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
@@ -1152,6 +1223,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 return;
             }
 
+            if (response.hasAuth()) {
+                onChallenge.accept(session.getId(), response.getAuth().getChallenge());
+            }
             onResponse.accept(response);
         }
 

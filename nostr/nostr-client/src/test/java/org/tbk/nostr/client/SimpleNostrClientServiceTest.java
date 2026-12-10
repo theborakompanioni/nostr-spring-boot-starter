@@ -10,7 +10,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import com.google.protobuf.ByteString;
 import org.tbk.nostr.base.RelayUri;
+import org.tbk.nostr.identity.SimpleSigner;
+import org.tbk.nostr.identity.Signer;
+import org.tbk.nostr.nips.Nip42;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.*;
 import reactor.core.publisher.Flux;
@@ -21,6 +25,7 @@ import reactor.test.subscriber.TestSubscriber;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -1804,6 +1809,156 @@ class SimpleNostrClientServiceTest {
             TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
 
             assertThat(ok.expectTerminalError().getCause(), isA(java.io.IOException.class));
+        }
+    }
+
+    /**
+     * NIP-42: requests refused with {@code auth-required:} are sent once more after authenticating.
+     */
+    @Nested
+    class Authentication {
+
+        private final Signer signer = SimpleSigner.random();
+
+        private static final String authRequired = "auth-required: we only accept events from registered users";
+
+        private Event sentAuthEvent(int index) {
+            awaitPendingRequests();
+            return client.sentRequests().stream()
+                    .filter(Request::hasAuth)
+                    .map(it -> it.getAuth().getEvent())
+                    .toList()
+                    .get(index);
+        }
+
+        private long sentAuthCount() {
+            awaitPendingRequests();
+            return client.sentRequests().stream().filter(Request::hasAuth).count();
+        }
+
+        @Test
+        void itShouldAuthenticateAndResendEventRefusedWithAuthRequired() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+            Event authEvent = sentAuthEvent(0);
+            assertThat(Nip42.getChallenge(authEvent), is(Optional.of("challenge-1")));
+            assertThat(Nip42.getRelay(authEvent), is(Optional.of(relayUri)));
+            assertThat(authEvent.getPubkey(), is(ByteString.fromHex(signer.getPublicKey().value.toHex())));
+
+            client.receive(ok(authEvent, true, ""));
+            assertThat(sentEvents(), contains(event, event));
+
+            client.receive(ok(event, true, ""));
+            assertThat(ok.getReceivedOnNext(), hasSize(1));
+            assertThat(ok.getReceivedOnNext().getFirst().getSuccess(), is(true));
+        }
+
+        @Test
+        void itShouldPassRefusalOnWithoutAuthenticator() {
+            start();
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentAuthCount(), is(0L));
+        }
+
+        @Test
+        void itShouldPassRefusalOnWhenAuthenticatorDeclines() {
+            start(b -> b.authenticator((challenge, relay) -> Mono.empty()));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentAuthCount(), is(0L));
+        }
+
+        @Test
+        void itShouldPassRefusalOnWhenAuthIsRefused() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+            client.receive(ok(sentAuthEvent(0), false, "restricted: not on the allowlist"));
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentEvents(), contains(event));
+        }
+
+        @Test
+        void itShouldSendRefusedEventOnlyOnceMore() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            awaitPendingRequests();
+            client.receive(ok(event, false, authRequired));
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentEvents(), contains(event, event));
+            assertThat(sentAuthCount(), is(1L));
+        }
+
+        @Test
+        void itShouldAuthenticateOncePerChallengeForConcurrentRefusals() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            Event first = note("first");
+            Event second = note("second");
+            subscribe(sut.send(first));
+            subscribe(sut.send(second));
+
+            client.receive(ok(first, false, authRequired));
+            client.receive(ok(second, false, authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+
+            assertThat(sentAuthCount(), is(1L));
+            assertThat(sentEvents(), containsInAnyOrder(first, second, first, second));
+        }
+
+        @Test
+        void itShouldAnswerChallengeOfTheCurrentConnection() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            client.receive(auth("challenge-2"));
+            Event event = note("GM");
+            subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+
+            assertThat(Nip42.getChallenge(sentAuthEvent(0)), is(Optional.of("challenge-2")));
+        }
+
+        @Test
+        void itShouldPassRefusalOnWithoutChallengeOfTheCurrentConnection() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentAuthCount(), is(0L));
         }
     }
 

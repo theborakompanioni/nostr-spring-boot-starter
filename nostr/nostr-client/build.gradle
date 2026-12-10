@@ -6,6 +6,8 @@ description = 'nostr core package'
 
 dependencies {
     api project(':nostr:nostr-base')
+    // Authenticator.of(Signer)
+    api project(':nostr:nostr-identity')
     implementation project(':nostr:nostr-core')
 
     implementation "io.github.theborakompanioni:nostr-proto-json:${rootProject.ext.nostrProtoVersion}"
