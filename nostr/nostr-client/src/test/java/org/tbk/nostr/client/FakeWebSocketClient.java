@@ -75,6 +75,36 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private volatile CompletableFuture<WebSocketSession> pendingConnect;
 
+    private final AtomicInteger failingConnects = new AtomicInteger();
+
+    private final AtomicInteger connectAttempts = new AtomicInteger();
+
+    private final List<Long> connectAttemptNanos = new CopyOnWriteArrayList<>();
+
+    /**
+     * Lets the next {@code count} connection attempts fail, e.g. like a relay refusing connections.
+     */
+    void failNextConnects(int count) {
+        failingConnects.set(count);
+    }
+
+    /**
+     * @return the number of connection attempts, including failed ones
+     */
+    int connectAttempts() {
+        return connectAttempts.get();
+    }
+
+    /**
+     * @return the time between consecutive connection attempts
+     */
+    List<java.time.Duration> connectAttemptGaps() {
+        List<Long> nanos = List.copyOf(connectAttemptNanos);
+        return java.util.stream.IntStream.range(1, nanos.size())
+                .mapToObj(i -> java.time.Duration.ofNanos(nanos.get(i) - nanos.get(i - 1)))
+                .toList();
+    }
+
     /**
      * Lets connection attempts not complete until {@link #completePendingConnect()}, e.g. like an unresponsive relay.
      */
@@ -129,6 +159,11 @@ class FakeWebSocketClient implements WebSocketClient {
         }
         this.handshakeHeaders = headers;
         this.handler = webSocketHandler;
+        connectAttempts.incrementAndGet();
+        connectAttemptNanos.add(System.nanoTime());
+        if (failingConnects.getAndUpdate(it -> Math.max(0, it - 1)) > 0) {
+            return CompletableFuture.failedFuture(new IOException("Connection refused"));
+        }
         if (neverConnect.get()) {
             pendingConnect = new CompletableFuture<>();
             return pendingConnect;

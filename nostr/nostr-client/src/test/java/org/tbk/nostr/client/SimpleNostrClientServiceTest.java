@@ -1725,6 +1725,9 @@ class SimpleNostrClientServiceTest {
             assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ofDays(30)));
             assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(0, Duration.ZERO, Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofMillis(-1), Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(2), Duration.ofSeconds(1)));
         }
 
         @Test
@@ -1739,6 +1742,75 @@ class SimpleNostrClientServiceTest {
             sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5));
             assertThat(client.connectionCount(), is(2));
             assertThat(client.handshakeHeaders().getFirst(HttpHeaders.USER_AGENT), is("test-agent"));
+        }
+
+        @Test
+        void itShouldRetryConnectingOnStart() {
+            client.failNextConnects(2);
+
+            start(b -> b.connectAttempts(3, Duration.ofMillis(10), Duration.ofMillis(10)));
+
+            assertThat(client.connectAttempts(), is(3));
+            assertThat(sut.isConnected(), is(true));
+        }
+
+        @Test
+        void itShouldBackOffExponentiallyBetweenConnectAttempts() {
+            client.failNextConnects(3);
+
+            start(b -> b.connectAttempts(4, Duration.ofMillis(100), Duration.ofMillis(400)));
+
+            // with jitter, each delay is at least half of the backoff: 100, 200, 400 ms
+            List<Duration> gaps = client.connectAttemptGaps();
+            assertThat(gaps, hasSize(3));
+            assertThat(gaps.get(0), greaterThanOrEqualTo(Duration.ofMillis(50)));
+            assertThat(gaps.get(1), greaterThanOrEqualTo(Duration.ofMillis(100)));
+            assertThat(gaps.get(2), greaterThanOrEqualTo(Duration.ofMillis(200)));
+        }
+
+        @Test
+        void itShouldFailToStartWithLastErrorAfterMaxConnectAttempts() {
+            client.failNextConnects(3);
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectAttempts(2, Duration.ofMillis(10), Duration.ofMillis(10))
+                    .build();
+
+            service.startAsync();
+
+            assertThrows(IllegalStateException.class, () -> service.awaitRunning(5, TimeUnit.SECONDS));
+            assertThat(client.connectAttempts(), is(2));
+            assertThat(service.failureCause().getCause().getMessage(), is("Connection refused"));
+        }
+
+        @Test
+        void itShouldStopWhileWaitingToRetryConnecting() {
+            client.failNextConnects(Integer.MAX_VALUE);
+            sut = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .connectAttempts(3, Duration.ofSeconds(30), Duration.ofSeconds(30))
+                    .build();
+            sut.startAsync();
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.connectAttempts() == 1);
+
+            assertDoesNotThrow(() -> sut.stopAsync().awaitTerminated(2, TimeUnit.SECONDS));
+            assertThat(client.connectAttempts(), is(1));
+        }
+
+        @Test
+        void itShouldNotRetryConnectingOnStartByDefault() {
+            client.failNextConnects(1);
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .build();
+
+            service.startAsync();
+
+            assertThrows(IllegalStateException.class, () -> service.awaitRunning(5, TimeUnit.SECONDS));
+            assertThat(client.connectAttempts(), is(1));
         }
 
         @Test

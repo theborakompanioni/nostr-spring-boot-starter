@@ -102,6 +102,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final Sinks.Empty<Void> stopped = Sinks.empty();
 
+    // released when stopping is requested, also while starting
+    private final CountDownLatch stopRequested = new CountDownLatch(1);
+
     private final reactor.core.scheduler.Scheduler deliveryScheduler;
 
     private final Duration shutdownTimeout;
@@ -111,6 +114,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private final Duration connectTimeout;
 
     private final Duration sendTimeout;
+
+    private final int connectAttempts;
+
+    private final Duration connectRetryDelay;
+
+    private final Duration connectRetryMaxDelay;
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
     private static final class SubscriptionContext {
@@ -175,9 +184,18 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.handshakeHeaders = builder.handshakeHeaders;
         this.connectTimeout = builder.connectTimeout;
         this.sendTimeout = builder.sendTimeout;
+        this.connectAttempts = builder.connectAttempts;
+        this.connectRetryDelay = builder.connectRetryDelay;
+        this.connectRetryMaxDelay = builder.connectRetryMaxDelay;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed);
         this.subscriptions = new ConcurrentHashMap<>();
+        addListener(new Listener() {
+            @Override
+            public void stopping(State from) {
+                stopRequested.countDown();
+            }
+        }, MoreExecutors.directExecutor());
     }
 
     @Override
@@ -366,8 +384,32 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     protected void startUp() throws ExecutionException, InterruptedException, TimeoutException {
-        openSession();
-        establishSession();
+        Backoff backoff = new Backoff(connectRetryDelay, connectRetryMaxDelay);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                openSession();
+                establishSession();
+                return;
+            } catch (ExecutionException | TimeoutException | RuntimeException e) {
+                closeSession();
+                if (attempt >= connectAttempts) {
+                    throw e;
+                }
+                log.warn("Error while connecting to relay {} (attempt {} of {}): {}", relayUri.getUri(), attempt,
+                        connectAttempts, e.getMessage());
+                if (!awaitUnlessStopped(backoff.nextDelay())) {
+                    // the service stops right after starting
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * @return whether {@code delay} has passed, {@code false} if the service is stopped meanwhile
+     */
+    private boolean awaitUnlessStopped(Duration delay) throws InterruptedException {
+        return !stopRequested.await(delay.toNanos(), TimeUnit.NANOSECONDS);
     }
 
     @Override
@@ -753,6 +795,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private Duration sendTimeout = defaultSendTimeout;
 
+        private int connectAttempts = 1;
+
+        private Duration connectRetryDelay = Duration.ZERO;
+
+        private Duration connectRetryMaxDelay = Duration.ZERO;
+
         private Builder(RelayUri relayUri) {
             this.relayUri = requireNonNull(relayUri);
         }
@@ -838,6 +886,20 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             checkArgument(sendTimeout.toMillis() <= Integer.MAX_VALUE, "sendTimeout must be at most %s ms",
                     Integer.MAX_VALUE);
             this.sendTimeout = sendTimeout;
+            return this;
+        }
+
+        /**
+         * How often starting tries to connect (defaults to once: fail fast), backing off exponentially from
+         * {@code delay} up to {@code maxDelay}, with jitter; then the service fails with the last error.
+         */
+        public Builder connectAttempts(int maxAttempts, Duration delay, Duration maxDelay) {
+            checkArgument(maxAttempts > 0, "maxAttempts must be positive");
+            checkArgument(!delay.isNegative(), "delay must not be negative");
+            checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
+            this.connectAttempts = maxAttempts;
+            this.connectRetryDelay = delay;
+            this.connectRetryMaxDelay = maxDelay;
             return this;
         }
 
