@@ -1556,6 +1556,14 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldNotShareDefaultHandlerBetweenClientsOfTheSameBuilder() {
+            SimpleNostrClientService.Builder builder = SimpleNostrClientService.builder(relayUri).webSocketClient(client);
+
+            assertThat(builder.build().getOnCloseHandler(), not(sameInstance(builder.build().getOnCloseHandler())));
+        }
+
+
+        @Test
         void itShouldCreateServiceWithConstructors() {
             assertThat(new SimpleNostrClientService(relayUri, client).getRelayUri(), is(relayUri));
             assertThat(new SimpleNostrClientService(relayUri, client, Duration.ofSeconds(1)).getRelayUri(), is(relayUri));

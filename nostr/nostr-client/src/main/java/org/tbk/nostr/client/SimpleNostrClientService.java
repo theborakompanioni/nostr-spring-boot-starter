@@ -141,7 +141,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private SimpleNostrClientService(Builder builder) {
         this.relayUri = builder.relayUri;
         this.client = builder.webSocketClient != null ? builder.webSocketClient : new StandardWebSocketClient();
-        this.onCloseHandler = builder.onCloseHandler;
+        // one per client by default: it keeps the backoff of the client
+        this.onCloseHandler = builder.onCloseHandler != null ? builder.onCloseHandler : new ReconnectOnClose();
 
         this.heartbeatScheduler = Scheduler.newFixedDelaySchedule(builder.heartbeatInterval, builder.heartbeatInterval);
 
@@ -647,8 +648,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private Duration heartbeatInterval = defaultHeartbeatInterval;
 
-        // one per client: it keeps the backoff of the client
-        private OnCloseHandler onCloseHandler = new ReconnectOnClose();
+        private OnCloseHandler onCloseHandler;
+
 
         private int bufferSize = defaultBufferSize;
 
