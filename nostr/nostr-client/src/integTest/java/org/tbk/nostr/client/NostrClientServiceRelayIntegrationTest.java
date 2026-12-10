@@ -6,11 +6,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.WebSocketClient;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.identity.Signer;
@@ -45,6 +48,8 @@ class NostrClientServiceRelayIntegrationTest {
     private RelayUri relayUri;
 
     private final AtomicInteger connections = new AtomicInteger();
+
+    private final AtomicInteger pongs = new AtomicInteger();
 
     private SimpleNostrClientService sut;
 
@@ -89,6 +94,8 @@ class NostrClientServiceRelayIntegrationTest {
         // without pongs, the connection would be closed as lost and reconnected
         await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3)).until(connections::get, is(1));
         assertThat(sut.isConnected(), is(true));
+        // the relay has answered pings while idle
+        assertThat(pongs.get(), greaterThan(5));
     }
 
     @Test
@@ -177,13 +184,25 @@ class NostrClientServiceRelayIntegrationTest {
             @Override
             public CompletableFuture<WebSocketSession> execute(WebSocketHandler handler, String uriTemplate, Object... uriVars) {
                 connections.incrementAndGet();
-                return delegate.execute(handler, uriTemplate, uriVars);
+                return delegate.execute(countingPongs(handler), uriTemplate, uriVars);
             }
 
             @Override
             public CompletableFuture<WebSocketSession> execute(WebSocketHandler handler, WebSocketHttpHeaders headers, URI uri) {
                 connections.incrementAndGet();
-                return delegate.execute(handler, headers, uri);
+                return delegate.execute(countingPongs(handler), headers, uri);
+            }
+        };
+    }
+
+    private WebSocketHandler countingPongs(WebSocketHandler delegate) {
+        return new WebSocketHandlerDecorator(delegate) {
+            @Override
+            public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
+                if (message instanceof PongMessage) {
+                    pongs.incrementAndGet();
+                }
+                super.handleMessage(session, message);
             }
         };
     }

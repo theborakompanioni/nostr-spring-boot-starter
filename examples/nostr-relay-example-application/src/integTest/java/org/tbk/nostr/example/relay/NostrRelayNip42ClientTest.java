@@ -147,11 +147,17 @@ class NostrRelayNip42ClientTest {
     }
 
     @Test
-    void itShouldSubscribeAfterAuthenticating() {
-        sut = startAuthenticating();
+    void itShouldSubscribeAfterAuthenticating() throws Exception {
         Event event = note("GM");
-        assertThat(sut.send(event).block(Duration.ofSeconds(5)).getSuccess(), is(true));
+        SimpleNostrClientService publisher = startAuthenticating();
+        try {
+            assertThat(publisher.send(event).block(Duration.ofSeconds(5)).getSuccess(), is(true));
+        } finally {
+            publisher.stopAsync().awaitTerminated(10, TimeUnit.SECONDS);
+        }
 
+        // the REQ is the first request on its connection: the relay refuses it with auth-required
+        sut = startAuthenticating();
         List<Event> events = sut.subscribeToEvents(byAuthor())
                 .collectList()
                 .block(Duration.ofSeconds(5));
