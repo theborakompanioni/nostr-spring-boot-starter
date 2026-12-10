@@ -98,6 +98,13 @@ public interface NostrClientService {
      */
     Mono<Boolean> reconnect(Duration delay);
 
+    /**
+     * Stops the client because it cannot connect to the relay anymore, e.g. when reconnecting has been given up.
+     * Does nothing by default.
+     */
+    default void giveUp(Throwable cause) {
+    }
+
     @Value
     @Builder(toBuilder = true)
     class SubscribeOptions {

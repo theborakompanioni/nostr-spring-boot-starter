@@ -155,6 +155,8 @@ API:
 - client: `SimpleNostrClientService.Builder#connectTimeout` (defaults to 60 seconds)
 - client: `SimpleNostrClientService.Builder#sendTimeout` (defaults to 60 seconds)
 - client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
+- client: `ReconnectOnClose` takes an optional `maxAttempts` per lost connection (unlimited by default); then it
+  calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`
 - the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
   2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since

@@ -15,7 +15,8 @@ import static com.google.common.base.Preconditions.checkArgument;
 
 /**
  * Reconnects with exponential backoff (from {@code delay} up to {@code maxDelay}, with jitter). The delay resets once a
- * connection has been stable for {@code maxDelay}. Use one instance per client.
+ * connection has been stable for {@code maxDelay}. After {@code maxAttempts} failed attempts (unlimited by default) it
+ * gives up, see {@link NostrClientService#giveUp(Throwable)}. Use one instance per client.
  */
 @Slf4j
 public class ReconnectOnClose implements OnCloseHandler {
@@ -25,6 +26,8 @@ public class ReconnectOnClose implements OnCloseHandler {
     private final Duration delay;
 
     private final Duration maxDelay;
+
+    private final int maxAttempts;
 
     private final Clock clock;
 
@@ -55,10 +58,23 @@ public class ReconnectOnClose implements OnCloseHandler {
         this(delay, maxDelay, Clock.systemUTC(), () -> ThreadLocalRandom.current().nextDouble());
     }
 
+    /**
+     * Gives up after {@code maxAttempts} failed attempts per lost connection.
+     */
+    public ReconnectOnClose(Duration delay, Duration maxDelay, int maxAttempts) {
+        this(delay, maxDelay, maxAttempts, Clock.systemUTC(), () -> ThreadLocalRandom.current().nextDouble());
+    }
+
     ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, @NonNull Clock clock, @NonNull DoubleSupplier random) {
+        this(delay, maxDelay, Integer.MAX_VALUE, clock, random);
+    }
+
+    ReconnectOnClose(@NonNull Duration delay, @NonNull Duration maxDelay, int maxAttempts, @NonNull Clock clock, @NonNull DoubleSupplier random) {
         checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
+        checkArgument(maxAttempts > 0, "maxAttempts must be positive");
         this.delay = delay;
         this.maxDelay = maxDelay;
+        this.maxAttempts = maxAttempts;
         this.clock = clock;
         this.random = random;
         this.nextDelay = delay;
@@ -72,10 +88,10 @@ public class ReconnectOnClose implements OnCloseHandler {
             loss = ++losses;
             backoff = nextDelayAfterConnectionLoss();
         }
-        scheduleReconnect(service, loss, backoff);
+        scheduleReconnect(service, loss, backoff, 1);
     }
 
-    private void scheduleReconnect(NostrClientService service, long loss, Duration backoff) {
+    private void scheduleReconnect(NostrClientService service, long loss, Duration backoff, int attempt) {
         service.reconnect(jittered(backoff))
                 .subscribe(success -> {
                     log.info("Reconnect attempt returned: {}", success);
@@ -83,8 +99,13 @@ public class ReconnectOnClose implements OnCloseHandler {
                         onReconnected(loss);
                     }
                 }, e -> {
-                    log.warn("Error while reconnecting to relay: {}", e.getMessage());
-                    scheduleReconnect(service, loss, advanceDelay());
+                    log.warn("Error while reconnecting to relay (attempt {} of {}): {}", attempt,
+                            maxAttempts == Integer.MAX_VALUE ? "unlimited" : maxAttempts, e.getMessage());
+                    if (attempt >= maxAttempts) {
+                        service.giveUp(e);
+                    } else {
+                        scheduleReconnect(service, loss, advanceDelay(), attempt + 1);
+                    }
                 });
     }
 

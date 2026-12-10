@@ -342,6 +342,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     @Override
+    public void giveUp(Throwable cause) {
+        log.error("Giving up on relay {}: {}", this.relayUri.getUri(), cause.getMessage());
+        stopAsync();
+    }
+
+    @Override
     protected Scheduler scheduler() {
         return this.heartbeatScheduler;
     }

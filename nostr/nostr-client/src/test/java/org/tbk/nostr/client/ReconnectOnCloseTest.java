@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.argThat;
 
 class ReconnectOnCloseTest {
 
@@ -52,6 +55,34 @@ class ReconnectOnCloseTest {
                 Duration.ofMillis(50),
                 Duration.ofMillis(50)
         ));
+    }
+
+    @Test
+    void itShouldGiveUpWithLastErrorAfterMaxAttempts() {
+        List<Duration> delays = reconnectDelays(Integer.MAX_VALUE);
+
+        new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 3, clock, noJitter)
+                .doOnClose(service, CloseStatus.GOING_AWAY);
+
+        assertThat(delays, hasSize(3));
+        verify(service).giveUp(argThat(e -> "Connection refused".equals(e.getMessage())));
+    }
+
+    @Test
+    void itShouldCountAttemptsPerLostConnection() {
+        List<Duration> delays = reconnectDelays(2);
+        ReconnectOnClose sut = new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 2, clock, noJitter);
+
+        sut.doOnClose(service, CloseStatus.GOING_AWAY);
+        sut.doOnClose(service, CloseStatus.GOING_AWAY);
+
+        assertThat(delays, hasSize(4));
+        verify(service, never()).giveUp(any());
+    }
+
+    @Test
+    void itShouldRejectNonPositiveMaxAttempts() {
+        assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 0));
     }
 
     @Test

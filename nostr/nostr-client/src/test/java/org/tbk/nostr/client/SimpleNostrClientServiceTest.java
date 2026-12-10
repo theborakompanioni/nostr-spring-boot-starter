@@ -1092,6 +1092,27 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
+        void itShouldStopWhenReconnectingIsGivenUp() {
+            start(b -> b
+                    .onCloseHandler(new ReconnectOnClose(Duration.ofMillis(1), Duration.ofMillis(1), 2))
+                    .connectTimeout(Duration.ofMillis(100)));
+            client.neverConnect();
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> sut.state() == Service.State.TERMINATED);
+        }
+
+        @Test
+        void itShouldStopWhenGivingUp() {
+            start();
+
+            sut.giveUp(new IllegalStateException("Relay unreachable"));
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> sut.state() == Service.State.TERMINATED);
+        }
+
+        @Test
         void itShouldStopWithinShutdownTimeoutWhenConnectionThreadIsBlocked() throws Exception {
             Duration shutdownTimeout = Duration.ofSeconds(2);
             start(b -> b.shutdownTimeout(shutdownTimeout));
