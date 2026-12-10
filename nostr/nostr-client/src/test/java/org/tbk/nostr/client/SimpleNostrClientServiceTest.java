@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.*;
@@ -1664,6 +1665,8 @@ class SimpleNostrClientServiceTest {
             assertThrows(NullPointerException.class, () -> builder.deliveryScheduler(null));
             assertThrows(NullPointerException.class, () -> builder.handshakeHeaders(null));
             assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ZERO));
+            assertThrows(IllegalArgumentException.class, () -> builder.sendTimeout(Duration.ofDays(30)));
         }
 
         @Test
@@ -1693,6 +1696,20 @@ class SimpleNostrClientServiceTest {
 
             assertThrows(IllegalStateException.class, () -> service.awaitRunning(5, TimeUnit.SECONDS));
             assertThat(service.failureCause(), isA(java.util.concurrent.TimeoutException.class));
+        }
+
+        @Test
+        void itShouldLimitSendTime() {
+            start(b -> b.sendTimeout(Duration.ofMillis(1500)));
+
+            assertThat(((ConcurrentWebSocketSessionDecorator) sut.getSession()).getSendTimeLimit(), is(1500));
+        }
+
+        @Test
+        void itShouldLimitSendTimeByDefault() {
+            start();
+
+            assertThat(((ConcurrentWebSocketSessionDecorator) sut.getSession()).getSendTimeLimit(), is(60_000));
         }
 
         @Test
