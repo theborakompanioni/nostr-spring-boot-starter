@@ -109,6 +109,22 @@ API:
 - relay: idle sessions (nothing received from the client) are sent a ping after 30 seconds
   (`org.tbk.nostr.relay.ping-interval`) and closed after 60 seconds (`org.tbk.nostr.relay.idle-timeout`, close code
   `1001`), e.g. so that proxies do not close connections of idle subscriptions; `ping-interval: 0` disables both
+- client: `NostrClientService#send` and `#auth` return `Mono<OkResponse>` (was `Mono<Void>`): the `OK` response of
+  the relay
+- client: `attachTo` and `subscribe` only emit responses of the subscription (`EVENT`, `EOSE`, `CLOSED`, `COUNT`); use
+  `attach()` for `NOTICE`, `OK` and `AUTH`
+- client: consumers falling more than `bufferSize` (default 4096) responses behind are terminated with
+  `SlowConsumerException`; the subscription they consumed is closed and its other consumers are terminated too.
+  Responses are delivered on `Schedulers.boundedElastic()` (configurable)
+- client: cancelling the consumer of `subscribe` closes the subscription (sends `CLOSE`)
+- client: all messages are sent asynchronously by one connection thread, in the order they are issued: `subscribe`,
+  `close`, `send`, `auth` and `count` never block. If a message cannot be sent, its consumers end with the error
+- client: `subscribeToEvents` and `attachToEvents` end with `SubscriptionClosedException` when the relay closes the
+  subscription (`CLOSED`)
+- client: `ReconnectOnClose` backs off exponentially (also when a connection is lost soon after reconnecting), resets
+  after a connection has been stable for `maxDelay`, and adds jitter. Use one instance per client
+- client: subscribing with the id of an open subscription replaces it, like the relay does (NIP-01): the consumers of
+  the replaced subscription complete
 
 ### Added
 - add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
@@ -130,6 +146,9 @@ API:
 - relay-nip42: `org.tbk.nostr.nip42.relay-hosts` property (required)
 - nostr-nip11: `RelayInfoDocument#limitation` (`RelayInfoDocument.Limitation`)
 - relay-base: `RequestCompletedHandler`
+- client: `SubscriptionClosedException` (subscription id, reason and its machine-readable prefix)
+- client: `NostrClientService#count` sends a `COUNT` request (NIP-45)
+- client: `SimpleNostrClientService#builder` (adds `bufferSize`, `deliveryScheduler`); `SlowConsumerException`
 - the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
   2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since
@@ -142,6 +161,18 @@ API:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
 
 ### Fixed
+- client: a slow consumer no longer stalls the connection: responses are routed to per-consumer bounded buffers, the
+  thread reading from the websocket never blocks
+- client: unreadable messages of the relay are skipped (they terminated all consumers of `attach()`) and logged at WARN
+  once per connection
+- client: `ReconnectOnClose` uses the configured `delay` and `maxDelay`
+- client: `reconnect()` does not invoke the `OnCloseHandler` anymore (a single reconnect reconnected endlessly)
+- client: a relay dropping every connection caused a reconnect storm. The `OnCloseHandler` is only invoked for
+  established connections; custom handlers must retry when `reconnect` fails, like `ReconnectOnClose`
+- client: results of `reconnect` are emitted on the delivery scheduler: code chained to them ran on the client's thread
+  and could deadlock it
+- client: stopping the client closes a connection opened by a reconnect in progress, and does not wait for a pending
+  reconnect (which emits `false`)
 - build: configuration metadata (`spring-configuration-metadata.json`, used by IDEs for completion and documentation)
   contains all properties: lombok runs before other annotation processors, i.e. the configuration processor sees the
   generated `@ConstructorBinding` constructors (previously only collection properties were listed)
