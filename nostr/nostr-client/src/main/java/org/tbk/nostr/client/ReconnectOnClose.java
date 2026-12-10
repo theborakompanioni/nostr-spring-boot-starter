@@ -37,6 +37,9 @@ public class ReconnectOnClose implements OnCloseHandler {
     // guarded by this: when the last reconnect succeeded, null if the connection has been lost since
     private Instant reconnectedAt;
 
+    // guarded by this: the number of lost connections
+    private long losses;
+
     public ReconnectOnClose() {
         this(Duration.ofSeconds(5));
     }
@@ -63,19 +66,25 @@ public class ReconnectOnClose implements OnCloseHandler {
 
     @Override
     public void doOnClose(NostrClientService service, CloseStatus closeStatus) {
-        scheduleReconnect(service, nextDelayAfterConnectionLoss());
+        long loss;
+        Duration backoff;
+        synchronized (this) {
+            loss = ++losses;
+            backoff = nextDelayAfterConnectionLoss();
+        }
+        scheduleReconnect(service, loss, backoff);
     }
 
-    private void scheduleReconnect(NostrClientService service, Duration backoff) {
+    private void scheduleReconnect(NostrClientService service, long loss, Duration backoff) {
         service.reconnect(jittered(backoff))
                 .subscribe(success -> {
                     log.info("Reconnect attempt returned: {}", success);
                     if (success) {
-                        onReconnected();
+                        onReconnected(loss);
                     }
                 }, e -> {
                     log.warn("Error while reconnecting to relay: {}", e.getMessage());
-                    scheduleReconnect(service, advanceDelay());
+                    scheduleReconnect(service, loss, advanceDelay());
                 });
     }
 
@@ -88,9 +97,13 @@ public class ReconnectOnClose implements OnCloseHandler {
         return advanceDelay();
     }
 
-    private synchronized void onReconnected() {
-        reconnectedAt = clock.instant();
+    private synchronized void onReconnected(long loss) {
+        // the success of a connection that has been lost again in the meantime is stale
+        if (loss == losses) {
+            reconnectedAt = clock.instant();
+        }
     }
+
 
     /**
      * @return the current delay, doubling the delay of the next attempt (up to {@code maxDelay})

@@ -3,6 +3,8 @@ package org.tbk.nostr.client;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.CloseStatus;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+
 
 import java.time.*;
 import java.util.List;
@@ -114,6 +116,29 @@ class ReconnectOnCloseTest {
         sut.doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, contains(Duration.ofMillis(10), Duration.ofMillis(20)));
+    }
+
+    @Test
+    void itShouldIgnoreSuccessReportedAfterTheConnectionHasBeenLostAgain() {
+        List<Duration> delays = new CopyOnWriteArrayList<>();
+        List<Sinks.One<Boolean>> attempts = new CopyOnWriteArrayList<>();
+        when(service.reconnect(any())).thenAnswer(it -> {
+            delays.add(it.getArgument(0));
+            Sinks.One<Boolean> attempt = Sinks.one();
+            attempts.add(attempt);
+            return attempt.asMono();
+        });
+        ReconnectOnClose sut = handler(Duration.ofMillis(10), Duration.ofMillis(50), noJitter);
+
+        sut.doOnClose(service, CloseStatus.GOING_AWAY);
+        // the new connection is lost before its reconnect reports success
+        sut.doOnClose(service, CloseStatus.GOING_AWAY);
+        attempts.get(0).tryEmitValue(true);
+        clock.advance(Duration.ofMillis(50));
+        sut.doOnClose(service, CloseStatus.GOING_AWAY);
+
+        // no connection has been stable: the delay is not reset
+        assertThat(delays, contains(Duration.ofMillis(10), Duration.ofMillis(20), Duration.ofMillis(40)));
     }
 
     @Test
