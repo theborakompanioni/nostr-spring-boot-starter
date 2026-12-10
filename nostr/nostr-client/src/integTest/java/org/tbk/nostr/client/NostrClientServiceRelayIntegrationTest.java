@@ -127,11 +127,10 @@ class NostrClientServiceRelayIntegrationTest {
     }
 
     /**
-     * nostr-rs-relay does not support NIP-45: it answers {@code ["NOTICE","could not parse command"]}, which cannot be
-     * related to the request. The caller's timeout ends the count, the client stays usable.
+     * nostr-rs-relay does not support NIP-45 (it answers with a {@code NOTICE}): the caller's timeout ends the count.
      */
     @Test
-    void itShouldCountEventsOrTimeOutIfRelayDoesNotSupportCount() {
+    void itShouldTimeOutCountIfRelayDoesNotSupportIt() {
         sut = start(SimpleNostrClientService.builder(relayUri));
 
         Signer signer = SimpleSigner.random();
@@ -150,11 +149,7 @@ class NostrClientServiceRelayIntegrationTest {
                 .subscribe(count);
 
         await().atMost(Duration.ofSeconds(5)).until(count::isTerminated);
-        if (count.isTerminatedError()) {
-            assertThat(count.expectTerminalError(), isA(TimeoutException.class));
-        } else {
-            assertThat(count.getReceivedOnNext(), contains(CountResult.newBuilder().setCount(2).build()));
-        }
+        assertThat(count.expectTerminalError(), isA(TimeoutException.class));
 
         Event after = MoreEvents.createFinalizedTextNote(signer, "after count");
         assertThat(sut.send(after).block(Duration.ofSeconds(5)).getSuccess(), is(true));

@@ -37,6 +37,10 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
+/**
+ * Client of a single relay. The websocket thread routes responses to per-consumer buffers and never blocks; one
+ * connection thread sends all messages in order and reconnects; consumers and results run on the delivery scheduler.
+ */
 @Slf4j
 public class SimpleNostrClientService extends AbstractScheduledService implements NostrClientService {
     private static final Duration defaultSocketTimeout = Duration.ofSeconds(60);
@@ -53,8 +57,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final String serviceId = Integer.toHexString(System.identityHashCode(this));
 
-    // sends all messages and reconnects, one after another: keeps them in order (e.g. a CLOSE before the REQ of a new
-    // subscription with the same id) and off the thread reading from the websocket
     private final ScheduledExecutorService connectionExecutor = newConnectionExecutor(serviceId);
 
     private final RelayUri relayUri;
@@ -73,19 +75,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private volatile WebSocketSession session;
 
-    // the id of the session that is fully set up (connected and resubscribed): only losing it is a lost connection.
-    // A session closed while being set up fails the attempt instead, a session closed by this client is not lost.
+    // the session that is fully set up: only losing it is a lost connection
     private String establishedSessionId;
 
     private final Object establishedSessionLock = new Object();
 
-    // see openSubscription
+    // guards changes of subscriptions together with queueing their REQ/CLOSE, so that the relay receives them in
+    // order; consumers are completed outside of it
     private final Object subscriptionLock = new Object();
 
-    // completes when the client is being stopped
     private final Sinks.Empty<Void> stopping = Sinks.empty();
 
-    // responses and results are emitted on it: code of the caller must never run on the connection thread
     private final reactor.core.scheduler.Scheduler deliveryScheduler;
 
     // one per subscription: equality is identity, as the same REQ can be subscribed (and replaced) several times
@@ -94,10 +94,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         private final SubscribeOptions options;
 
-        // whether its REQ has been sent: only accessed by the connection thread
+        // whether its REQ has been sent (connection thread only)
         private boolean requested;
 
-        // whether it replaced a subscription with the same id: guarded by subscriptionLock
+        // whether it replaced a subscription with the same id (guarded by subscriptionLock)
         private boolean replacing;
 
         private SubscriptionContext(@NonNull ReqRequest reqRequest, @NonNull SubscribeOptions options) {
@@ -166,15 +166,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             SubscriptionContext ctx = new SubscriptionContext(req, options);
             return router.listen(subscriptionId, ctx)
                     .doOnSubscribe(s -> openSubscription(subscriptionId, ctx))
-                    // the consumer is not interested anymore, e.g. after taking the events it needed
                     .doOnCancel(() -> endSubscription(subscriptionId, ctx));
         });
     }
 
     @Override
     public Flux<Event> subscribeToEvents(ReqRequest req, SubscribeOptions options) {
-        checkOpenSession();
-
         return events(this.subscribe(req, options));
     }
 
@@ -202,11 +199,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         });
     }
 
-    /**
-     * Returns the responses of the given subscription (EVENT, EOSE, CLOSED, COUNT). Completes when the subscription
-     * is closed by the relay (CLOSED), by this client, or on EOSE if the subscription has been opened with
-     * {@link SubscribeOptions#isCloseOnEndOfStream()}.
-     */
     @Override
     public Flux<Response> attachTo(SubscriptionId id) {
         checkOpenSession();
@@ -214,9 +206,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return router.listen(id);
     }
 
-    /**
-     * Returns all responses of the relay.
-     */
     @Override
     public Flux<Response> attach() {
         checkOpenSession();
@@ -265,8 +254,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 .setCount(request)
                 .build()).then(Mono.empty());
 
-        // the consumer is registered (subscribed first) before the request is sent, so that the count cannot be missed
-        return Flux.defer(() -> router.listen(queryId, new Object()))
+        // the consumer is registered before the request is sent, so that the count cannot be missed
+        return router.listen(queryId, new Object())
                 .mergeWith(sendRequest)
                 .<CountResult>handle((response, sink) -> {
                     switch (response.getKindCase()) {
@@ -291,10 +280,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         Mono<Boolean> attempt = Mono.fromCallable(() -> {
-            if (connectionExecutor.isShutdown()) {
-                return false;
-            }
-
             State serviceState = this.state();
             if (serviceState != State.RUNNING) {
                 log.warn("Not reconnecting as service is in state {}", serviceState);
@@ -341,8 +326,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     protected void shutDown() {
         stopping.tryEmitEmpty();
 
-        // on the connection thread: after a reconnect in progress (attempts starting afterwards see the client
-        // stopping) and after the messages queued so far, so that no connection is left open
+        // on the connection thread, after a reconnect in progress: no connection is left open
         try {
             connectionExecutor.submit(() -> {
                 log.info("Closing {} subscriptions on relay {}", this.subscriptions.size(), this.relayUri.getUri());
@@ -364,10 +348,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    /**
-     * The text might contain parts of the message of the relay: line breaks are escaped (no forged log lines) and
-     * the length is limited.
-     */
     private static ScheduledExecutorService newConnectionExecutor(String serviceId) {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, new ThreadFactoryBuilder()
                 .setNameFormat("nostr-connection-" + serviceId + "-%d")
@@ -384,6 +364,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return this.onCloseHandler;
     }
 
+    /**
+     * Escapes line breaks (no forged log lines) and limits the length of text that might come from the relay.
+     */
     @VisibleForTesting
     static String loggable(String text) {
         if (text == null) {
@@ -398,26 +381,20 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private Mono<OkResponse> sendAndAwaitOk(Event event, Request request) {
-        // the consumer of the OK is registered (subscribed first) before the request is sent, so that the OK cannot be
-        // missed; a failure ends this consumer only
+        // the consumer is registered before the request is sent, so that the OK cannot be missed
         return router.listenForOk(event.getId())
                 .mergeWith(sendInOrder(request).then(Mono.empty()))
                 .next();
     }
 
     /**
-     * Sends the request on subscription by the connection thread, i.e. in the order requests are issued (e.g. an
-     * {@code EVENT} after the {@code REQ} of a subscription opened before), without blocking the caller. The request is
-     * sent even if the consumer cancels in the meantime.
+     * Queues the request on subscription; it is sent even if the consumer cancels in the meantime.
      */
     private Mono<Void> sendInOrder(Request request) {
         return Mono.defer(() -> Mono.fromFuture(queue(request), true))
                 .publishOn(deliveryScheduler);
     }
 
-    /**
-     * Queues the request to be sent by the connection thread.
-     */
     private CompletableFuture<Void> queue(Request request) {
         return queue(() -> send(request));
     }
@@ -430,10 +407,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    // invoked on the thread reading from the websocket: must not block
     private void onResponse(Response response) {
         Optional<SubscriptionId> subscriptionId = MoreResponses.subscriptionId(response);
-        // the relay ended the subscription (removed before it is routed: it does not expect a CLOSE message)
+        // removed before routing: a consumer cancelling on CLOSED must not send a CLOSE
         SubscriptionContext closed = response.hasClosed() ? subscriptionId.map(this::onClosedByRelay).orElse(null) : null;
 
         router.route(response);
@@ -454,19 +430,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     /**
-     * The relay does not expect a CLOSE for a subscription it closed. But if the subscription replaced another one
-     * with the same id, the CLOSED might be meant for the replaced one, received by the relay before the REQ of the
-     * replacing one: a CLOSE (queued after that REQ) makes sure the relay does not keep a subscription open that is no
-     * longer tracked. It is harmless if the relay has closed it already.
+     * Removes the subscription closed by the relay. If it replaced another one, the CLOSED may be meant for the
+     * replaced one: a CLOSE (sent after the new REQ) makes sure the relay does not keep it open.
      */
     private SubscriptionContext onClosedByRelay(SubscriptionId id) {
         synchronized (subscriptionLock) {
             SubscriptionContext closed = subscriptions.remove(id);
             if (closed != null && closed.replacing) {
-                queue(closeRequest(id)).exceptionally(e -> {
-                    log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
-                    return null;
-                });
+                queueClose(id);
             }
             return closed;
         }
@@ -481,16 +452,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    /*
-     * Registering and removing a subscription is atomic with queueing its REQ and CLOSE (subscriptionLock): the relay
-     * receives them in the order of the changes. Consumers are completed outside the lock (they might run code of the
-     * caller), only the ones of the affected subscription: a subscription with the same id opened concurrently, whose
-     * consumer is registered before the subscription itself, is not affected.
-     */
-
     /**
-     * Registers the subscription and sends its REQ afterwards: never blocks. A subscription with the same id is
-     * replaced (NIP-01): its consumers are completed, the REQ replaces it on the relay.
+     * Registers the subscription and queues its REQ. A subscription with the same id is replaced (NIP-01).
      */
     private void openSubscription(SubscriptionId id, SubscriptionContext ctx) {
         SubscriptionContext replaced;
@@ -499,9 +462,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             ctx.replacing = replaced != null;
             queue(() -> {
                 ctx.requested = true;
-                send(Request.newBuilder()
-                        .setReq(ctx.reqRequest)
-                        .build());
+                send(reqRequest(ctx));
             }).exceptionally(e -> {
                 if (subscriptions.remove(id, ctx)) {
                     router.errorExceptOtherOwners(id, ctx, unwrap(e));
@@ -515,20 +476,24 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     /**
-     * Completes the consumers of the subscription immediately and closes it on the relay afterwards (i.e. after its
-     * REQ has been sent): never blocks. Does nothing if the subscription has already ended or has been replaced.
+     * Completes the consumers of the subscription and queues its CLOSE. Does nothing if it has already ended or has
+     * been replaced.
      */
     private void endSubscription(SubscriptionId id, SubscriptionContext ctx) {
         synchronized (subscriptionLock) {
             if (!subscriptions.remove(id, ctx)) {
                 return;
             }
-            queue(closeRequest(id)).exceptionally(e -> {
-                log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
-                return null;
-            });
+            queueClose(id);
         }
         router.completeExceptOtherOwners(id, ctx);
+    }
+
+    private void queueClose(SubscriptionId id) {
+        queue(closeRequest(id)).exceptionally(e -> {
+            log.warn("Error while closing subscription {}: {}", id.getId(), unwrap(e).getMessage());
+            return null;
+        });
     }
 
     private static Throwable unwrap(Throwable e) {
@@ -536,9 +501,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     /**
-     * Marks the current session as fully set up, i.e. losing it from now on is a lost connection.
+     * Marks the session as fully set up: losing it from now on is a lost connection.
      *
-     * @throws IllegalStateException if the session has been closed in the meantime: the attempt failed
+     * @throws IllegalStateException if the session has been closed in the meantime
      */
     private void establishSession() {
         synchronized (establishedSessionLock) {
@@ -568,8 +533,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.onCloseHandler.doOnClose(this, closeStatus);
     }
 
-    private void sendClose(SubscriptionId id) {
-        this.send(closeRequest(id));
+    private static Request reqRequest(SubscriptionContext ctx) {
+        return Request.newBuilder()
+                .setReq(ctx.reqRequest)
+                .build();
     }
 
     private static Request closeRequest(SubscriptionId id) {
@@ -592,13 +559,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    // invoked on the connection thread: subscriptions whose REQ is still queued send it on the new session anyway
+    // subscriptions whose REQ is still queued send it themselves
     private void resubscribe() {
         for (SubscriptionContext ctx : this.subscriptions.values()) {
             if (ctx.requested) {
-                this.send(Request.newBuilder()
-                        .setReq(ctx.reqRequest)
-                        .build());
+                this.send(reqRequest(ctx));
             }
         }
     }
@@ -639,7 +604,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 Set<SubscriptionId> subscriptionIds = Set.copyOf(subscriptions.keySet());
                 for (SubscriptionId id : subscriptionIds) {
                     try {
-                        this.sendClose(id);
+                        this.send(closeRequest(id));
                         subscriptions.remove(id);
                     } catch (Exception e) {
                         log.warn("Error while closing subscription {}: {}", id.getId(), e.getMessage());
@@ -650,7 +615,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     /**
-     * Waits till the REQ and CLOSE messages issued so far have been sent.
+     * Waits till the messages issued so far have been sent.
      */
     @VisibleForTesting
     void awaitPendingRequests() {
@@ -717,8 +682,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
         /**
          * The number of responses buffered per consumer (defaults to {@link #defaultBufferSize}): a consumer that
-         * falls further behind is terminated with a {@link SlowConsumerException} (and its subscription closed), so
-         * that it cannot stall the connection for other consumers.
+         * falls further behind is terminated with a {@link SlowConsumerException} and its subscription is closed.
          */
         public Builder bufferSize(int bufferSize) {
             checkArgument(bufferSize > 0, "bufferSize must be positive");
@@ -727,17 +691,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * The scheduler responses are delivered to consumers on, as well as the results of {@code close},
-         * {@code reconnect} and failures of sending (defaults to {@link Schedulers#boundedElastic()}).
-         * It must not run tasks on the calling thread (like {@link Schedulers#immediate()}): consumers would then run
-         * on the thread reading from the websocket and could block the connection.
+         * The scheduler responses and results are emitted on (defaults to {@link Schedulers#boundedElastic()}); it
+         * must not run tasks on the calling thread (like {@link Schedulers#immediate()}).
          *
-         * <p>Every consumer keeps a worker of the scheduler while subscribed. With a limited number of threads (like
-         * {@link Schedulers#boundedElastic()}: 10 times the number of CPU cores, shared with the rest of the
-         * application), consumers beyond the limit share threads: a consumer that blocks (e.g. on a database write)
-         * stalls the others on its thread, which then fall behind and are terminated with a
-         * {@link SlowConsumerException}. Consumers should not block, or use a scheduler with a thread per task, e.g.
-         * on virtual threads: {@code Schedulers.fromExecutorService(Executors.newVirtualThreadPerTaskExecutor())}.
+         * <p>Consumers should not block: they share its threads, so a blocking consumer stalls others, which may then
+         * fail with a {@link SlowConsumerException}. For blocking consumers use e.g.
+         * {@code Schedulers.fromExecutorService(Executors.newVirtualThreadPerTaskExecutor())}.
          */
         public Builder deliveryScheduler(reactor.core.scheduler.Scheduler deliveryScheduler) {
             this.deliveryScheduler = requireNonNull(deliveryScheduler);
@@ -760,7 +719,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         @NonNull
         private final BiConsumer<WebSocketSession, CloseStatus> onConnectionClosed;
 
-        // the session unreadable messages have been reported for: a relay must not be able to flood the log
+        // unreadable messages are logged at WARN once per session: a relay must not flood the log
         private volatile String warnedSessionId;
 
         private void onUnreadableMessage(WebSocketSession session, RuntimeException e) {

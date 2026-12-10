@@ -11,12 +11,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
 
 /**
- * Reconnects with exponential backoff when the connection is lost: the delay doubles with every failed attempt, and
- * with every connection lost soon after reconnecting, up to {@code maxDelay}. It starts at {@code delay} again once a
- * connection has been stable for {@code maxDelay}. Every delay is randomized between half and the full delay, so that
- * clients do not reconnect to a relay at the same time.
- *
- * <p>Keeps the backoff of a client: use one instance per client.
+ * Reconnects with exponential backoff (from {@code delay} up to {@code maxDelay}, with jitter). The delay resets once a
+ * connection has been stable for {@code maxDelay}. Use one instance per client.
  */
 @Slf4j
 public class ReconnectOnClose implements OnCloseHandler {

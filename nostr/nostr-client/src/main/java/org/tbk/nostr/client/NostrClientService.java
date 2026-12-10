@@ -22,8 +22,8 @@ public interface NostrClientService {
     /**
      * Sends the REQ when the returned flux is subscribed, and CLOSE when its consumer cancels.
      *
-     * <p>A subscription with the same id is replaced (NIP-01): its consumers complete. Responses the relay sent for
-     * the replaced subscription before it received the new REQ cannot be told apart: use unique subscription ids.
+     * <p>A subscription with the same id is replaced (NIP-01): its consumers complete. Use unique ids: late responses
+     * of the replaced subscription cannot be told apart.
      */
     Flux<Response> subscribe(ReqRequest req, SubscribeOptions options);
 
@@ -36,8 +36,8 @@ public interface NostrClientService {
     }
 
     /**
-     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} carrying
-     * the reason of the relay if the relay closes the subscription ({@code CLOSED}), e.g. {@code auth-required:}.
+     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} if the
+     * relay closes the subscription.
      */
     Flux<Event> subscribeToEvents(ReqRequest req, SubscribeOptions options);
 
@@ -45,8 +45,7 @@ public interface NostrClientService {
      * Returns all responses of the relay, starting with the first response received after subscription.
      *
      * <p>Every consumer has its own bounded buffer: a consumer that falls too far behind is terminated with a
-     * {@link SlowConsumerException} instead of stalling the connection. Consumers should not block: see the delivery
-     * scheduler of the implementation (e.g. {@link SimpleNostrClientService.Builder#deliveryScheduler}).
+     * {@link SlowConsumerException}. Consumers should not block.
      */
     Flux<Response> attach();
 
@@ -55,22 +54,22 @@ public interface NostrClientService {
      * {@code COUNT}), starting with the first response received after subscription. Completes when the subscription
      * is closed.
      *
-     * <p>A consumer that falls too far behind is terminated with a {@link SlowConsumerException} and the subscription
-     * is closed: its other consumers are terminated with a {@link SlowConsumerException} as well.
+     * <p>If a consumer falls too far behind, the subscription is closed and all its consumers are terminated with a
+     * {@link SlowConsumerException}.
      */
     Flux<Response> attachTo(SubscriptionId id);
 
     /**
-     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} carrying
-     * the reason of the relay if the relay closes the subscription ({@code CLOSED}), e.g. {@code auth-required:}.
+     * The events of the subscription with a valid signature. Ends with a {@link SubscriptionClosedException} if the
+     * relay closes the subscription.
      */
     Flux<Event> attachToEvents(SubscriptionId id);
 
     Mono<Void> close(SubscriptionId id);
 
     /**
-     * Sends the event on subscription and emits the {@code OK} response of the relay. Completes empty if the client is
-     * stopped before the relay responds; relays that do not respond are not detected, use a timeout.
+     * Sends the event on subscription and emits the {@code OK} response of the relay. Completes empty if the client
+     * stops first. Use a timeout.
      */
     Mono<OkResponse> send(Event event);
 
@@ -82,21 +81,18 @@ public interface NostrClientService {
 
     /**
      * Sends the {@code COUNT} request (NIP-45) on subscription and emits the count of the relay. Ends with a
-     * {@link SubscriptionClosedException} carrying the reason of the relay if it refuses the request ({@code CLOSED}).
-     *
-     * <p>Completes empty if the client is stopped before the relay responds; relays not supporting NIP-45 might not
-     * respond at all: use a timeout. The query id must not be the id of an open subscription.
+     * {@link SubscriptionClosedException} if the relay refuses it, completes empty if the client stops first. Use a
+     * timeout: relays not supporting NIP-45 might not respond. The id must not be the one of an open subscription.
      */
     Mono<CountResult> count(CountRequest request);
 
     boolean isConnected();
 
     /**
-     * Closes the connection and connects again after the given delay, then sends the {@code REQ}s of the open
-     * subscriptions again.
+     * Connects again after the given delay and sends the {@code REQ}s of the open subscriptions again.
      *
      * @return {@code true} if reconnected, {@code false} if the client is not running; ends with an error if the
-     * attempt failed, e.g. the relay could not be reached or closed the new connection while it was being set up
+     * attempt failed
      */
     Mono<Boolean> reconnect(Duration delay);
 

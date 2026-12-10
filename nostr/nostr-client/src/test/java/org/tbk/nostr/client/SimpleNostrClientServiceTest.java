@@ -41,7 +41,7 @@ import static org.tbk.nostr.client.Messages.*;
 /**
  * Responses are pushed into the client by a {@link FakeWebSocketClient}. Unless stated otherwise, they are delivered
  * on {@link Schedulers#immediate()}, i.e. synchronously, and slow consumers are simulated by consumers that do not
- * request responses: the tests do not depend on timing.
+ * request responses: most tests do not depend on timing.
  */
 @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class SimpleNostrClientServiceTest {
@@ -658,7 +658,7 @@ class SimpleNostrClientServiceTest {
 
             TestSubscriber<Response> replaced = subscribe(sut.subscribe(req("a"), keepOpen()));
             TestSubscriber<Response> attached = subscribe(sut.attachTo(SubscriptionId.of("a")));
-            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqWithLimit("a", 7), keepOpen()));
 
             assertThat(replaced.isTerminatedComplete(), is(true));
             assertThat(attached.isTerminatedComplete(), is(true));
@@ -675,13 +675,13 @@ class SimpleNostrClientServiceTest {
             start();
 
             subscribe(sut.subscribe(req("a"), keepOpen()));
-            subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+            subscribe(sut.subscribe(reqWithLimit("a", 7), keepOpen()));
 
             assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
             sut.awaitPendingRequests();
 
             List<ReqRequest> reqs = client.sentRequests().stream().filter(Request::hasReq).map(Request::getReq).toList();
-            assertThat(reqs, contains(req("a"), reqForKind("a", 7), reqForKind("a", 7)));
+            assertThat(reqs, contains(req("a"), reqWithLimit("a", 7), reqWithLimit("a", 7)));
         }
 
         @Test
@@ -690,7 +690,7 @@ class SimpleNostrClientServiceTest {
 
             TestSubscriber<Response> replaced = TestSubscriber.create();
             sut.subscribe(req("a"), keepOpen()).subscribe(replaced);
-            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqForKind("a", 7), keepOpen()));
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(reqWithLimit("a", 7), keepOpen()));
 
             replaced.cancel();
 
@@ -748,7 +748,7 @@ class SimpleNostrClientServiceTest {
             client.stallNextSend();
             sut.close(SubscriptionId.of("y")).subscribe(); // keeps the connection thread busy
             TestSubscriber<Response> replacing = TestSubscriber.create();
-            sut.subscribe(reqForKind("x", 7), keepOpen()).subscribe(replacing); // its REQ is still queued
+            sut.subscribe(reqWithLimit("x", 7), keepOpen()).subscribe(replacing); // its REQ is still queued
             // the relay closes the replaced subscription: cannot be told apart from closing the replacing one
             client.receive(closed("x", "error: for the replaced subscription"));
             client.resumeSends();
@@ -1659,10 +1659,10 @@ class SimpleNostrClientServiceTest {
         }
     }
 
-    private static ReqRequest reqForKind(String id, int kind) {
+    private static ReqRequest reqWithLimit(String id, int limit) {
         return ReqRequest.newBuilder()
                 .setId(id)
-                .addFilters(Filter.newBuilder().setLimit(kind).build())
+                .addFilters(Filter.newBuilder().setLimit(limit).build())
                 .build();
     }
 

@@ -8,9 +8,8 @@ import reactor.core.scheduler.Scheduler;
 import java.util.concurrent.ArrayBlockingQueue;
 
 /**
- * The bounded buffer of a single consumer. Emitting never blocks: if the buffer is full, the consumer is terminated
- * with a {@link SlowConsumerException}. Responses are delivered on the given scheduler, so a consumer cannot block
- * the emitting thread either.
+ * The bounded buffer of a single consumer, delivered on the given scheduler. Emitting never blocks: if the buffer is
+ * full, the consumer is terminated with a {@link SlowConsumerException}.
  */
 final class ResponseSink {
     private final Sinks.Many<Response> sink;

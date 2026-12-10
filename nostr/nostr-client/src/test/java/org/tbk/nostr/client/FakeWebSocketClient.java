@@ -137,9 +137,6 @@ class FakeWebSocketClient implements WebSocketClient {
     }
 
     /**
-     * Lets sending messages block until {@link #resumeSends()}, e.g. like a full TCP send buffer.
-     */
-    /**
      * Lets the relay hang up when the client sends a text message (also on new connections): the send fails.
      */
     void dropConnectionsOnSend() {
@@ -153,6 +150,9 @@ class FakeWebSocketClient implements WebSocketClient {
         dropConnectionsAfterSend.set(true);
     }
 
+    /**
+     * Lets sending messages block until {@link #resumeSends()}, e.g. like a full TCP send buffer.
+     */
     void stallSends() {
         stalledSends.set(new CountDownLatch(1));
     }
