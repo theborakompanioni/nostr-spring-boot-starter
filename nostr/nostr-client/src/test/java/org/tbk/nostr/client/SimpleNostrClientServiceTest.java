@@ -19,6 +19,7 @@ import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.*;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.subscriber.TestSubscriber;
 
@@ -1501,7 +1502,8 @@ class SimpleNostrClientServiceTest {
             Duration shutdownTimeout = Duration.ofMillis(500);
             start(b -> b.heartbeatInterval(Duration.ofMillis(10)).shutdownTimeout(shutdownTimeout));
             client.stallSends();
-            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 0);
+            // a ping is blocked on writing
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
 
             long startedAt = System.nanoTime();
             assertDoesNotThrow(() -> sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS));
@@ -1523,13 +1525,13 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
-        void itShouldKeepConnectionWhileRelayAnswersPings() throws Exception {
+        void itShouldKeepConnectionWhileRelayAnswersPings() {
             start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
 
-            Thread.sleep(1000);
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 5);
 
-            assertThat(client.pingAttempts(), greaterThan(5));
             assertThat(client.isConnected(), is(true));
+            assertThat(client.connectionCount(), is(1));
         }
 
         @Test
@@ -1548,23 +1550,28 @@ class SimpleNostrClientServiceTest {
         @Test
         void itShouldCloseConnectionWhenWritingIsBlockedBeyondHeartbeatTimeout() {
             start(b -> b.heartbeatInterval(Duration.ofMillis(50)).heartbeatTimeout(Duration.ofMillis(200)));
-            client.stallSends();
+            // pings are not blocked
+            client.stallNextSend();
 
             sut.send(note("blocks on writing")).subscribe(it -> {
             }, e -> {
             });
+            await().atMost(Duration.ofSeconds(3)).until(() -> client.stalledSendCount() > 0);
 
             await().atMost(Duration.ofSeconds(3)).until(() -> !client.isConnected());
         }
 
         @Test
-        void itShouldKeepConnectionWhenHeartbeatTimeoutIsDisabled() throws Exception {
-            start(b -> b.heartbeatInterval(Duration.ofMillis(50)).disableHeartbeatTimeout());
+        void itShouldKeepConnectionWhenHeartbeatTimeoutIsDisabled() {
+            start(b -> b.heartbeatInterval(Duration.ofMillis(50))
+                    .heartbeatTimeout(Duration.ofMillis(200))
+                    .disableHeartbeatTimeout());
             client.ignorePings();
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.pingAttempts() > 0);
 
-            Thread.sleep(1000);
-
-            assertThat(client.isConnected(), is(true));
+            // well beyond the timeout set before disabling it
+            await().during(Duration.ofMillis(600)).atMost(Duration.ofSeconds(2)).until(client::isConnected);
+            assertThat(client.connectionCount(), is(1));
         }
 
         @Test
@@ -1924,6 +1931,8 @@ class SimpleNostrClientServiceTest {
             subscribe(sut.send(second));
 
             client.receive(ok(first, false, authRequired));
+            // relays send the outstanding challenge again with a refusal
+            client.receive(auth("challenge-1"));
             client.receive(ok(second, false, authRequired));
             client.receive(ok(sentAuthEvent(0), true, ""));
 
@@ -2091,6 +2100,141 @@ class SimpleNostrClientServiceTest {
 
             assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
             assertThat(sentAuthCount(), is(0L));
+        }
+
+        // signs only after signing has been released
+        private Authenticator signingAfter(Sinks.Empty<Void> signing) {
+            return (challenge, relay) -> signing.asMono().then(Authenticator.of(signer).authenticate(challenge, relay));
+        }
+
+        @Test
+        void itShouldNotSendAuthOnAnotherConnectionThanTheOneOfItsChallenge() {
+            Sinks.Empty<Void> signing = Sinks.empty();
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(signingAfter(signing)));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            client.receive(ok(event, false, authRequired));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            signing.tryEmitEmpty();
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(sentAuthCount(), is(0L));
+        }
+
+        @Test
+        void itShouldKeepSubscriptionSentAgainOnNewConnectionWhenAuthenticatingOnLostConnectionFails() {
+            Sinks.Empty<Void> signing = Sinks.empty();
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(signingAfter(signing)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            signing.tryEmitEmpty();
+
+            await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2)).until(() -> !subscription.isTerminated());
+            assertThat(sentReqIds(), contains("a", "a"));
+            assertThat(sentAuthCount(), is(0L));
+            assertThat(sut.getSubscriptions().keySet(), contains(SubscriptionId.of("a")));
+        }
+
+        @Test
+        void itShouldAuthenticateReplacingSubscriptionOnNewConnection() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(req("a"), keepOpen()));
+            awaitPendingRequests();
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+            assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
+            client.receive(auth("challenge-2"));
+            client.receive(closed("a", authRequired));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+
+            assertThat(sentReqIds(), contains("a", "a", "a", "a"));
+            assertThat(replacing.isTerminated(), is(false));
+        }
+
+        @Test
+        void itShouldFailSendWhenClientStopsWhileAuthenticating() throws Exception {
+            start(b -> b.authenticator((challenge, relay) -> Mono.never()));
+            client.receive(auth("challenge-1"));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            client.receive(ok(event, false, authRequired));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldFailCountWhenClientStopsWhileAuthenticating() throws Exception {
+            start(b -> b.authenticator((challenge, relay) -> Mono.never()));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+            client.receive(closed("q", authRequired));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            await().atMost(Duration.ofSeconds(5)).until(count::isTerminated);
+            assertThat(count.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldEndSubscriptionWhenSendingItsReqAgainAfterAuthenticatingFails() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+            Event authEvent = sentAuthEvent(0);
+
+            client.failSends();
+            client.receive(ok(authEvent, true, ""));
+
+            await().atMost(Duration.ofSeconds(5)).until(subscription::isTerminated);
+            assertThat(subscription.isTerminatedError(), is(true));
+            assertThat(sut.getSubscriptions().keySet(), is(empty()));
+        }
+
+        @Test
+        void itShouldPassHeldBackRefusalOnlyToTheSubscriptionItBelongsTo() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            subscribe(sut.subscribe(req("a"), keepOpen()));
+            client.receive(closed("a", authRequired));
+            Event authEvent = sentAuthEvent(0);
+            TestSubscriber<Response> replacing = subscribe(sut.subscribe(req("a"), keepOpen()));
+            awaitPendingRequests();
+
+            client.receive(ok(authEvent, false, "restricted: not on the allowlist"));
+
+            await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2)).until(() -> !replacing.isTerminated());
+            assertThat(replacing.getReceivedOnNext(), is(empty()));
+        }
+
+        @Test
+        void itShouldPassHeldBackRefusalOnToConsumersOfAllResponsesRightAwayAndOnce() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            client.receive(auth("challenge-1"));
+            TestSubscriber<Response> all = subscribe(sut.attach());
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+            await().atMost(Duration.ofSeconds(5)).until(() -> all.getReceivedOnNext().contains(closed("a", authRequired)));
+            assertThat(subscription.getReceivedOnNext(), is(empty()));
+
+            client.receive(ok(sentAuthEvent(0), false, "restricted: not on the allowlist"));
+            await().atMost(Duration.ofSeconds(5)).until(subscription::isTerminated);
+            assertThat(subscription.getReceivedOnNext(), contains(closed("a", authRequired)));
+            await().atMost(Duration.ofSeconds(5)).until(() -> all.getReceivedOnNext().stream().anyMatch(Response::hasOk));
+            assertThat(all.getReceivedOnNext().stream().filter(Response::hasClosed).count(), is(1L));
         }
     }
 
@@ -2272,6 +2416,46 @@ class SimpleNostrClientServiceTest {
             assertThat(close.isTerminatedComplete(), is(true));
             assertThat(sentReqIds(), contains("a"));
             assertThat(sentCloseIds(), is(empty()));
+        }
+
+        @Test
+        void itShouldNotSendRequestsIssuedWhileConnectionIsLostWhoseConsumerCancelled() {
+            loseConnection();
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(note("GM")));
+            TestSubscriber<CountResult> count = subscribe(sut.count(CountRequest.newBuilder()
+                    .setId("q")
+                    .addFilters(Filter.newBuilder().setLimit(1).build())
+                    .build()));
+            awaitPendingRequests();
+
+            // e.g. timed out
+            ok.cancel();
+            count.cancel();
+            reconnect();
+
+            assertThat(client.sentRequests(), is(empty()));
+        }
+
+        @Test
+        void itShouldFailRequestWithClientStoppedWhenStoppingWhileConnectionIsLost() throws Exception {
+            start(b -> b.onCloseHandler(noopOnCloseHandler));
+            // keeps the connection thread busy
+            client.stallNextSend();
+            sut.send(note("blocks on writing")).subscribe(it -> {
+            }, e -> {
+            });
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+            client.disconnect(CloseStatus.GOING_AWAY);
+            // not waiting for the connection thread: it is blocked
+            TestSubscriber<OkResponse> ok = TestSubscriber.create();
+            sut.send(note("GM")).subscribe(ok);
+
+            sut.stopAsync();
+            client.resumeSends();
+            sut.awaitTerminated(5, TimeUnit.SECONDS);
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
         }
     }
 

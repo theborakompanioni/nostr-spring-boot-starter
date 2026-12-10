@@ -52,6 +52,9 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private volatile CountDownLatch stalledNextSend = new CountDownLatch(0);
 
+    // sends currently blocked by stallSends() or stallNextSend()
+    private final AtomicInteger stalledSendCount = new AtomicInteger();
+
     @Override
     public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, String uriTemplate, Object... uriVariables) {
         return execute(webSocketHandler, null, URI.create(uriTemplate));
@@ -264,6 +267,13 @@ class FakeWebSocketClient implements WebSocketClient {
         stalledNextSend.countDown();
     }
 
+    /**
+     * @return the number of sends currently blocked by {@link #stallSends()} or {@link #stallNextSend()}
+     */
+    int stalledSendCount() {
+        return stalledSendCount.get();
+    }
+
     int connectionCount() {
         return connectionCount.get();
     }
@@ -292,10 +302,16 @@ class FakeWebSocketClient implements WebSocketClient {
                 if (failSends.get()) {
                     throw new IOException("Broken pipe");
                 }
-                if (message instanceof TextMessage && stallNextSend.compareAndSet(true, false)) {
-                    stalledNextSend.await();
-                } else {
-                    stalledSends.get().await();
+                CountDownLatch stall = message instanceof TextMessage && stallNextSend.compareAndSet(true, false)
+                        ? stalledNextSend
+                        : stalledSends.get();
+                if (stall.getCount() > 0) {
+                    stalledSendCount.incrementAndGet();
+                    try {
+                        stall.await();
+                    } finally {
+                        stalledSendCount.decrementAndGet();
+                    }
                 }
                 if (message instanceof PingMessage && !ignorePings.get()) {
                     sessionHandler.handleMessage(mock, new PongMessage());

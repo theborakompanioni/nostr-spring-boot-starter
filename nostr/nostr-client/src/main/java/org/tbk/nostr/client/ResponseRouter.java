@@ -66,16 +66,37 @@ final class ResponseRouter {
 
         MoreResponses.subscriptionId(response).ifPresent(id -> {
             if (!bySubscriptionId.emit(id, response)) {
-                // the subscription ends for all of its consumers: none of them must mistake that for a normal end
-                bySubscriptionId.error(id, new SlowConsumerException(
-                        "Subscription '%s' has been closed: a consumer of it is too slow.".formatted(id.getId())));
-                onSubscriptionOverflow.accept(id);
+                onOverflow(id);
             }
         });
 
         if (response.hasOk()) {
             byEventId.emit(response.getOk().getEventId(), response);
         }
+    }
+
+    /**
+     * Routes the response only to the consumers of all responses.
+     */
+    void routeToAll(Response response) {
+        all.emit(Scope.ALL, response);
+    }
+
+    /**
+     * Routes the response only to the consumers of the subscription listening on behalf of the given owner and the
+     * ones without owner, see {@link #completeExceptOtherOwners(SubscriptionId, Object)}.
+     */
+    void routeExceptOtherOwners(SubscriptionId id, Object owner, Response response) {
+        if (!bySubscriptionId.emitExceptOtherOwners(id, owner, response)) {
+            onOverflow(id);
+        }
+    }
+
+    private void onOverflow(SubscriptionId id) {
+        // the subscription ends for all of its consumers: none of them must mistake that for a normal end
+        bySubscriptionId.error(id, new SlowConsumerException(
+                "Subscription '%s' has been closed: a consumer of it is too slow.".formatted(id.getId())));
+        onSubscriptionOverflow.accept(id);
     }
 
     /**

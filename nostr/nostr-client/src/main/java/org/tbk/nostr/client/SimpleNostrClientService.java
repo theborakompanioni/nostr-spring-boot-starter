@@ -138,11 +138,18 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private static final class Unanswered {
         private final Request request;
 
+        // the only connection it may be sent on, null for any
+        private final String sessionId;
+
         // whether it has been written to a connection
         private volatile boolean written;
 
-        private Unanswered(Request request) {
+        // whether its consumer is gone: if held while the connection is lost, it is not sent anymore
+        private volatile boolean abandoned;
+
+        private Unanswered(Request request, String sessionId) {
             this.request = request;
+            this.sessionId = sessionId;
         }
     }
 
@@ -181,7 +188,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // whether its REQ has been sent (connection thread only)
         private boolean requested;
 
-        // whether it replaced a subscription with the same id (guarded by subscriptionLock)
+        // whether it replaced a subscription with the same id on the current connection (guarded by subscriptionLock)
         private boolean replacing;
 
         // whether its REQ is sent once more after authenticating on this connection (guarded by subscriptionLock)
@@ -361,14 +368,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return Mono.just(false);
         }
         Authentication existing = authentication.get();
-        if (existing != null && existing.challenge() == challenge) {
+        // by value: relays send the same challenge again, e.g. with every refusal
+        if (existing != null && existing.challenge().equals(challenge)) {
             return existing.accepted();
         }
-        Mono<Boolean> accepted = Mono.defer(() -> authenticator.authenticate(challenge.value(), relayUri))
-                .flatMap(this::auth)
+        Mono<Event> signed = Mono.defer(() -> authenticator.authenticate(challenge.value(), relayUri));
+        Mono<Boolean> accepted = Mono.firstWithSignal(signed, stopping.asMono().then(Mono.error(this::stoppedException)))
+                // only on the connection of the challenge
+                .flatMap(event -> sendAndAwaitOk(event, authRequest(event), challenge.sessionId()))
                 .map(OkResponse::getSuccess)
                 .defaultIfEmpty(false)
-                .onErrorResume(e -> {
+                .onErrorResume(e -> !(e instanceof ClientStoppedException), e -> {
                     log.warn("Error while authenticating to relay {}: {}", relayUri.getUri(), e.getMessage());
                     return Mono.just(false);
                 })
@@ -379,11 +389,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<OkResponse> auth(Event event) {
-        return sendAndAwaitOk(event, Request.newBuilder()
+        return sendAndAwaitOk(event, authRequest(event));
+    }
+
+    private static Request authRequest(Event event) {
+        return Request.newBuilder()
                 .setAuth(AuthRequest.newBuilder()
                         .setEvent(event)
                         .build())
-                .build());
+                .build();
     }
 
     @Override
@@ -403,7 +417,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 .build();
 
         return Mono.defer(() -> {
-            Unanswered pending = new Unanswered(countRequest);
+            Unanswered pending = new Unanswered(countRequest, null);
             unanswered.add(pending);
             Mono<Response> sendRequest = Mono.defer(() -> awaitSent(queue(countRequest, pending))).then(Mono.empty());
 
@@ -421,13 +435,18 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                     .next()
                     // the consumers are completed when the client stops
                     .switchIfEmpty(Mono.error(this::stoppedException))
-                    .doFinally(signal -> unanswered.remove(pending));
+                    .doFinally(signal -> answered(pending));
         });
     }
 
     @Override
     public boolean isConnected() {
         return this.session != null && this.session.isOpen();
+    }
+
+    private boolean isCurrentSession(String sessionId) {
+        WebSocketSession current = this.session;
+        return current != null && current.isOpen() && current.getId().equals(sessionId);
     }
 
     @Override
@@ -641,8 +660,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private Mono<OkResponse> sendAndAwaitOk(Event event, Request request) {
+        return sendAndAwaitOk(event, request, null);
+    }
+
+    /**
+     * @param sessionId the only connection the request may be sent on, null for any
+     */
+    private Mono<OkResponse> sendAndAwaitOk(Event event, Request request, String sessionId) {
         return Mono.defer(() -> {
-            Unanswered pending = new Unanswered(request);
+            Unanswered pending = new Unanswered(request, sessionId);
             unanswered.add(pending);
             // the consumer is registered before the request is sent, so that the OK cannot be missed
             return router.listenForOk(event.getId())
@@ -650,8 +676,17 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                     .next()
                     // the consumer is completed when the client stops
                     .switchIfEmpty(Mono.error(this::stoppedException))
-                    .doFinally(signal -> unanswered.remove(pending));
+                    .doFinally(signal -> answered(pending));
         });
+    }
+
+    // the consumer is gone (answered, failed or cancelled): a request held meanwhile is dropped
+    private void answered(Unanswered pending) {
+        pending.abandoned = true;
+        unanswered.remove(pending);
+        if (!isConnected()) {
+            queue(() -> heldRequests.removeIf(it -> it.unanswered() == pending));
+        }
     }
 
     private Mono<Void> awaitSent(CompletableFuture<Void> sent) {
@@ -679,12 +714,19 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * Sends the request, or holds it while the connection is lost (connection thread only).
      */
     private void sendOrHold(Request request, CompletableFuture<Void> sent, Unanswered unanswered) {
-        if (!isConnected() && state() == State.RUNNING) {
+        if (unanswered != null && unanswered.sessionId != null && !isCurrentSession(unanswered.sessionId)) {
+            sent.completeExceptionally(new ConnectionLostException(
+                    "Connection lost before the AUTH was sent: its challenge belongs to the lost connection"));
+            return;
+        }
+        if (!isConnected()) {
             if (request.hasClose()) {
                 // the subscription is not reopened after the reconnect: nothing to close
                 sent.complete(null);
-            } else {
+            } else if (state() == State.RUNNING) {
                 heldRequests.add(new HeldRequest(request, sent, unanswered));
+            } else {
+                sent.completeExceptionally(stoppedException());
             }
             return;
         }
@@ -703,7 +745,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void sendHeldRequests() {
         List<HeldRequest> held = List.copyOf(heldRequests);
         heldRequests.clear();
-        held.forEach(it -> sendOrHold(it.request(), it.sent(), it.unanswered()));
+        // requests whose consumer is gone (e.g. timed out) while the connection was lost are dropped
+        held.stream()
+                .filter(it -> it.unanswered() == null || !it.unanswered().abandoned)
+                .forEach(it -> sendOrHold(it.request(), it.sent(), it.unanswered()));
     }
 
     // after the reconnect, before the held requests (connection thread only)
@@ -790,27 +835,39 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
             ctx.authenticating = true;
         }
+        // consumers of all responses see the CLOSED now, the subscription only if authenticating fails
+        router.routeToAll(closedResponse);
+        WebSocketSession refusing = this.session;
         authenticate().subscribe(accepted -> {
+            if (refusing != this.session) {
+                // the connection has been lost meanwhile: the REQ has been sent again on the new one
+                return;
+            }
             if (accepted) {
                 queue(() -> {
-                    if (subscriptions.get(id) == ctx && isConnected()) {
+                    if (subscriptions.get(id) == ctx && refusing == this.session && isConnected()) {
                         send(reqRequest(ctx));
                     }
+                }).exceptionally(e -> {
+                    if (subscriptions.remove(id, ctx)) {
+                        router.errorExceptOtherOwners(id, ctx, unwrap(e));
+                    }
+                    return null;
                 });
             } else {
                 passOnHeldBackClosed(id, ctx, closedResponse);
             }
-        });
+        }, e -> log.debug("Not resubscribing {} after authenticating: {}", id.getId(), e.getMessage()));
         return true;
     }
 
-    // passes on the CLOSED held back while authenticating
+    // passes on the CLOSED held back while authenticating, only to the subscription it belongs to
     private void passOnHeldBackClosed(SubscriptionId id, SubscriptionContext ctx, Response closedResponse) {
         SubscriptionContext closed;
         synchronized (subscriptionLock) {
             closed = subscriptions.remove(id, ctx) ? ctx : null;
         }
-        router.route(closedResponse);
+        router.routeExceptOtherOwners(id, ctx, closedResponse);
         router.completeExceptOtherOwners(id, closed);
     }
 
@@ -959,8 +1016,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private void resubscribe() {
         for (SubscriptionContext ctx : this.subscriptions.values()) {
             synchronized (subscriptionLock) {
-                // a new connection: the relay may require to authenticate again
+                // a new connection: the relay may require to authenticate again, and no response can belong to a
+                // replaced subscription anymore
                 ctx.authenticating = false;
+                ctx.replacing = false;
             }
             if (ctx.requested) {
                 this.send(reqRequest(ctx));

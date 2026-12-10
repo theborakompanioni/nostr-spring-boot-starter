@@ -159,7 +159,8 @@ API:
   `OnCloseHandler` is invoked; `disableHeartbeatTimeout` turns it off
 - client: `SimpleNostrClientService.Builder#authenticator` and `Authenticator` (NIP-42): an event, count or
   subscription refused with `auth-required:` is sent once more after answering the latest challenge of the relay
-  (`Authenticator.of(Signer)`, or empty to decline); also after a reconnect
+  (`Authenticator.of(Signer)`, or empty to decline); also after a reconnect. The `AUTH` is only sent on the connection
+  of its challenge, once per challenge; consumers of all responses (`attach`) see the refusal right away
 - client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
 - client: `ReconnectOnClose` takes an optional `maxAttempts` per lost connection (unlimited by default); then it
   calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`
@@ -222,7 +223,9 @@ API:
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
   to 2 minutes)
 - client: requests issued while the connection is lost wait for the reconnect and are sent in order (they failed,
-  or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running
+  or threw): `subscribe`, `attach`, `attachTo` and `count` only throw if the client is not running; requests whose
+  consumer is gone meanwhile (e.g. timed out) are not sent, and they fail with `ClientStoppedException` when the
+  client stops
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
   they already have with `duplicate:`); an unanswered `AUTH` fails with the new `ConnectionLostException` when the
   connection is lost
