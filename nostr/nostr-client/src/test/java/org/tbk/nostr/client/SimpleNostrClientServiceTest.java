@@ -27,6 +27,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -390,6 +391,66 @@ class SimpleNostrClientServiceTest {
             client.receive(eose("b"));
 
             await().atMost(Duration.ofSeconds(5)).until(other::isTerminatedComplete);
+        }
+
+        /**
+         * Documents why consumers must not block on a scheduler with a limited number of threads (like
+         * {@link Schedulers#boundedElastic()}): consumers beyond the limit share threads.
+         */
+        @Test
+        void itShouldStallConsumersSharingThreadWithBlockingConsumer() {
+            reactor.core.scheduler.Scheduler singleThread = Schedulers.newBoundedElastic(1, Integer.MAX_VALUE, "single");
+            try {
+                start(b -> b.deliveryScheduler(singleThread));
+
+                sut.attach().subscribe(it -> blockUntilReleased());
+                TestSubscriber<Response> other = subscribe(sut.subscribe(req("b"), keepOpen()));
+                client.receive(notice("blocks the consumer"));
+
+                for (int i = 0; i <= bufferSize; i++) {
+                    client.receive(event("b", note("b" + i)));
+                }
+
+                // the fast consumer overflowed, as its thread is blocked: its subscription has been closed ...
+                assertThat(sentCloseIds(), contains("b"));
+                assertThat(other.getReceivedOnNext(), is(empty()));
+
+                // ... and it learns about it only when the blocking consumer releases the thread
+                releaseBlockedConsumers.countDown();
+                await().atMost(Duration.ofSeconds(5)).until(other::isTerminated);
+                assertThat(other.expectTerminalError(), isA(SlowConsumerException.class));
+            } finally {
+                releaseBlockedConsumers.countDown();
+                singleThread.dispose();
+            }
+        }
+
+        @Test
+        void itShouldNotStallConsumersOnVirtualThreadsWhileOneBlocks() {
+            reactor.core.scheduler.Scheduler virtualThreads = Schedulers.fromExecutorService(
+                    Executors.newVirtualThreadPerTaskExecutor(), "virtual");
+            try {
+                start(b -> b.deliveryScheduler(virtualThreads));
+
+                sut.attach().subscribe(it -> blockUntilReleased());
+                List<TestSubscriber<Response>> others = IntStream.range(0, 200)
+                        .mapToObj(i -> subscribe(sut.subscribe(req("b" + i), keepOpen())))
+                        .toList();
+                client.receive(notice("blocks the consumer"));
+
+                for (int i = 0; i < 200; i++) {
+                    for (int j = 0; j < 2 * bufferSize; j++) {
+                        client.receive(event("b" + i, note("b" + j)));
+                    }
+                }
+
+                await().atMost(Duration.ofSeconds(10))
+                        .until(() -> others.stream().allMatch(it -> it.getReceivedOnNext().size() == 2 * bufferSize));
+                assertThat(others.stream().noneMatch(TestSubscriber::isTerminated), is(true));
+            } finally {
+                releaseBlockedConsumers.countDown();
+                virtualThreads.dispose();
+            }
         }
 
         @Test

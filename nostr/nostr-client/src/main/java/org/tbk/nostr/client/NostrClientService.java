@@ -45,7 +45,8 @@ public interface NostrClientService {
      * Returns all responses of the relay, starting with the first response received after subscription.
      *
      * <p>Every consumer has its own bounded buffer: a consumer that falls too far behind is terminated with a
-     * {@link SlowConsumerException} instead of stalling the connection.
+     * {@link SlowConsumerException} instead of stalling the connection. Consumers should not block: see the delivery
+     * scheduler of the implementation (e.g. {@link SimpleNostrClientService.Builder#deliveryScheduler}).
      */
     Flux<Response> attach();
 

@@ -674,6 +674,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          * The scheduler responses are delivered to consumers on (defaults to {@link Schedulers#boundedElastic()}).
          * It must not run tasks on the calling thread (like {@link Schedulers#immediate()}): consumers would then run
          * on the thread reading from the websocket and could block the connection.
+         *
+         * <p>Every consumer keeps a worker of the scheduler while subscribed. With a limited number of threads (like
+         * {@link Schedulers#boundedElastic()}: 10 times the number of CPU cores, shared with the rest of the
+         * application), consumers beyond the limit share threads: a consumer that blocks (e.g. on a database write)
+         * stalls the others on its thread, which then fall behind and are terminated with a
+         * {@link SlowConsumerException}. Consumers should not block, or use a scheduler with a thread per task, e.g.
+         * on virtual threads: {@code Schedulers.fromExecutorService(Executors.newVirtualThreadPerTaskExecutor())}.
          */
         public Builder deliveryScheduler(reactor.core.scheduler.Scheduler deliveryScheduler) {
             this.deliveryScheduler = requireNonNull(deliveryScheduler);
