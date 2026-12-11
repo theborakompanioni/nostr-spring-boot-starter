@@ -2496,6 +2496,40 @@ class SimpleNostrClientServiceTest {
             assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(1L));
         }
 
+        // an AUTH answers the challenge of its connection: it is never sent on another one
+        @Test
+        void itShouldFailAuthIssuedWhileConnectionIsLost() {
+            loseConnection();
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.auth(note("auth")));
+            reconnect();
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+            assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(0L));
+        }
+
+        @Test
+        void itShouldFailAuthQueuedWhenConnectionIsLostBeforeItIsSent() {
+            start();
+            // keeps the connection thread busy, so that the AUTH stays queued
+            client.stallNextSend();
+            sut.send(note("blocks on writing")).subscribe(it -> {
+            }, e -> {
+            });
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+
+            TestSubscriber<OkResponse> ok = TestSubscriber.create();
+            sut.auth(note("auth")).subscribe(ok);
+            client.disconnect(CloseStatus.GOING_AWAY);
+            client.resumeSends();
+            reconnect();
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+            assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(0L));
+        }
+
         // the relay may close the connection before the write of the AUTH returns
         @Test
         void itShouldFailAuthWhenConnectionIsLostWhileSendingIt() {

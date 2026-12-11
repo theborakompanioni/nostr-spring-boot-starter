@@ -228,8 +228,8 @@ API:
   are dropped once their consumer is gone (e.g. timed out). When the client stops, waiting `send`, `auth` and `count`
   fail with `ClientStoppedException`, subscriptions complete
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
-  they already have with `duplicate:`); an unanswered `AUTH` fails with the new `ConnectionLostException` when the
-  connection is lost
+  they already have with `duplicate:`); an `AUTH` fails with the new `ConnectionLostException` when its connection
+  is lost before the relay answered, or if issued while not connected (it is never sent on another connection)
 
 ## [0.6.0] - 2026-09-09
 ### Changed

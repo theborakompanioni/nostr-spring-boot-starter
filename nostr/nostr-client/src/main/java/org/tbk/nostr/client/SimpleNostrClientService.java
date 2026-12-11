@@ -396,7 +396,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     @Override
     public Mono<OkResponse> auth(Event event) {
-        return sendAndAwaitOk(event, authRequest(event));
+        return Mono.defer(() -> {
+            // an AUTH answers the challenge of its connection: it is never sent on another one
+            WebSocketSession current = this.session;
+            if (state() == State.RUNNING && (current == null || !current.isOpen())) {
+                return Mono.error(new ConnectionLostException("Not connected: authenticate again on the new connection"));
+            }
+            return sendAndAwaitOk(event, authRequest(event), current != null ? current.getId() : null);
+        });
     }
 
     private static Request authRequest(Event event) {

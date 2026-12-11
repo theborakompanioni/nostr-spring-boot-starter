@@ -75,9 +75,10 @@ public interface NostrClientService {
     Mono<OkResponse> send(Event event);
 
     /**
-     * Sends the {@code AUTH} event (NIP-42) on subscription and emits the {@code OK} response of the relay, see
-     * {@link #send(Event)}. Ends with a {@link ConnectionLostException} if the connection is lost before the relay
-     * answered: authenticate again on the new connection.
+     * Sends the {@code AUTH} event (NIP-42) on subscription and emits the {@code OK} response of the relay. Ends with a
+     * {@link ConnectionLostException} if not connected or if the connection is lost before the relay answered (the
+     * challenge belongs to that connection): authenticate again on the new connection. Ends with a
+     * {@link ClientStoppedException} if the client stops first. Use a timeout.
      */
     Mono<OkResponse> auth(Event event);
 
