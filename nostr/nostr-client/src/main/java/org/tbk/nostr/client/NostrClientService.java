@@ -69,7 +69,7 @@ public interface NostrClientService {
 
     /**
      * Sends the event on subscription and emits the {@code OK} response of the relay. While the connection is lost, it
-     * waits for the reconnect; it is sent again if the connection is lost before the relay answered. Ends with a
+     * waits for the reconnect (after the subscriptions have been reopened); it is sent again if the connection is lost before the relay answered. Ends with a
      * {@link ClientStoppedException} if the client stops first. Use a timeout.
      */
     Mono<OkResponse> send(Event event);
