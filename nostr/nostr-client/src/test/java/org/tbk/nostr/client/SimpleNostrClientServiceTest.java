@@ -1804,14 +1804,32 @@ class SimpleNostrClientServiceTest {
         }
 
         @Test
-        void itShouldFailWhenNotConnected() throws Exception {
+        void itShouldFailWithClientStoppedWhenSentAfterStop() throws Exception {
             start();
             sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
 
             CompletableFuture<OkResponse> ok = sut.send(note("GM")).toFuture();
 
             ExecutionException e = assertThrows(ExecutionException.class, () -> ok.get(5, TimeUnit.SECONDS));
-            assertThat(e.getCause(), isA(IllegalStateException.class));
+            assertThat(e.getCause(), isA(ClientStoppedException.class));
+        }
+
+        @Test
+        void itShouldFailWithCauseWhenSentAfterGivingUp() {
+            start();
+            sut.giveUp(new IOException("Relay unreachable"));
+            await().atMost(Duration.ofSeconds(5)).until(() -> sut.state() == Service.State.TERMINATED);
+
+            Throwable error = assertThrows(ClientStoppedException.class, () -> sut.send(note("GM")).block(Duration.ofSeconds(5)));
+            assertThat(error.getCause().getMessage(), is("Relay unreachable"));
+        }
+
+        // a usage error: a client that has never been started is never stopped
+        @Test
+        void itShouldFailWithIllegalStateWhenNeverStarted() {
+            sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
+
+            assertThrows(IllegalStateException.class, () -> sut.send(note("GM")).block(Duration.ofSeconds(5)));
         }
 
         @Test

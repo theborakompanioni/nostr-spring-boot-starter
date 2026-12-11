@@ -820,8 +820,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     private CompletableFuture<Void> queue(Runnable task) {
         // a client that has never been started is never shut down: its thread must not be started
         State state = state();
-        if (state != State.RUNNING && state != State.STOPPING) {
+        if (state == State.NEW || state == State.STARTING) {
             return CompletableFuture.failedFuture(new IllegalStateException("Client is not running (%s)".formatted(state)));
+        }
+        if (state != State.RUNNING && state != State.STOPPING) {
+            return CompletableFuture.failedFuture(stoppedException());
         }
         try {
             return CompletableFuture.runAsync(task, connectionExecutor);
