@@ -1293,7 +1293,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * How long opening a connection may take (defaults to {@link #defaultConnectTimeout}).
+         * How long opening a connection may take (defaults to {@link #defaultConnectTimeout}). Resolving the host name of
+         * the relay is not included: it is bounded by the system resolver.
          */
         public Builder connectTimeout(Duration connectTimeout) {
             checkArgument(connectTimeout.isPositive(), "connectTimeout must be positive");
