@@ -37,10 +37,12 @@ import java.util.regex.Pattern;
  *     The {@code limit} of filters of {@code COUNT} messages is ignored (and not set).</li>
  *     <li>Values are distinct. {@code ids}, {@code authors}, {@code #e} and {@code #p} contain 32-byte values only
  *     (as these must be 64-character lowercase hex strings), and kinds are between 0 and 65535.</li>
+ *     <li>Tag filters have single-letter names (a-z, A-Z): others are refused with an {@code unsupported:}
+ *     prefix.</li>
  * </ul>
  *
- * <p>For compatibility with other relays, {@code null} values of {@code since}, {@code until} and {@code limit} are
- * treated like absent attributes, and integral floating point numbers (e.g. {@code 1.0}) are accepted as integers.
+ * <p>For compatibility with other relays, {@code null} values of {@code since}, {@code until}, {@code limit} and
+ * tag filters are treated like absent attributes, and integral floating point numbers (e.g. {@code 1.0}) are accepted as integers.
  *
  * <p>The event id of {@code EVENT} and {@code AUTH} messages must be a 64-character lowercase hex string (as other ids
  * must not be sent back, e.g. in {@code OK} messages).
@@ -122,6 +124,8 @@ public class NostrRequestReader {
             }
             try {
                 readFilter(filter, isReq).ifPresent(filters::add);
+            } catch (UnsupportedFilterException e) {
+                throw new InvalidRequestException("unsupported: %s".formatted(e.getMessage()), type, subscriptionId, e);
             } catch (IllegalArgumentException e) {
                 throw new InvalidRequestException("invalid: %s".formatted(e.getMessage()), type, subscriptionId, e);
             }
@@ -205,7 +209,7 @@ public class NostrRequestReader {
             String key = String.valueOf(entry.getKey());
             Object value = entry.getValue();
 
-            if (value == null && NULLABLE_FILTER_KEYS.contains(key)) {
+            if (value == null && (NULLABLE_FILTER_KEYS.contains(key) || key.startsWith("#"))) {
                 // tolerated (like other relays do): `null` is treated like an absent attribute
                 continue;
             }
@@ -242,7 +246,11 @@ public class NostrRequestReader {
                     builder.setSearch(search);
                 }
                 default -> {
-                    if (TAG_FILTER_KEY_PATTERN.matcher(key).matches()) {
+                    if (key.startsWith("#")) {
+                        if (!TAG_FILTER_KEY_PATTERN.matcher(key).matches()) {
+                            // ignoring it would match more events than requested (NIP-01 defines single letters only)
+                            throw new UnsupportedFilterException("Tag filters must be a single letter (a-z, A-Z).");
+                        }
                         String name = key.substring(1);
                         Set<String> tagValues = "e".equals(name) || "p".equals(name)
                                 ? readHexValues(key, value)
@@ -273,6 +281,12 @@ public class NostrRequestReader {
         }
 
         return Optional.of(builder.build());
+    }
+
+    private static final class UnsupportedFilterException extends IllegalArgumentException {
+        private UnsupportedFilterException(String message) {
+            super(message);
+        }
     }
 
     private static List<?> readList(String key, Object value) {

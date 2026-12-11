@@ -1427,6 +1427,40 @@ class NostrRelaySpecTest {
         assertThat(response.getSuccess(), is(false));
     }
 
+    // NIP-01 defines single-letter tag filters only: ignoring others would match more events than requested
+    @Test
+    void itShouldRefuseTagFiltersOtherThanSingleLetters() {
+        for (String type : List.of("REQ", "COUNT")) {
+            String subscriptionId = MoreSubscriptionIds.random().getId();
+            Response response = nostrTemplate.publishPlainMono("[\"%s\",\"%s\",{\"#alt\":[\"x\"]}]".formatted(type, subscriptionId))
+                    .blockOptional(Duration.ofSeconds(5))
+                    .orElseThrow();
+
+            assertThat(type, response.getKindCase(), is(Response.KindCase.CLOSED));
+            assertThat(type, response.getClosed().getSubscriptionId(), is(subscriptionId));
+            assertThat(type, response.getClosed().getMessage(), is("unsupported: Tag filters must be a single letter (a-z, A-Z)."));
+        }
+    }
+
+    @Test
+    void itShouldTreatNullTagFiltersLikeAbsentOnes() {
+        String hashtag = MoreSubscriptionIds.random().getId();
+        Signer signer = SimpleSigner.random();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM").addTags(MoreTags.named("t", hashtag)));
+        assertThat(nostrTemplate.send(event).blockOptional(Duration.ofSeconds(5)).orElseThrow().getSuccess(), is(true));
+
+        List<Response> responses = nostrTemplate.publishPlain("[\"REQ\",\"%s\",{\"#t\":[\"%s\"],\"#e\":null,\"#alt\":null}]"
+                        .formatted(MoreSubscriptionIds.random().getId(), hashtag))
+                .takeUntil(it -> it.getKindCase() != Response.KindCase.EVENT)
+                .collectList()
+                .blockOptional(Duration.ofSeconds(5))
+                .orElseThrow();
+
+        assertThat(responses, hasSize(2));
+        assertThat(responses.getFirst().getEvent().getEvent(), is(event));
+        assertThat(responses.getLast().getKindCase(), is(Response.KindCase.EOSE));
+    }
+
     @Test
     void itShouldVerifyErrorResponseIfCountIsNotSupported() {
         Signer signer = SimpleSigner.random();

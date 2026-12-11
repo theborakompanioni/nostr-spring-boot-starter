@@ -21,8 +21,10 @@ NIP-01 compliance (relay behaviour visible to clients):
 - relay: filters are read from the raw JSON and follow NIP-01 strictly: empty lists (e.g. `"ids": []`, `"#e": []`)
   match nothing, `limit: 0` returns no stored events (but the subscription stays active), `ids`/`authors`/`#e`/`#p`
   must be 64-character lowercase hex strings, kinds must be between 0 and 65535, subscription ids must have
-  1 to 64 characters; `null` values of `since`/`until`/`limit` are treated as absent and integral floating point
-  numbers (e.g. `1.0`) are accepted (read exactly: `10.0000000000000001` is refused)
+  1 to 64 characters; `null` values of `since`/`until`/`limit` and tag filters are treated as absent and integral
+  floating point numbers (e.g. `1.0`) are accepted (read exactly: `10.0000000000000001` is refused); tag filters
+  other than single letters (e.g. `#alt`) are refused with `CLOSED` and an `unsupported:` prefix (they were ignored,
+  i.e. the filter matched more events than requested)
 - relay: limits above `max-limit-per-filter` are clamped instead of refused, filters without `limit` get the new
   `default-limit` (defaults to `min(100, max-limit-per-filter)`), or the number of their `ids` if greater (i.e. a
   filter with more `ids` than the advertised NIP-11 `default_limit` returns all of them, up to `max_limit`)
