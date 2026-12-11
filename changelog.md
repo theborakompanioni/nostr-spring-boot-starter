@@ -16,7 +16,7 @@ NIP-01 compliance (relay behaviour visible to clients):
 - relay: `CLOSE` messages are not answered anymore (NIP-01 defines no response, `CLOSED` is only sent when the relay
   refuses or ends a subscription)
 - relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids) are refused with `CLOSED`
-  (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` messages with a readable id are answered with
+  (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` and `AUTH` messages with a readable id are answered with
   `["OK", <id>, false, "invalid: Cannot read event."]` instead of `NOTICE`
 - relay: filters are read from the raw JSON and follow NIP-01 strictly: empty lists (e.g. `"ids": []`, `"#e": []`)
   match nothing, `limit: 0` returns no stored events (but the subscription stays active), `ids`/`authors`/`#e`/`#p`
