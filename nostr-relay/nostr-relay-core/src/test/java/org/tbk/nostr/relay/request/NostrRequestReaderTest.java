@@ -158,9 +158,21 @@ class NostrRequestReaderTest {
 
     @Test
     void itShouldIgnoreUnknownAttributes() {
-        Filter filter = singleFilter("{\"kinds\":[1],\"#emoji\":[\"x\"],\"unknown\":true}");
+        Filter filter = singleFilter("{\"kinds\":[1],\"unknown\":true,\"emoji\":[\"x\"]}");
         assertThat(filter.getKinds().getValuesList(), contains(1));
         assertThat(filter.getTagsList(), is(empty()));
+    }
+
+    // NIP-01 defines single-letter tag filters only: others would be ignored, i.e. match more than requested
+    @ParameterizedTest
+    @ValueSource(strings = {"#emoji", "#alt", "#1", "#-", "#", "#ä", "#ee", "#E1"})
+    void itShouldRefuseTagFiltersOtherThanSingleLetters(String key) {
+        for (String type : java.util.List.of("REQ", "COUNT")) {
+            InvalidRequestException e = invalid("[\"%s\",\"sub\",{\"kinds\":[1]},{\"%s\":[\"x\"]}]".formatted(type, key));
+            assertThat(e.getMessage(), is("unsupported: Tag filters must be a single letter (a-z, A-Z)."));
+            assertThat(e.getType().orElseThrow(), is(type));
+            assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
+        }
     }
 
     @ParameterizedTest
@@ -213,6 +225,17 @@ class NostrRequestReaderTest {
         assertThat(filter.hasSince(), is(false));
         assertThat(filter.hasUntil(), is(false));
         assertThat("default limit", filter.getLimit(), is(100));
+    }
+
+    // like other relays (e.g. go-nostr, nostr-rs-relay): `null` does not request anything
+    @Test
+    void itShouldTreatNullTagFiltersLikeAbsentOnes() {
+        Filter filter = singleFilter("{\"kinds\":[1],\"#e\":null,\"#p\":null,\"#t\":null,\"#alt\":null}");
+        assertThat(filter.getKinds().getValuesList(), contains(1));
+        assertThat(filter.getTagsList(), is(empty()));
+
+        Filter withOthers = singleFilter("{\"#e\":null,\"#t\":[\"nostr\"]}");
+        assertThat(withOthers.getTagsList(), contains(TagFilter.newBuilder().setName("t").addValues("nostr").build()));
     }
 
     @Test
