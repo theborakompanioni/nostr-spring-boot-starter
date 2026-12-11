@@ -758,6 +758,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             if (state() != State.RUNNING) {
                 return false;
             }
+            if (request.unanswered() != null && request.unanswered().abandoned) {
+                // its consumer is gone meanwhile (answered() sets the flag before removing it under this lock)
+                request.sent().cancel(false);
+                return true;
+            }
             heldRequests.put(request.unanswered() != null ? request.unanswered() : request.sent(), request);
             return true;
         }
