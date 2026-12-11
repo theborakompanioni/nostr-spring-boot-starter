@@ -230,6 +230,9 @@ API:
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
   they already have with `duplicate:`); an unanswered `AUTH` fails with the new `ConnectionLostException` when the
   connection is lost
+- upgrade: update lightning-kmp from v1.11.2 to v1.14.0
+- upgrade: update bitcoin-kmp from v0.28.1 to v0.34.1
+- upgrade: update secp256k1-kmp from v0.21.0 to v0.26.0
 
 ## [0.6.0] - 2026-09-09
 ### Changed
