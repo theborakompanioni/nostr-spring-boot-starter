@@ -2740,6 +2740,24 @@ class SimpleNostrClientServiceTest {
             assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(0L));
         }
 
+        // like go-nostr: the loss does not wait for a blocked write (Tomcat waits up to 20 seconds)
+        @Test
+        void itShouldFailAuthWhenConnectionIsLostWhileItsWriteIsBlocked() {
+            start();
+            client.stallNextSend();
+            TestSubscriber<OkResponse> ok = TestSubscriber.create();
+            sut.auth(note("auth")).subscribe(ok);
+            await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+            try {
+                client.disconnect(CloseStatus.GOING_AWAY);
+
+                await().atMost(Duration.ofSeconds(2)).until(ok::isTerminated);
+                assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+            } finally {
+                client.resumeSends();
+            }
+        }
+
         // the relay may close the connection before the write of the AUTH returns
         @Test
         void itShouldFailAuthWhenConnectionIsLostWhileSendingIt() {

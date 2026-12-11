@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
@@ -519,9 +520,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 return false;
             }
 
+            WebSocketSession previous = this.session;
             closeSession();
             // no OK can arrive for an AUTH of the closed connection, even if the new one cannot be opened
-            failUnansweredAuth();
+            if (previous != null) {
+                failUnansweredAuth(previous.getId());
+            }
             if (!openSession() || state() != State.RUNNING) {
                 // stopping may have been forced meanwhile: then its teardown missed this connection
                 closeSession();
@@ -799,8 +803,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             if (unanswered != null) {
                 unanswered.written = true;
                 if (request.hasAuth() && !isCurrentSession(sessionId)) {
-                    // the connection was lost before the write returned: the close callback skipped this AUTH
-                    failUnansweredAuth();
+                    // e.g. closed without the close callback having run yet
+                    failUnansweredAuth(sessionId);
                 }
             }
             sent.complete(null);
@@ -842,7 +846,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     // after the reconnect, before the held requests (connection thread only)
     private void resendUnanswered() {
-        failUnansweredAuth();
+        String current = this.session.getId();
+        failUnansweredAuth(it -> !current.equals(it.sessionId) && (it.sessionId != null || it.written));
         for (Unanswered it : unanswered) {
             if (it.written && !it.request.hasAuth()) {
                 send(it.request);
@@ -850,10 +855,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
     }
 
-    // an AUTH answers the challenge of its connection: it cannot be sent again on another one
-    private void failUnansweredAuth() {
+    // an AUTH answers the challenge of its connection: it fails when that connection is lost, even if its write is
+    // still blocked (like in go-nostr), and is never sent on another one
+    private void failUnansweredAuth(String sessionId) {
+        failUnansweredAuth(it -> sessionId.equals(it.sessionId) || (it.sessionId == null && it.written));
+    }
+
+    private void failUnansweredAuth(Predicate<Unanswered> lost) {
         for (Unanswered it : unanswered) {
-            if (it.written && it.request.hasAuth() && unanswered.remove(it)) {
+            if (it.request.hasAuth() && lost.test(it) && unanswered.remove(it)) {
                 router.errorOk(it.request.getAuth().getEvent().getId(), new ConnectionLostException(
                         "Connection lost before the relay answered the AUTH: authenticate again on the new connection"));
             }
@@ -1073,6 +1083,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
         closedSessionIds.emitNext(closedSession.getId(), Sinks.EmitFailureHandler.busyLooping(Duration.ofSeconds(1)));
+        failUnansweredAuth(closedSession.getId());
         synchronized (establishedSessionLock) {
             if (!closedSession.getId().equals(establishedSessionId)) {
                 log.trace("Not calling OnCloseHandler: the session is being set up or has been closed by this client");
@@ -1080,7 +1091,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
             this.establishedSessionId = null;
         }
-        failUnansweredAuth();
 
         State serviceState = this.state();
         if (serviceState != State.RUNNING) {
