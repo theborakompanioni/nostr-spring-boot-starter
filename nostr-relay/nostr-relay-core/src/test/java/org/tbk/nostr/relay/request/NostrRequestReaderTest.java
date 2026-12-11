@@ -271,6 +271,27 @@ class NostrRequestReaderTest {
     }
 
     @Test
+    void itShouldReadEventsWithLowercaseHexId() {
+        String event = "{\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],\"content\":\"\\\"id\\\":\\\"%s\\\"\",\"id\" : \"%s\",\"sig\":\"%s%s\"}"
+                .formatted(HEX1, HEX0, "ab".repeat(32), HEX0, HEX0);
+        assertThat(sut.read("[\"EVENT\",%s]".formatted(event)).getEvent().getEvent().getId(), is(ByteString.fromHex("ab".repeat(32))));
+        assertThat(sut.read("[\"AUTH\",%s]".formatted(event)).getAuth().getEvent().getId(), is(ByteString.fromHex("ab".repeat(32))));
+    }
+
+    // NIP-01: ids are 64-character lowercase hex strings - others must not be sent back (e.g. in OK messages)
+    @ParameterizedTest
+    @ValueSource(strings = {"EVENT", "AUTH"})
+    void itShouldRejectEventsWithNonCanonicalId(String type) {
+        for (String id : java.util.List.of("AB".repeat(32), "ab".repeat(31), "ab".repeat(33), "ab".repeat(100_000))) {
+            InvalidRequestException e = invalid("[\"%s\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],\"content\":\"\",\"sig\":\"%s%s\"}]"
+                    .formatted(type, id, HEX1, HEX0, HEX0));
+            assertThat(e.getEventId().isPresent(), is(false));
+            assertThat(e.getType().orElseThrow(), is(type));
+            assertThat(e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+        }
+    }
+
+    @Test
     void itShouldNotExposeInvalidEventIds() {
         assertThrows(RuntimeException.class, () -> sut.read("[\"EVENT\",{\"id\":\"abc\",\"kind\":\"invalid\"}]"));
     }

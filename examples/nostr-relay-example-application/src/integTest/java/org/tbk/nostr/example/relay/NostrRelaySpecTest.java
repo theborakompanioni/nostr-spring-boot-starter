@@ -18,6 +18,7 @@ import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.nips.Nip13;
 import org.tbk.nostr.nips.Nip42;
 import org.tbk.nostr.proto.*;
+import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.template.NostrTemplate;
 import org.tbk.nostr.util.MoreEvents;
@@ -1355,6 +1356,41 @@ class NostrRelaySpecTest {
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
         assertThat(response.getNotice().getMessage(), is("error: Cannot handle message of unknown type."));
+    }
+
+    // NIP-01: OK needs the event id - without a readable id, a NOTICE is the only possible answer
+    @Test
+    void itShouldNotifyOnEventWithUnreadableId() {
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "GM");
+        String eventJson = JsonWriter.toJson(event);
+        String id = EventId.of(event).toHex();
+
+        for (String invalidId : List.of("\"xyz\"", "1", "null")) {
+            Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(
+                            eventJson.replace("\"%s\"".formatted(id), invalidId)))
+                    .blockOptional(Duration.ofSeconds(5))
+                    .orElseThrow();
+
+            assertThat(invalidId, response.getKindCase(), is(Response.KindCase.NOTICE));
+            assertThat(invalidId, response.getNotice().getMessage(), startsWith("Error while parsing message: "));
+        }
+    }
+
+    // NIP-01: ids are 64-character lowercase hex strings - others are not sent back
+    @Test
+    void itShouldNotifyOnEventWithNonCanonicalId() {
+        Event event = MoreEvents.createFinalizedTextNote(SimpleSigner.random(), "GM");
+        String eventJson = JsonWriter.toJson(event);
+        String id = EventId.of(event).toHex();
+
+        for (String invalidId : List.of(id.toUpperCase(), id.substring(2), id + "ab", id.repeat(4_000))) {
+            Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(eventJson.replace(id, invalidId)))
+                    .blockOptional(Duration.ofSeconds(5))
+                    .orElseThrow();
+
+            assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
+            assertThat(response.getNotice().getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+        }
     }
 
     /**

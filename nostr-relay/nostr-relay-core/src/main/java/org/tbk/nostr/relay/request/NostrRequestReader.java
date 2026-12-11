@@ -3,6 +3,7 @@ package org.tbk.nostr.relay.request;
 import com.google.protobuf.ByteString;
 import org.tbk.nostr.proto.CloseRequest;
 import org.tbk.nostr.proto.CountRequest;
+import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
 import org.tbk.nostr.proto.KindList;
@@ -15,6 +16,7 @@ import tools.jackson.jr.ob.JSON;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,9 @@ import java.util.regex.Pattern;
  * <p>For compatibility with other relays, {@code null} values of {@code since}, {@code until} and {@code limit} are
  * treated like absent attributes, and integral floating point numbers (e.g. {@code 1.0}) are accepted as integers.
  *
+ * <p>The event id of {@code EVENT} and {@code AUTH} messages must be a 64-character lowercase hex string (as other ids
+ * must not be sent back, e.g. in {@code OK} messages).
+ *
  * <p>The subscription id of {@code CLOSE} messages is validated like the one of {@code REQ} and {@code COUNT} messages.
  *
  * <p>Messages violating the protocol are rejected with an {@link InvalidRequestException}.
@@ -53,6 +58,8 @@ public class NostrRequestReader {
     private static final Pattern CLOSE_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"CLOSE\"");
     private static final Pattern EVENT_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"EVENT\"");
     private static final Pattern HEX_64_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    // the only unescaped `"id":` in EVENT and AUTH messages is the id of the event (quotes in strings are escaped)
+    private static final Pattern EVENT_ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*\"([0-9a-f]{64})\"");
     private static final Pattern TAG_FILTER_KEY_PATTERN = Pattern.compile("^#[a-zA-Z]$");
 
     /**
@@ -100,8 +107,9 @@ public class NostrRequestReader {
             if (CLOSE_MESSAGE_PATTERN.matcher(message).find()) {
                 return readClose(message);
             }
+            Request request;
             try {
-                return JsonReader.fromJson(message, Request.newBuilder());
+                request = JsonReader.fromJson(message, Request.newBuilder());
             } catch (RuntimeException e) {
                 if (EVENT_MESSAGE_PATTERN.matcher(message).find()) {
                     // NIP-01: "OK messages MUST be sent in response to EVENT messages" - possible, if the id can be read
@@ -112,6 +120,14 @@ public class NostrRequestReader {
                 }
                 throw e;
             }
+            switch (request.getKindCase()) {
+                case EVENT -> requireCanonicalEventId(message, "EVENT", request.getEvent().getEvent());
+                case AUTH -> requireCanonicalEventId(message, "AUTH", request.getAuth().getEvent());
+                default -> {
+                    // empty on purpose
+                }
+            }
+            return request;
         }
 
         String type = matcher.group(1);
@@ -174,6 +190,19 @@ public class NostrRequestReader {
                         .setId(subscriptionId)
                         .build())
                 .build();
+    }
+
+    private static void requireCanonicalEventId(String message, String type, Event event) {
+        if (event.getId().size() == 32) {
+            String id = HexFormat.of().formatHex(event.getId().toByteArray());
+            Matcher matcher = EVENT_ID_PATTERN.matcher(message);
+            while (matcher.find()) {
+                if (matcher.group(1).equals(id)) {
+                    return;
+                }
+            }
+        }
+        throw new InvalidRequestException("invalid: Event id must be a 64-character lowercase hex string.", type, null);
     }
 
     private static Optional<String> readEventId(String message) {
