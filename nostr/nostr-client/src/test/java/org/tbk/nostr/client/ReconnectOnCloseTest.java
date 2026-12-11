@@ -65,7 +65,7 @@ class ReconnectOnCloseTest {
                 .doOnClose(service, CloseStatus.GOING_AWAY);
 
         assertThat(delays, hasSize(3));
-        verify(service).giveUp(argThat(e -> "Connection refused".equals(e.getMessage())));
+        verify(service).giveUp(argThat(e -> "Connection refused 3".equals(e.getMessage())));
     }
 
     @Test
@@ -244,7 +244,8 @@ class ReconnectOnCloseTest {
             delays.add(it.getArgument(0));
             if (failed[0] < attempts - 1) {
                 failed[0]++;
-                return Mono.error(new IllegalStateException("Connection refused"));
+                // numbered, to tell the errors of the attempts apart
+                return Mono.error(new IllegalStateException("Connection refused " + delays.size()));
             }
             failed[0] = 0;
             return Mono.just(true);
