@@ -73,6 +73,8 @@ class SimpleNostrClientServiceTest {
     void tearDown() throws Exception {
         releaseBlockedConsumers.countDown();
         client.resumeSends();
+        // a stalled connect ignores interrupts: it would keep the (non-daemon) connection thread alive
+        client.resumeConnect();
         if (sut != null) {
             sut.stopAsync().awaitTerminated(10, TimeUnit.SECONDS);
         }
