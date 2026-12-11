@@ -189,6 +189,8 @@ API:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
 
 ### Fixed
+- relay: `EVENT` and `AUTH` messages whose event id is not a 64-character lowercase hex string (e.g. uppercase or of
+  another length) are refused with a `NOTICE` (uppercase ids were accepted, ids of other lengths sent back in `OK`)
 - client: a slow consumer no longer stalls the connection: responses are routed to per-consumer bounded buffers, the
   thread reading from the websocket never blocks
 - client: unreadable messages of the relay are skipped (they terminated all consumers of `attach()`) and logged at WARN
