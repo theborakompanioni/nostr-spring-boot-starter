@@ -1857,7 +1857,22 @@ class SimpleNostrClientServiceTest {
         void itShouldFailWithIllegalStateWhenNeverStarted() {
             sut = SimpleNostrClientService.builder(relayUri).webSocketClient(client).build();
 
-            assertThrows(IllegalStateException.class, () -> sut.send(note("GM")).block(Duration.ofSeconds(5)));
+            IllegalStateException e = assertThrows(IllegalStateException.class, () -> sut.send(note("GM")).block(Duration.ofSeconds(5)));
+            assertThat(e, not(isA(ClientStoppedException.class)));
+        }
+
+        @Test
+        void itShouldFailWithCauseWhenSentAfterStartingFailed() {
+            client.failNextConnects(1);
+            // not stopped after the test: it has failed
+            SimpleNostrClientService service = SimpleNostrClientService.builder(relayUri)
+                    .webSocketClient(client)
+                    .onCloseHandler(noopOnCloseHandler)
+                    .build();
+            assertThrows(IllegalStateException.class, () -> service.startAsync().awaitRunning(5, TimeUnit.SECONDS));
+
+            Throwable error = assertThrows(ClientStoppedException.class, () -> service.send(note("GM")).block(Duration.ofSeconds(5)));
+            assertThat(error.getCause(), is(service.failureCause()));
         }
 
         @Test
@@ -2214,6 +2229,7 @@ class SimpleNostrClientServiceTest {
                 client.receive(closed("unknown-" + i, authRequired));
                 client.receive(ok(note("not sent " + i), false, authRequired));
             }
+            awaitPendingRequests();
 
             assertThat(sentAuthCount(), is(0L));
             assertThat(client.sentRequests(), is(empty()));
@@ -2694,6 +2710,8 @@ class SimpleNostrClientServiceTest {
             loseConnection();
 
             TestSubscriber<OkResponse> ok = subscribe(sut.auth(note("auth")));
+            // right away, not only once reconnected
+            assertThat(ok.isTerminated(), is(true));
             reconnect();
 
             await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
@@ -2898,6 +2916,7 @@ class SimpleNostrClientServiceTest {
             // not representable in nanoseconds (about 292 years)
             Duration tooLong = Duration.ofNanos(Long.MAX_VALUE).plusNanos(1);
             assertThrows(IllegalArgumentException.class, () -> builder.heartbeatInterval(tooLong));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(tooLong));
             assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(tooLong));
             assertThrows(IllegalArgumentException.class, () -> builder.heartbeatTimeout(tooLong));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(1), tooLong));

@@ -441,11 +441,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     @Override
     public Mono<OkResponse> auth(Event event) {
         return Mono.defer(() -> {
-            // an AUTH answers the challenge of its connection: it is never sent on another one
+            // an AUTH answers the challenge of its connection: it is never sent on another one (if that connection is
+            // lost already, it fails right away)
             WebSocketSession current = this.session;
-            if (state() == State.RUNNING && (current == null || !current.isOpen())) {
-                return Mono.error(new ConnectionLostException("Not connected: authenticate again on the new connection"));
-            }
             return sendAndAwaitOk(event, authRequest(event), current != null ? current.getId() : null);
         });
     }
@@ -1045,9 +1043,13 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private ClientStoppedException stoppedException() {
         Throwable cause = this.giveUpCause;
-        return cause == null
-                ? new ClientStoppedException("Client has been stopped", null)
-                : new ClientStoppedException("Client gave up on relay %s".formatted(relayUri.getUri()), cause);
+        if (cause != null) {
+            return new ClientStoppedException("Client gave up on relay %s".formatted(relayUri.getUri()), cause);
+        }
+        // e.g. starting failed
+        return state() == State.FAILED
+                ? new ClientStoppedException("Client failed", failureCause())
+                : new ClientStoppedException("Client has been stopped", null);
     }
 
     private static Throwable unwrap(Throwable e) {
@@ -1341,12 +1343,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * How long opening a connection may take (defaults to {@link #defaultConnectTimeout}). Resolving the host name of
-         * the relay is not included: it is bounded by the system resolver.
+         * How long opening a connection may take (defaults to {@link #defaultConnectTimeout}). Resolving the host name
+         * of the relay is not included: it is bounded by the system resolver.
          */
         public Builder connectTimeout(Duration connectTimeout) {
-            checkArgument(connectTimeout.isPositive(), "connectTimeout must be positive");
-            this.connectTimeout = connectTimeout;
+            this.connectTimeout = Durations.checkPositive(connectTimeout, "connectTimeout");
             return this;
         }
 
@@ -1366,12 +1367,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * How long to wait for any message of the relay after a ping (defaults to {@link #defaultHeartbeatTimeout});
-         * then the connection is closed as lost, and the {@link OnCloseHandler} is invoked.
-         */
-        /**
          * How long to wait for the challenge of a relay that refused a request with {@code auth-required:} before
-         * sending one (NIP-42: relays may send it at any time).
+         * passing the refusal on (NIP-42: relays may send it at any time).
          */
         @VisibleForTesting
         Builder authChallengeTimeout(Duration authChallengeTimeout) {
@@ -1379,6 +1376,10 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return this;
         }
 
+        /**
+         * How long to wait for any message of the relay after a ping (defaults to {@link #defaultHeartbeatTimeout});
+         * then the connection is closed as lost, and the {@link OnCloseHandler} is invoked.
+         */
         public Builder heartbeatTimeout(Duration heartbeatTimeout) {
             this.heartbeatTimeout = Durations.checkPositive(heartbeatTimeout, "heartbeatTimeout");
             return this;

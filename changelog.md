@@ -110,8 +110,8 @@ API:
   (`org.tbk.nostr.relay.ping-interval`) and closed after 60 seconds (`org.tbk.nostr.relay.idle-timeout`, close code
   `1001`), e.g. so that proxies do not close connections of idle subscriptions; `ping-interval: 0` disables both
 - client: `NostrClientService#send` and `#auth` return `Mono<OkResponse>` (was `Mono<Void>`): the `OK` response of
-  the relay; like `count`, they end with the new `ClientStoppedException` if the client stops first or has stopped
-  already (its cause is the reason, if the client gave up)
+  the relay; like `count`, they end with the new `ClientStoppedException` if the client stops first; `send`, `auth`
+  and `close` also if issued after it stopped (its cause is the reason, if the client gave up or failed)
 - client: `attachTo` and `subscribe` only emit responses of the subscription (`EVENT`, `EOSE`, `CLOSED`, `COUNT`); use
   `attach()` for `NOTICE`, `OK` and `AUTH`
 - client: consumers falling more than `bufferSize` (default 4096) responses behind are terminated with
