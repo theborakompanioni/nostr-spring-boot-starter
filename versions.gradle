@@ -2,7 +2,7 @@ ext {
     jacksonJrVersion = '3.3.0'
     guavaVersion = '33.8.0-jre'
     grpcVersion = '1.86.0'
-    protobufVersion = '4.36.2'
+    protobufVersion = '4.37.0'
     protocVersion = protobufVersion
     postgresqlVersion = '42.7.15'
     jmoleculesBomVersion = '2026.0.0'
