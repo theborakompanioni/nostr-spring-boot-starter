@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -2102,6 +2103,169 @@ class SimpleNostrClientServiceTest {
             assertThat(sentAuthCount(), is(1L));
         }
 
+        // NIP-42: relays may send the challenge only after the refusal (e.g. the relays of this project do)
+        @Test
+        void itShouldWaitForChallengeSentAfterRefusalOfEvent() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+
+            client.receive(ok(event, false, authRequired));
+            assertThat(ok.isTerminated(), is(false));
+            client.receive(auth("challenge-1"));
+            Event authEvent = sentAuthEvent(0);
+            assertThat(Nip42.getChallenge(authEvent), is(Optional.of("challenge-1")));
+
+            client.receive(ok(authEvent, true, ""));
+            assertThat(sentEvents(), contains(event, event));
+            client.receive(ok(event, true, ""));
+            assertThat(ok.getReceivedOnNext().getFirst().getSuccess(), is(true));
+        }
+
+        @Test
+        void itShouldWaitForChallengeSentAfterRefusalOfCount() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+
+            client.receive(closed("q", authRequired));
+            client.receive(auth("challenge-1"));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            assertThat(sentCountRequests(), is(2L));
+
+            client.receive(count("q", 42));
+            assertThat(count.getReceivedOnNext(), hasSize(1));
+        }
+
+        @Test
+        void itShouldWaitForChallengeSentAfterRefusalOfSubscription() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(closed("a", authRequired));
+            client.receive(auth("challenge-1"));
+            assertThat(subscription.isTerminated(), is(false));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            assertThat(sentReqIds(), contains("a", "a"));
+
+            Event event = note("GM");
+            client.receive(event("a", event));
+            assertThat(subscription.getReceivedOnNext(), contains(event("a", event)));
+        }
+
+        @Test
+        void itShouldPassRefusalsOnWhenNoChallengeArrives() {
+            start(b -> b.authenticator(Authenticator.of(signer)).authChallengeTimeout(Duration.ofMillis(200)));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(ok(event, false, authRequired));
+            client.receive(closed("q", authRequired));
+            client.receive(closed("a", authRequired));
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> ok.isTerminated() && count.isTerminated() && subscription.isTerminated());
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(((SubscriptionClosedException) count.expectTerminalError()).getPrefix(), is("auth-required"));
+            assertThat(subscription.getReceivedOnNext(), contains(closed("a", authRequired)));
+            assertThat(sentAuthCount(), is(0L));
+            assertThat(sentEvents(), contains(event));
+        }
+
+        // a challenge belongs to its connection: none can arrive for a lost one
+        @Test
+        void itShouldStopWaitingForChallengeWhenConnectionIsLost() {
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            TestSubscriber<CountResult> count = subscribe(sut.count(countRequest));
+            client.receive(ok(event, false, authRequired));
+            client.receive(closed("q", authRequired));
+
+            client.disconnect(CloseStatus.GOING_AWAY);
+
+            // well before the timeout for the challenge
+            await().atMost(Duration.ofSeconds(2)).until(() -> ok.isTerminated() && count.isTerminated());
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(count.expectTerminalError(), isA(SubscriptionClosedException.class));
+            assertThat(sentAuthCount(), is(0L));
+        }
+
+        @Test
+        void itShouldStopWaitingForChallengeWhenClientStops() throws Exception {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            client.receive(ok(event, false, authRequired));
+
+            sut.stopAsync().awaitTerminated(5, TimeUnit.SECONDS);
+
+            await().atMost(Duration.ofSeconds(2)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+        }
+
+        // spam: a relay must not make the client authenticate (or sign) more than once per request and challenge
+
+        @Test
+        void itShouldIgnoreUnsolicitedRefusalsAndChallenges() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            for (int i = 0; i < 100; i++) {
+                client.receive(auth("challenge-" + i));
+                client.receive(closed("unknown-" + i, authRequired));
+                client.receive(ok(note("not sent " + i), false, authRequired));
+            }
+
+            assertThat(sentAuthCount(), is(0L));
+            assertThat(client.sentRequests(), is(empty()));
+        }
+
+        @Test
+        void itShouldAuthenticateOnceForManyRequestsRefusedBeforeTheChallenge() {
+            AtomicInteger signed = new AtomicInteger();
+            start(b -> b.authenticator((challenge, relay) -> {
+                signed.incrementAndGet();
+                return Authenticator.of(signer).authenticate(challenge, relay);
+            }));
+            List<Event> events = IntStream.range(0, 10).mapToObj(i -> note("GM " + i)).toList();
+            events.forEach(event -> subscribe(sut.send(event)));
+
+            events.forEach(event -> client.receive(ok(event, false, authRequired)));
+            // relays send the outstanding challenge again, e.g. with every refusal
+            for (int i = 0; i < 10; i++) {
+                client.receive(auth("challenge-1"));
+            }
+            client.receive(ok(sentAuthEvent(0), true, ""));
+
+            assertThat(signed.get(), is(1));
+            assertThat(sentAuthCount(), is(1L));
+            assertThat(sentEvents(), hasSize(20));
+        }
+
+        @Test
+        void itShouldNotLoopWhenRelayKeepsRefusingWithNewChallenges() {
+            start(b -> b.authenticator(Authenticator.of(signer)));
+            Event event = note("GM");
+            TestSubscriber<OkResponse> ok = subscribe(sut.send(event));
+            TestSubscriber<Response> subscription = subscribe(sut.subscribe(req("a"), keepOpen()));
+
+            client.receive(ok(event, false, authRequired));
+            client.receive(closed("a", authRequired));
+            client.receive(auth("challenge-1"));
+            client.receive(ok(sentAuthEvent(0), true, ""));
+            awaitPendingRequests();
+            for (int i = 2; i < 50; i++) {
+                client.receive(ok(event, false, authRequired));
+                client.receive(closed("a", authRequired));
+                client.receive(auth("challenge-" + i));
+            }
+
+            assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
+            assertThat(subscription.isTerminatedComplete(), is(true));
+            assertThat(sentEvents(), contains(event, event));
+            assertThat(sentReqIds(), contains("a", "a"));
+            assertThat(sentAuthCount(), is(1L));
+        }
+
         @Test
         void itShouldAuthenticateAgainAfterReconnectWhenRelayRequiresAuth() {
             start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
@@ -2138,9 +2302,11 @@ class SimpleNostrClientServiceTest {
             assertThat(Nip42.getChallenge(sentAuthEvent(0)), is(Optional.of("challenge-2")));
         }
 
+        // the challenge of the lost connection is not answered: the client waits for one of the current connection
         @Test
         void itShouldPassRefusalOnWithoutChallengeOfTheCurrentConnection() {
-            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer)));
+            start(b -> b.onCloseHandler(noopOnCloseHandler).authenticator(Authenticator.of(signer))
+                    .authChallengeTimeout(Duration.ofMillis(200)));
             client.receive(auth("challenge-1"));
             client.disconnect(CloseStatus.GOING_AWAY);
             assertThat(sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)), is(true));
@@ -2149,6 +2315,7 @@ class SimpleNostrClientServiceTest {
 
             client.receive(ok(event, false, authRequired));
 
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
             assertThat(ok.getReceivedOnNext().getFirst().getMessage(), is(authRequired));
             assertThat(sentAuthCount(), is(0L));
         }

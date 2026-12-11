@@ -159,9 +159,10 @@ API:
   `OnCloseHandler` is invoked; `disableHeartbeatTimeout` turns it off
 - client: `SimpleNostrClientService.Builder#authenticator` and `Authenticator` (NIP-42): an event, count or
   subscription refused with `auth-required:` is sent once more after answering the latest challenge of the relay
-  (`Authenticator.of(Signer)`, or empty to decline); also after a reconnect. The `AUTH` is only sent on the connection
-  of its challenge, and the latest challenge is answered once; consumers of all responses (`attach`) see the refusal
-  right away
+  (`Authenticator.of(Signer)`, or empty to decline); also after a reconnect. Without a challenge yet, it waits up to
+  5 seconds for one (relays may send it after the refusal), else the refusal is passed on. The `AUTH` is only sent on
+  the connection of its challenge, and the latest challenge is answered once; consumers of all responses (`attach`)
+  see the refusal right away
 - client: `SimpleNostrClientService.Builder#shutdownTimeout` (defaults to 10 seconds)
 - client: `ReconnectOnClose` takes an optional `maxAttempts` per lost connection (unlimited by default); then it
   calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`

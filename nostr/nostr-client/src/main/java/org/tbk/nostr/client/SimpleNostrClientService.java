@@ -108,8 +108,15 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
 
     private final Sinks.Empty<Void> stopped = Sinks.empty();
 
+    // challenges as they arrive, and the ids of closed connections: to wait for the challenge of a connection
+    private final Sinks.Many<Challenge> challenges = Sinks.many().multicast().directBestEffort();
+
+    private final Sinks.Many<String> closedSessionIds = Sinks.many().multicast().directBestEffort();
+
     // null if disabled
     private final Duration heartbeatTimeout;
+
+    private final Duration authChallengeTimeout;
 
     // when the latest message of the relay (or the connection) arrived, see System#nanoTime
     private volatile long lastReceivedNanos = System.nanoTime();
@@ -253,10 +260,11 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         this.connectRetryMaxDelay = builder.connectRetryMaxDelay;
         this.router = new ResponseRouter(builder.deliveryScheduler, builder.bufferSize, this::onSubscriptionOverflow);
         this.heartbeatTimeout = builder.heartbeatTimeout;
+        this.authChallengeTimeout = builder.authChallengeTimeout;
         this.authenticator = builder.authenticator;
         this.textWebSocketHandler = new ResponseWebSocketHandler(this::onResponse, this::onConnectionClosed,
                 () -> this.lastReceivedNanos = System.nanoTime(),
-                (sessionId, challenge) -> this.latestChallenge = new Challenge(sessionId, challenge));
+                this::onChallenge);
         this.subscriptions = new ConcurrentHashMap<>();
         addListener(new Listener() {
             @Override
@@ -359,12 +367,48 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return reason.startsWith("auth-required:");
     }
 
+    private void onChallenge(String sessionId, String value) {
+        Challenge challenge = new Challenge(sessionId, value);
+        this.latestChallenge = challenge;
+        challenges.emitNext(challenge, Sinks.EmitFailureHandler.busyLooping(Duration.ofSeconds(1)));
+    }
+
+    /**
+     * Answers the challenge of the current connection, once per challenge. Waits for the challenge if the relay has
+     * not sent one yet (NIP-42: relays may send it at any time, e.g. right after the refusal), until it arrives, the
+     * connection is lost, the client stops or {@code authChallengeTimeout} has passed.
+     *
+     * @return whether the relay accepted the authentication
+     */
+    private Mono<Boolean> authenticate() {
+        WebSocketSession current = this.session;
+        if (authenticator == null || current == null || !current.isOpen()) {
+            return Mono.just(false);
+        }
+        String sessionId = current.getId();
+        // subscribed before reading the latest challenge or the state of the connection: a change in between is seen
+        Mono<Challenge> arrived = Mono.firstWithValue(
+                challenges.asFlux().filter(it -> it.sessionId().equals(sessionId)).next(),
+                Mono.fromSupplier(() -> this.latestChallenge).filter(it -> it.sessionId().equals(sessionId)));
+        Mono<Challenge> lost = Flux.merge(
+                        closedSessionIds.asFlux().filter(sessionId::equals),
+                        Mono.just(sessionId).filter(it -> !current.isOpen()))
+                .next()
+                .then(Mono.empty());
+        Mono<Challenge> stopped = stopping.asMono().then(Mono.error(this::stoppedException));
+        return Mono.firstWithSignal(arrived.timeout(authChallengeTimeout, Mono.empty()), lost, stopped)
+                // not on the thread reading from the connection
+                .publishOn(deliveryScheduler)
+                .flatMap(it -> answerLatestChallenge())
+                .defaultIfEmpty(false);
+    }
+
     /**
      * Answers the latest challenge of the current connection, once per challenge.
      *
      * @return whether the relay accepted the authentication
      */
-    private Mono<Boolean> authenticate() {
+    private Mono<Boolean> answerLatestChallenge() {
         // read before the challenge: an authentication of a newer challenge installed meanwhile is never replaced
         Authentication existing = authentication.get();
         Challenge challenge = this.latestChallenge;
@@ -391,7 +435,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 })
                 .cache();
         Authentication created = new Authentication(challenge, accepted);
-        return authentication.compareAndSet(existing, created) ? accepted : authenticate();
+        return authentication.compareAndSet(existing, created) ? accepted : answerLatestChallenge();
     }
 
     @Override
@@ -1026,6 +1070,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     }
 
     private void onConnectionClosed(WebSocketSession closedSession, CloseStatus closeStatus) {
+        closedSessionIds.emitNext(closedSession.getId(), Sinks.EmitFailureHandler.busyLooping(Duration.ofSeconds(1)));
         synchronized (establishedSessionLock) {
             if (!closedSession.getId().equals(establishedSessionId)) {
                 log.trace("Not calling OnCloseHandler: the session is being set up or has been closed by this client");
@@ -1205,6 +1250,9 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         // null if disabled
         private Duration heartbeatTimeout = defaultHeartbeatTimeout;
 
+        // a safety net against relays never sending a challenge: callers usually time out earlier
+        private Duration authChallengeTimeout = Duration.ofSeconds(5);
+
         // null if none
         private Authenticator authenticator;
 
@@ -1321,6 +1369,16 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          * How long to wait for any message of the relay after a ping (defaults to {@link #defaultHeartbeatTimeout});
          * then the connection is closed as lost, and the {@link OnCloseHandler} is invoked.
          */
+        /**
+         * How long to wait for the challenge of a relay that refused a request with {@code auth-required:} before
+         * sending one (NIP-42: relays may send it at any time).
+         */
+        @VisibleForTesting
+        Builder authChallengeTimeout(Duration authChallengeTimeout) {
+            this.authChallengeTimeout = Durations.checkPositive(authChallengeTimeout, "authChallengeTimeout");
+            return this;
+        }
+
         public Builder heartbeatTimeout(Duration heartbeatTimeout) {
             this.heartbeatTimeout = Durations.checkPositive(heartbeatTimeout, "heartbeatTimeout");
             return this;
@@ -1337,7 +1395,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         /**
          * Authenticates (NIP-42) when the relay refuses a request with {@code auth-required:} (an event, count or
          * subscription), answering its latest challenge, then sends the request once more; a subscription once per
-         * connection (defaults to none: the refusal is passed on).
+         * connection. Without a challenge yet, it waits up to 5 seconds for one (defaults to none: the refusal is
+         * passed on).
          */
         public Builder authenticator(Authenticator authenticator) {
             this.authenticator = requireNonNull(authenticator);
