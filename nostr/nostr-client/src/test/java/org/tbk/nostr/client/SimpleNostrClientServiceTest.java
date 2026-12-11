@@ -2476,6 +2476,30 @@ class SimpleNostrClientServiceTest {
             assertThat(client.sentRequests().stream().filter(Request::hasAuth).count(), is(1L));
         }
 
+        // the relay may close the connection before the write of the AUTH returns
+        @Test
+        void itShouldFailAuthWhenConnectionIsLostWhileSendingIt() {
+            start();
+            client.dropConnectionsAfterSend();
+
+            TestSubscriber<OkResponse> ok = subscribe(sut.auth(note("auth")));
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+        }
+
+        @Test
+        void itShouldFailUnansweredAuthWhenReconnectFails() {
+            start();
+            TestSubscriber<OkResponse> ok = subscribe(sut.auth(note("auth")));
+
+            client.failNextConnects(1);
+            assertThrows(RuntimeException.class, () -> sut.reconnect(Duration.ZERO).block(Duration.ofSeconds(5)));
+
+            await().atMost(Duration.ofSeconds(5)).until(ok::isTerminated);
+            assertThat(ok.expectTerminalError(), isA(ConnectionLostException.class));
+        }
+
         @Test
         void itShouldAttachWhileConnectionIsLost() {
             loseConnection();

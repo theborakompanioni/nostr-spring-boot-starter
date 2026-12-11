@@ -471,6 +471,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             }
 
             closeSession();
+            // no OK can arrive for an AUTH of the closed connection, even if the new one cannot be opened
+            failUnansweredAuth();
             if (!openSession() || state() != State.RUNNING) {
                 // stopping may have been forced meanwhile: then its teardown missed this connection
                 closeSession();
@@ -740,9 +742,14 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             return;
         }
         try {
+            String sessionId = this.session.getId();
             send(request);
             if (unanswered != null) {
                 unanswered.written = true;
+                if (request.hasAuth() && !isCurrentSession(sessionId)) {
+                    // the connection was lost before the write returned: the close callback skipped this AUTH
+                    failUnansweredAuth();
+                }
             }
             sent.complete(null);
         } catch (RuntimeException e) {
