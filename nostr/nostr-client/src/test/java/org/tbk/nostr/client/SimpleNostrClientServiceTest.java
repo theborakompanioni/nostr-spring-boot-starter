@@ -1080,6 +1080,30 @@ class SimpleNostrClientServiceTest {
             await().atMost(Duration.ofSeconds(5)).until(() -> client.connectionCount() == 2 && !client.isConnected());
         }
 
+        // e.g. Tomcat waits for a blocked write before sending the close frame (up to 20 seconds)
+        @Test
+        void itShouldStopWithinShutdownTimeoutWhenClosingTheConnectionBlocks() {
+            start(b -> b.shutdownTimeout(Duration.ofMillis(500)));
+            client.stallSends();
+            client.stallClosesWhileSendsStall();
+            try {
+                sut.send(note("blocks the connection thread")).subscribe(it -> {
+                }, e -> {
+                });
+                await().atMost(Duration.ofSeconds(5)).until(() -> client.stalledSendCount() > 0);
+                TestSubscriber<OkResponse> ok = TestSubscriber.create();
+                sut.send(note("waits")).subscribe(ok);
+
+                assertDoesNotThrow(() -> sut.stopAsync().awaitTerminated(3, TimeUnit.SECONDS));
+
+                await().atMost(Duration.ofSeconds(1)).until(ok::isTerminated);
+                assertThat(ok.expectTerminalError(), isA(ClientStoppedException.class));
+            } finally {
+                client.resumeSends();
+            }
+            await().atMost(Duration.ofSeconds(5)).until(() -> !client.isConnected());
+        }
+
         @Test
         void itShouldCloseConnectionAndFailPendingRequestsWhenStopIsForced() throws Exception {
             start(b -> b.shutdownTimeout(Duration.ofMillis(500)));
@@ -1093,7 +1117,8 @@ class SimpleNostrClientServiceTest {
 
                 await().atMost(Duration.ofSeconds(5)).until(close::isTerminated);
                 assertThat(close.expectTerminalError(), isA(IllegalStateException.class));
-                assertThat("the connection is closed", client.isConnected(), is(false));
+                // closed in the background: closing might block, too
+                await().atMost(Duration.ofSeconds(5)).until(() -> !client.isConnected());
             } finally {
                 client.resumeSends();
             }

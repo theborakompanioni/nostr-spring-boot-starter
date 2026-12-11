@@ -50,6 +50,8 @@ class FakeWebSocketClient implements WebSocketClient {
 
     private final AtomicBoolean stallNextSend = new AtomicBoolean();
 
+    private final AtomicBoolean stallClosesWhileSendsStall = new AtomicBoolean();
+
     private volatile CountDownLatch stalledNextSend = new CountDownLatch(0);
 
     // sends currently blocked by stallSends() or stallNextSend()
@@ -262,6 +264,14 @@ class FakeWebSocketClient implements WebSocketClient {
         stallNextSend.set(true);
     }
 
+    /**
+     * Lets closing a connection block while sends are stalled, e.g. like Tomcat waiting for a blocked write before
+     * sending the close frame.
+     */
+    void stallClosesWhileSendsStall() {
+        stallClosesWhileSendsStall.set(true);
+    }
+
     void resumeSends() {
         stalledSends.get().countDown();
         stalledNextSend.countDown();
@@ -329,6 +339,9 @@ class FakeWebSocketClient implements WebSocketClient {
                 return null;
             }).when(mock).close();
             doAnswer(it -> {
+                if (stallClosesWhileSendsStall.get()) {
+                    stalledSends.get().await();
+                }
                 if (open.getAndSet(false)) {
                     sessionHandler.afterConnectionClosed(mock, it.getArgument(0));
                 }

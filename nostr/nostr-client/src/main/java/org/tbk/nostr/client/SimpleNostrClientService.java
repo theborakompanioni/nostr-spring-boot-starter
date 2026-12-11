@@ -630,9 +630,12 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             log.warn("Could not cleanly shutdown connection executor");
         }
         // the teardown did not run if the connection thread was blocked, e.g. by a write
-        closeSession();
         failHeldRequests(stoppedException());
         stopped.tryEmitEmpty();
+        if (this.session != null && this.session.isOpen()) {
+            // not waited for: closing might block as well (e.g. Tomcat waits for the blocked write up to 20 seconds)
+            Thread.ofVirtual().name("nostr-close-" + serviceId).start(this::closeSession);
+        }
     }
 
     private static Duration remaining(long deadline) {
@@ -1273,8 +1276,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         /**
-         * How long stopping may take (defaults to {@link #defaultShutdownTimeout}): then the connection is closed and
-         * requests not sent fail, e.g. if a write is blocked.
+         * How long stopping may take (defaults to {@link #defaultShutdownTimeout}): then requests not sent fail and the
+         * connection is closed in the background, e.g. if a write is blocked.
          */
         public Builder shutdownTimeout(Duration shutdownTimeout) {
             this.shutdownTimeout = Durations.checkPositive(shutdownTimeout, "shutdownTimeout");
