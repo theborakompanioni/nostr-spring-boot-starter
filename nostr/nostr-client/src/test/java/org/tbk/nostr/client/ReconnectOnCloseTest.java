@@ -85,6 +85,12 @@ class ReconnectOnCloseTest {
         assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ofMillis(10), Duration.ofMillis(50), 0));
     }
 
+    // not representable in nanoseconds (about 292 years)
+    @Test
+    void itShouldRejectTooLongMaxDelay() {
+        assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ofSeconds(1), Duration.ofNanos(Long.MAX_VALUE).plusNanos(1)));
+    }
+
     @Test
     void itShouldRejectZeroDelayAsItWouldNeverGrow() {
         assertThrows(IllegalArgumentException.class, () -> new ReconnectOnClose(Duration.ZERO, Duration.ofSeconds(1)));

@@ -2666,6 +2666,13 @@ class SimpleNostrClientServiceTest {
             assertThrows(IllegalArgumentException.class, () -> builder.heartbeatTimeout(Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(0, Duration.ZERO, Duration.ZERO));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ZERO, Duration.ofSeconds(1)));
+
+            // not representable in nanoseconds (about 292 years)
+            Duration tooLong = Duration.ofNanos(Long.MAX_VALUE).plusNanos(1);
+            assertThrows(IllegalArgumentException.class, () -> builder.heartbeatInterval(tooLong));
+            assertThrows(IllegalArgumentException.class, () -> builder.shutdownTimeout(tooLong));
+            assertThrows(IllegalArgumentException.class, () -> builder.heartbeatTimeout(tooLong));
+            assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(1), tooLong));
             assertThrows(IllegalArgumentException.class, () -> builder.connectAttempts(2, Duration.ofSeconds(2), Duration.ofSeconds(1)));
         }
 

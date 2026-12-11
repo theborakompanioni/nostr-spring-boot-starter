@@ -1230,8 +1230,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         }
 
         public Builder heartbeatInterval(Duration heartbeatInterval) {
-            checkArgument(heartbeatInterval.isPositive(), "heartbeatInterval must be positive");
-            this.heartbeatInterval = heartbeatInterval;
+            this.heartbeatInterval = Durations.checkPositive(heartbeatInterval, "heartbeatInterval");
             return this;
         }
 
@@ -1271,8 +1270,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          * requests not sent fail, e.g. if a write is blocked.
          */
         public Builder shutdownTimeout(Duration shutdownTimeout) {
-            checkArgument(shutdownTimeout.isPositive(), "shutdownTimeout must be positive");
-            this.shutdownTimeout = shutdownTimeout;
+            this.shutdownTimeout = Durations.checkPositive(shutdownTimeout, "shutdownTimeout");
             return this;
         }
 
@@ -1299,7 +1297,8 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          */
         public Builder connectAttempts(int maxAttempts, Duration delay, Duration maxDelay) {
             checkArgument(maxAttempts > 0, "maxAttempts must be positive");
-            checkArgument(delay.isPositive(), "delay must be positive");
+            Durations.checkPositive(delay, "delay");
+            Durations.checkPositive(maxDelay, "maxDelay");
             checkArgument(delay.compareTo(maxDelay) <= 0, "delay must not be greater than maxDelay");
             this.connectAttempts = maxAttempts;
             this.connectRetryDelay = delay;
@@ -1312,8 +1311,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
          * then the connection is closed as lost, and the {@link OnCloseHandler} is invoked.
          */
         public Builder heartbeatTimeout(Duration heartbeatTimeout) {
-            checkArgument(heartbeatTimeout.isPositive(), "heartbeatTimeout must be positive");
-            this.heartbeatTimeout = heartbeatTimeout;
+            this.heartbeatTimeout = Durations.checkPositive(heartbeatTimeout, "heartbeatTimeout");
             return this;
         }
 
