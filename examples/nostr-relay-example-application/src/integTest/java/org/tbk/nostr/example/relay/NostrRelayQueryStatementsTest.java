@@ -19,6 +19,7 @@ import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
 import org.tbk.nostr.util.MoreEvents;
 import org.tbk.nostr.util.MoreTags;
 
@@ -69,7 +70,7 @@ class NostrRelayQueryStatementsTest {
 
     private Filter authorFilter() {
         return Filter.newBuilder()
-                .addAuthors(MoreEvents.createFinalizedTextNote(signer, "").getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(MoreEvents.createFinalizedTextNote(signer, "").getPubkey()))
                 .build();
     }
 
@@ -160,13 +161,13 @@ class NostrRelayQueryStatementsTest {
                 List.of(authorFilter().toBuilder().setLimit(3).build()),
                 List.of(
                         authorFilter().toBuilder().setLimit(3).build(),
-                        Filter.newBuilder().addAuthors(MoreEvents.createFinalizedTextNote(otherSigner, "").getPubkey()).setLimit(4).build(),
+                        Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(MoreEvents.createFinalizedTextNote(otherSigner, "").getPubkey())).setLimit(4).build(),
                         // overlapping with the first filter
                         authorFilter().toBuilder().setLimit(5).build()
                 ),
                 List.of(
                         authorFilter(),
-                        Filter.newBuilder().addAuthors(MoreEvents.createFinalizedTextNote(otherSigner, "").getPubkey()).build()
+                        Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(MoreEvents.createFinalizedTextNote(otherSigner, "").getPubkey())).build()
                 )
         );
 

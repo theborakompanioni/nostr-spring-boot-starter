@@ -45,7 +45,7 @@ public class DefaultReqRequestHandler implements ReqRequestHandler {
 
     private void handleInternal(NostrRequestContext context, ReqRequest req) {
         List<Filter> filters = req.getFiltersList().stream()
-                .filter(it -> it.getLimit() > 0)
+                .filter(it -> !it.hasLimit() || it.getLimit() > 0)
                 .toList();
 
         if (!filters.isEmpty()) {

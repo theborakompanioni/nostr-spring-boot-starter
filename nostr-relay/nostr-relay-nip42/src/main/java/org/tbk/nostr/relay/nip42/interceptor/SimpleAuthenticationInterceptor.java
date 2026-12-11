@@ -62,7 +62,7 @@ public class SimpleAuthenticationInterceptor implements AuthenticationIntercepto
                             .setMessage(errorMessage)
                             .build())
                     .build();
-            case KIND_NOT_SET -> Response.newBuilder()
+            case UNKNOWN, KIND_NOT_SET -> Response.newBuilder()
                     .setNotice(NoticeResponse.newBuilder()
                             .setMessage(errorMessage)
                             .build())

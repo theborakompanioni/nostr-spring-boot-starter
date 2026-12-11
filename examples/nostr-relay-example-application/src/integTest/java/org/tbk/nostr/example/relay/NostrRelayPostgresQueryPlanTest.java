@@ -10,6 +10,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.TagFilter;
 
 import java.sql.ResultSet;
@@ -101,7 +102,7 @@ class NostrRelayPostgresQueryPlanTest {
 
     @Test
     void itShouldUseIndexForKindFeed() {
-        String plan = genericQueryPlanOf(Filter.newBuilder().addKinds(1).setLimit(100).build());
+        String plan = genericQueryPlanOf(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setLimit(100).build());
 
         assertThat(plan, anyOf(containsString("idx_event_kind_created_at_id"), containsString("idx_event_created_at_id")));
         assertThat(plan, not(containsString("Seq Scan")));

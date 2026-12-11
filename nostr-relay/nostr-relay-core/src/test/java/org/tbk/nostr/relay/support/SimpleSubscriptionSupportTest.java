@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.TagFilter;
 import org.tbk.nostr.proto.TagValue;
@@ -37,7 +39,7 @@ class SimpleSubscriptionSupportTest {
     }
 
     private static SessionSubscription subscription(String subscriptionId, int kind) {
-        return subscription(subscriptionId, Filter.newBuilder().addKinds(kind).build());
+        return subscription(subscriptionId, Filter.newBuilder().setKinds(KindList.newBuilder().addValues(kind)).build());
     }
 
     private static SessionSubscription subscription(String subscriptionId, Filter... filters) {
@@ -84,8 +86,8 @@ class SimpleSubscriptionSupportTest {
 
     @Test
     void itShouldMatchSearchWithDefaultSearchMatcher() {
-        SessionSubscription matching = subscription("sub0", Filter.newBuilder().addKinds(1).setSearch("orange").build());
-        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().addKinds(1).setSearch("apple").build());
+        SessionSubscription matching = subscription("sub0", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setSearch("orange").build());
+        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setSearch("apple").build());
         sut.add(key("session0", "sub0"), matching);
         sut.add(key("session0", "sub1"), nonMatching);
 
@@ -98,8 +100,8 @@ class SimpleSubscriptionSupportTest {
         SearchMatcher stemming = (event, search) -> event.getContent().contains(search.replace("thinking", "think"));
         SimpleSubscriptionSupport support = new SimpleSubscriptionSupport(stemming);
 
-        SessionSubscription matching = subscription("sub0", Filter.newBuilder().addKinds(1).setSearch("thinking").build());
-        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().addKinds(1).setSearch("orange").build());
+        SessionSubscription matching = subscription("sub0", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setSearch("thinking").build());
+        SessionSubscription nonMatching = subscription("sub1", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setSearch("orange").build());
         support.add(key("session0", "sub0"), matching);
         support.add(key("session0", "sub1"), nonMatching);
 
@@ -119,7 +121,7 @@ class SimpleSubscriptionSupportTest {
         SimpleSubscriptionSupport support = new SimpleSubscriptionSupport(failing);
 
         List<SessionSubscription> matching = IntStream.range(0, 10)
-                .mapToObj(i -> subscription("sub" + i, Filter.newBuilder().addKinds(1).setSearch("orange").build()))
+                .mapToObj(i -> subscription("sub" + i, Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setSearch("orange").build()))
                 .toList();
         SessionSubscription malformed = subscription("malformed", Filter.newBuilder().setSearch("\"orange").build());
         support.add(key("session0", "malformed"), malformed);
@@ -191,28 +193,28 @@ class SimpleSubscriptionSupportTest {
                 .addTags(tag("empty"))
                 .build();
 
-        SessionSubscription byId = subscription("byId", Filter.newBuilder().addIds(randomBytes32()).addIds(id).build());
-        SessionSubscription byAuthor = subscription("byAuthor", Filter.newBuilder().addAuthors(pubkey).addKinds(7).build());
+        SessionSubscription byId = subscription("byId", Filter.newBuilder().setIds(IdList.newBuilder().addValues(randomBytes32()).addValues(id)).build());
+        SessionSubscription byAuthor = subscription("byAuthor", Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(pubkey)).setKinds(KindList.newBuilder().addValues(7)).build());
         SessionSubscription byTag = subscription("byTag", Filter.newBuilder().addTags(tagFilter("p", "other", "p-value")).build());
         SessionSubscription byMultipleTags = subscription("byMultipleTags", Filter.newBuilder()
                 .addTags(tagFilter("p", "p-value"))
                 .addTags(tagFilter("e", "e-value"))
                 .build());
-        SessionSubscription byKind = subscription("byKind", Filter.newBuilder().addKinds(1).addKinds(7).build());
+        SessionSubscription byKind = subscription("byKind", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1).addValues(7)).build());
         SessionSubscription bySince = subscription("bySince", Filter.newBuilder().setSince(42).build());
         SessionSubscription empty = subscription("empty", Filter.newBuilder().build());
         SessionSubscription bySecondFilter = subscription("bySecondFilter",
-                Filter.newBuilder().addKinds(1).build(),
+                Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build(),
                 Filter.newBuilder().addTags(tagFilter("e", "e-value")).build());
         List<SessionSubscription> matching = List.of(byId, byAuthor, byTag, byMultipleTags, byKind, bySince, empty, bySecondFilter);
 
         List<SessionSubscription> nonMatching = List.of(
-                subscription("otherId", Filter.newBuilder().addIds(randomBytes32()).build()),
+                subscription("otherId", Filter.newBuilder().setIds(IdList.newBuilder().addValues(randomBytes32())).build()),
                 // matches the index (author), but not the filter (kind)
-                subscription("otherKindOfAuthor", Filter.newBuilder().addAuthors(pubkey).addKinds(1).build()),
+                subscription("otherKindOfAuthor", Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(pubkey)).setKinds(KindList.newBuilder().addValues(1)).build()),
                 // matches the index (tag), but not the filter (author)
                 subscription("otherAuthorOfTag", Filter.newBuilder()
-                        .addAuthors(randomBytes32())
+                        .setAuthors(IdList.newBuilder().addValues(randomBytes32()))
                         .addTags(tagFilter("e", "e-value"))
                         .build()),
                 // only first values of tags are matched
@@ -223,7 +225,7 @@ class SimpleSubscriptionSupportTest {
                         .addTags(tagFilter("empty"))
                         .addTags(tagFilter("e", "e-value"))
                         .build()),
-                subscription("otherKind", Filter.newBuilder().addKinds(1).build()),
+                subscription("otherKind", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build()),
                 subscription("until", Filter.newBuilder().setUntil(41).build())
         );
 
@@ -240,8 +242,8 @@ class SimpleSubscriptionSupportTest {
     @Test
     void itShouldOnlyCheckCandidatesFoundViaTheIndex() {
         IntStream.range(0, 1_000).forEach(i -> sut.add(key("session" + i, "sub"),
-                subscription("sub", Filter.newBuilder().addAuthors(randomBytes32()).build())));
-        SessionSubscription matching = subscription("sub", Filter.newBuilder().addAuthors(KIND_1_EVENT.getPubkey()).build());
+                subscription("sub", Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(randomBytes32())).build())));
+        SessionSubscription matching = subscription("sub", Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(KIND_1_EVENT.getPubkey())).build());
         sut.add(key("matching", "sub"), matching);
 
         assertThat(findMatching(KIND_1_EVENT), contains(matching));
@@ -263,8 +265,8 @@ class SimpleSubscriptionSupportTest {
 
     @Test
     void itShouldCleanUpIndex() {
-        sut.add(key("session0", "sub0"), subscription("sub0", Filter.newBuilder().addKinds(1).addKinds(2).build()));
-        sut.add(key("session0", "sub1"), subscription("sub1", Filter.newBuilder().addAuthors(randomBytes32()).build()));
+        sut.add(key("session0", "sub0"), subscription("sub0", Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1).addValues(2)).build()));
+        sut.add(key("session0", "sub1"), subscription("sub1", Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(randomBytes32())).build()));
         sut.add(key("session1", "sub0"), subscription("sub0", Filter.newBuilder().addTags(tagFilter("e", "value")).build()));
         sut.add(key("session1", "sub1"), subscription("sub1", Filter.newBuilder().build()));
         assertThat(sut.indexSize(), is(5));
@@ -290,7 +292,7 @@ class SimpleSubscriptionSupportTest {
 
         sut.add(key("session0", "sub0"), new SessionSubscription(closedSession, ReqRequest.newBuilder()
                 .setId("sub0")
-                .addFilters(Filter.newBuilder().addKinds(1).build())
+                .addFilters(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build())
                 .build()));
 
         assertThat(findMatching(KIND_1_EVENT), is(empty()));

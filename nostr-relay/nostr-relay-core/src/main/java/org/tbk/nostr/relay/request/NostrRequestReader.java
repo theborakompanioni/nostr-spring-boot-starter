@@ -4,6 +4,8 @@ import com.google.protobuf.ByteString;
 import org.tbk.nostr.proto.CloseRequest;
 import org.tbk.nostr.proto.CountRequest;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.TagFilter;
@@ -24,8 +26,7 @@ import java.util.regex.Pattern;
 /**
  * Reads messages from clients and applies the filter semantics of NIP-01 to {@code REQ} and {@code COUNT} messages.
  *
- * <p>The protobuf model cannot tell an absent attribute from an empty list (or a {@code limit} of zero), hence
- * filters are read from the raw JSON and normalized, so that all following components can rely on the following:
+ * <p>Filters are read from the raw JSON and normalized, so that all following components can rely on the following:
  * <ul>
  *     <li>Filters that cannot match any event are removed, i.e. filters with an empty list (e.g. {@code "ids": []} or
  *     {@code "#e": []}), with {@code "until": 0} (events with {@code created_at} 0 are rejected), or with
@@ -224,17 +225,17 @@ public class NostrRequestReader {
                 case "ids" -> {
                     Set<String> ids = readHexValues(key, value);
                     matchesNothing |= ids.isEmpty();
-                    ids.forEach(it -> builder.addIds(ByteString.fromHex(it)));
+                    builder.setIds(IdList.newBuilder().addAllValues(ids.stream().map(ByteString::fromHex).toList()));
                 }
                 case "authors" -> {
                     Set<String> authors = readHexValues(key, value);
                     matchesNothing |= authors.isEmpty();
-                    authors.forEach(it -> builder.addAuthors(ByteString.fromHex(it)));
+                    builder.setAuthors(IdList.newBuilder().addAllValues(authors.stream().map(ByteString::fromHex).toList()));
                 }
                 case "kinds" -> {
                     Set<Integer> kinds = readKinds(key, value);
                     matchesNothing |= kinds.isEmpty();
-                    builder.addAllKinds(kinds);
+                    builder.setKinds(KindList.newBuilder().addAllValues(kinds));
                 }
                 case "since" -> {
                     since = readNonNegativeLong(key, value);
@@ -278,7 +279,7 @@ public class NostrRequestReader {
 
         if (applyLimit) {
             // filters without limit, but with ids, should not be truncated by the default limit
-            long effectiveLimit = limit != null ? limit : Math.max(defaultLimit, builder.getIdsCount());
+            long effectiveLimit = limit != null ? limit : Math.max(defaultLimit, builder.getIds().getValuesCount());
             builder.setLimit((int) Math.min(effectiveLimit, maxLimit));
         }
 

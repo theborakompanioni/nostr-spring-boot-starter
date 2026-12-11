@@ -69,6 +69,15 @@ NIP-01 compliance (relay behaviour visible to clients):
   protected event are rejected
 
 API:
+- update nostr-proto to 0.6.0 (see its changelog): `ids`, `authors` and `kinds` of `Filter` are `IdList`/`KindList`
+  messages (e.g. `setKinds(KindList.newBuilder().addValues(1))` instead of `addKinds(1)`), `since`, `until` and
+  `limit` have presence (e.g. `hasLimit()`), messages of unknown types are read as `UNKNOWN`
+- nostr-core: `MoreFilters#matches`: an empty `ids`, `authors` or `kinds` list matches no event (absent ones match all)
+- relay: messages of unknown types (e.g. `NEG-OPEN` of NIP-77) are passed to the `UnknownRequestHandler`, which
+  answers with a `NOTICE`; events with empty tags (`[]`) or non-string tag values (e.g. `["t",1]`) are refused with
+  `invalid: Cannot read event.`; the `NOTICE` texts for unreadable messages changed (e.g. `Invalid JSON`)
+- client, template: messages of unknown types (e.g. `NEG-MSG`) are passed on as `UNKNOWN` responses (the client
+  skipped them as unreadable, the template failed)
 - relay-core: remove `MaxLimitPerFilterInterceptor` (limits are clamped by `NostrRequestReader`)
 - relay-nip1: remove `EphemeralEventInterceptor` (handled by `DefaultEventRequestHandler`)
 - relay-core: `NostrWebSocketHandlerDispatcher` requires a `NostrRequestReader` (bean provided by the

@@ -295,7 +295,7 @@ final class NostrRelayPurgeTestBase {
 
     private static List<Event> fetchByAuthor(NostrTemplate nostrTemplate, Signer signer) {
         Filter filter = Filter.newBuilder()
-                .addAuthors(MoreEvents.createFinalizedTextNote(signer, "").getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(MoreEvents.createFinalizedTextNote(signer, "").getPubkey()))
                 .build();
         return nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())

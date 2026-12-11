@@ -14,6 +14,8 @@ import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.TagFilter;
 import org.tbk.nostr.util.MoreEvents;
 import org.tbk.nostr.util.MoreTags;
@@ -88,7 +90,7 @@ class NostrRelaySqliteQueryPlanTest {
 
     @Test
     void itShouldUseIndexForKindFeed() {
-        String plan = queryPlanOf(Filter.newBuilder().addKinds(1).setLimit(100).build());
+        String plan = queryPlanOf(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setLimit(100).build());
 
         assertThat(plan, containsString("idx_event_kind_created_at_id"));
         assertThat(plan, not(containsString("TEMP B-TREE")));
@@ -96,7 +98,7 @@ class NostrRelaySqliteQueryPlanTest {
 
     @Test
     void itShouldUseIndexForAuthors() {
-        String plan = queryPlanOf(Filter.newBuilder().addAuthors(SOME_ID).addKinds(1).build());
+        String plan = queryPlanOf(Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(SOME_ID)).setKinds(KindList.newBuilder().addValues(1)).build());
 
         assertThat(plan, containsString("idx_event_pubkey_kind_created_at_id"));
     }
@@ -116,8 +118,8 @@ class NostrRelaySqliteQueryPlanTest {
     @Test
     void itShouldUseIndexForTagsWithAuthors() {
         String plan = queryPlanOf(Filter.newBuilder()
-                .addAuthors(SOME_ID)
-                .addKinds(30023)
+                .setAuthors(IdList.newBuilder().addValues(SOME_ID))
+                .setKinds(KindList.newBuilder().addValues(30023))
                 .addTags(TagFilter.newBuilder().setName("d").addValues(""))
                 .build());
 
@@ -142,9 +144,7 @@ class NostrRelaySqliteQueryPlanTest {
         String plan;
         try {
             plan = queryPlanOf(Filter.newBuilder()
-                    .addKinds(1)
-                    .addKinds(6)
-                    .addKinds(7)
+                    .setKinds(KindList.newBuilder().addValues(1).addValues(6).addValues(7))
                     .addTags(TagFilter.newBuilder().setName("e").addValues("00".repeat(32)))
                     .setLimit(100)
                     .build());
