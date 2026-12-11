@@ -3,7 +3,6 @@ package org.tbk.nostr.relay.request;
 import com.google.protobuf.ByteString;
 import org.tbk.nostr.proto.CloseRequest;
 import org.tbk.nostr.proto.CountRequest;
-import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
 import org.tbk.nostr.proto.KindList;
@@ -16,13 +15,11 @@ import tools.jackson.jr.ob.JSON;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -54,12 +51,7 @@ import java.util.regex.Pattern;
  * All other messages are read with {@link JsonReader}.
  */
 public class NostrRequestReader {
-    private static final Pattern FILTER_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"(REQ|COUNT)\"");
-    private static final Pattern CLOSE_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"CLOSE\"");
-    private static final Pattern EVENT_MESSAGE_PATTERN = Pattern.compile("^\\s*\\[\\s*\"EVENT\"");
     private static final Pattern HEX_64_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
-    // the only unescaped `"id":` in EVENT and AUTH messages is the id of the event (quotes in strings are escaped)
-    private static final Pattern EVENT_ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*\"([0-9a-f]{64})\"");
     private static final Pattern TAG_FILTER_KEY_PATTERN = Pattern.compile("^#[a-zA-Z]$");
 
     /**
@@ -102,44 +94,25 @@ public class NostrRequestReader {
     }
 
     public Request read(String message) {
-        Matcher matcher = FILTER_MESSAGE_PATTERN.matcher(message);
-        if (!matcher.find()) {
-            if (CLOSE_MESSAGE_PATTERN.matcher(message).find()) {
-                return readClose(message);
-            }
-            Request request;
-            try {
-                request = JsonReader.fromJson(message, Request.newBuilder());
-            } catch (RuntimeException e) {
-                if (EVENT_MESSAGE_PATTERN.matcher(message).find()) {
-                    // NIP-01: "OK messages MUST be sent in response to EVENT messages" - possible, if the id can be read
-                    Optional<String> eventId = readEventId(message);
-                    if (eventId.isPresent()) {
-                        throw new InvalidRequestException("invalid: Cannot read event.", "EVENT", null, eventId.get(), e);
-                    }
-                }
-                throw e;
-            }
-            switch (request.getKindCase()) {
-                case EVENT -> requireCanonicalEventId(message, "EVENT", request.getEvent().getEvent());
-                case AUTH -> requireCanonicalEventId(message, "AUTH", request.getAuth().getEvent());
-                default -> {
-                    // empty on purpose
-                }
-            }
-            return request;
+        Object value;
+        try {
+            value = json.anyFrom(message);
+        } catch (Exception e) {
+            // let JsonReader describe the error
+            return JsonReader.fromJson(message, Request.newBuilder());
         }
+        List<?> values = value instanceof List<?> list ? list : List.of();
+        String type = !values.isEmpty() && values.getFirst() instanceof String it ? it : "";
+        return switch (type) {
+            case "REQ", "COUNT" -> readFilters(type, values);
+            case "CLOSE" -> readClose(values);
+            case "EVENT", "AUTH" -> readEvent(type, values, message);
+            default -> JsonReader.fromJson(message, Request.newBuilder());
+        };
+    }
 
-        String type = matcher.group(1);
-        List<?> values = readArray(message, type);
-
-        if (values.size() < 2 || !(values.get(1) instanceof String subscriptionId)) {
-            throw new InvalidRequestException("invalid: Subscription id must be a string.", type, null);
-        }
-        if (subscriptionId.isEmpty() || subscriptionId.length() > MAX_SUBSCRIPTION_ID_LENGTH) {
-            throw new InvalidRequestException("invalid: Subscription id must be a non-empty string of max length %d."
-                    .formatted(MAX_SUBSCRIPTION_ID_LENGTH), type, subscriptionId);
-        }
+    private Request readFilters(String type, List<?> values) {
+        String subscriptionId = readSubscriptionId(type, values);
 
         boolean isReq = "REQ".equals(type);
         List<Filter> filters = new ArrayList<>(values.size() - 2);
@@ -174,17 +147,13 @@ public class NostrRequestReader {
      * No {@code CLOSED} message is sent for invalid {@code CLOSE} messages (there is no subscription to end):
      * the exception does not carry the subscription id, i.e. the client is notified with a {@code NOTICE}.
      */
-    private static Request readClose(String message) {
-        List<?> values = readArray(message, "CLOSE");
-
-        if (values.size() != 2 || !(values.get(1) instanceof String subscriptionId)) {
-            throw new InvalidRequestException("invalid: Subscription id must be a string.", "CLOSE", null);
+    private static Request readClose(List<?> values) {
+        String subscriptionId;
+        try {
+            subscriptionId = readSubscriptionId("CLOSE", values.size() == 2 ? values : List.of());
+        } catch (InvalidRequestException e) {
+            throw new InvalidRequestException(e.getMessage(), "CLOSE", null);
         }
-        if (subscriptionId.isEmpty() || subscriptionId.length() > MAX_SUBSCRIPTION_ID_LENGTH) {
-            throw new InvalidRequestException("invalid: Subscription id must be a non-empty string of max length %d."
-                    .formatted(MAX_SUBSCRIPTION_ID_LENGTH), "CLOSE", null);
-        }
-
         return Request.newBuilder()
                 .setClose(CloseRequest.newBuilder()
                         .setId(subscriptionId)
@@ -192,45 +161,36 @@ public class NostrRequestReader {
                 .build();
     }
 
-    private static void requireCanonicalEventId(String message, String type, Event event) {
-        if (event.getId().size() == 32) {
-            String id = HexFormat.of().formatHex(event.getId().toByteArray());
-            Matcher matcher = EVENT_ID_PATTERN.matcher(message);
-            while (matcher.find()) {
-                if (matcher.group(1).equals(id)) {
-                    return;
-                }
-            }
+    private static String readSubscriptionId(String type, List<?> values) {
+        if (values.size() < 2 || !(values.get(1) instanceof String subscriptionId)) {
+            throw new InvalidRequestException("invalid: Subscription id must be a string.", type, null);
         }
-        throw new InvalidRequestException("invalid: Event id must be a 64-character lowercase hex string.", type, null);
+        if (subscriptionId.isEmpty() || subscriptionId.length() > MAX_SUBSCRIPTION_ID_LENGTH) {
+            throw new InvalidRequestException("invalid: Subscription id must be a non-empty string of max length %d."
+                    .formatted(MAX_SUBSCRIPTION_ID_LENGTH), type, subscriptionId);
+        }
+        return subscriptionId;
     }
 
-    private static Optional<String> readEventId(String message) {
+    // TODO: let nostr-proto reject non-canonical ids and expose the id of unreadable events (no second parse)
+    private static Request readEvent(String type, List<?> values, String message) {
+        // the id is read from the JSON: the bytes of the event do not tell whether it was lowercase
+        String eventId = values.size() > 1 && values.get(1) instanceof Map<?, ?> event
+                         && event.get("id") instanceof String id && HEX_64_PATTERN.matcher(id).matches() ? id : null;
+        Request request;
         try {
-            if (json.anyFrom(message) instanceof List<?> list
-                && list.size() == 2
-                && list.get(1) instanceof Map<?, ?> event
-                && event.get("id") instanceof String id
-                && HEX_64_PATTERN.matcher(id).matches()) {
-                return Optional.of(id);
+            request = JsonReader.fromJson(message, Request.newBuilder());
+        } catch (RuntimeException e) {
+            if (eventId != null) {
+                // NIP-01 and NIP-42: an OK is possible, as the id can be sent back
+                throw new InvalidRequestException("invalid: Cannot read event.", type, null, eventId, e);
             }
-        } catch (Exception e) {
-            // empty on purpose
+            throw e;
         }
-        return Optional.empty();
-    }
-
-    private static List<?> readArray(String message, String type) {
-        Object value;
-        try {
-            value = json.anyFrom(message);
-        } catch (Exception e) {
-            throw new InvalidRequestException("invalid: Cannot read message.", type, null, e);
+        if (eventId == null) {
+            throw new InvalidRequestException("invalid: Event id must be a 64-character lowercase hex string.", type, null);
         }
-        if (!(value instanceof List<?> list)) {
-            throw new InvalidRequestException("invalid: Message must be an array.", type, null);
-        }
-        return list;
+        return request;
     }
 
     private Optional<Filter> readFilter(Map<?, ?> filter, boolean applyLimit) {

@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.TagFilter;
+import org.tbk.nostr.proto.json.InvalidMessageException;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -68,8 +69,7 @@ class NostrRequestReaderTest {
                 "[\"CLOSE\"]",
                 "[\"CLOSE\",\"\"]",
                 "[\"CLOSE\",1]",
-                "[\"CLOSE\",\"%s\"]".formatted("a".repeat(65)),
-                "[\"CLOSE\",\"sub\""
+                "[\"CLOSE\",\"%s\"]".formatted("a".repeat(65))
         }) {
             InvalidRequestException e = invalid(message);
             assertThat(e.getMessage(), startsWith("invalid: "));
@@ -230,10 +230,10 @@ class NostrRequestReaderTest {
         assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
     }
 
+    // like other malformed messages: described by JsonReader, answered with a NOTICE
     @Test
     void itShouldRejectDuplicateKeys() {
-        InvalidRequestException e = invalid("[\"REQ\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]");
-        assertThat(e.getMessage(), startsWith("invalid: "));
+        assertThrows(InvalidMessageException.class, () -> sut.read("[\"REQ\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]"));
     }
 
     @Test
@@ -248,8 +248,9 @@ class NostrRequestReaderTest {
 
     @Test
     void itShouldRejectMalformedJson() {
-        InvalidRequestException e = invalid("[\"REQ\",\"sub\",{]");
-        assertThat(e.getSubscriptionId().isPresent(), is(false));
+        for (String message : new String[]{"[\"REQ\",\"sub\",{]", "[\"CLOSE\",\"sub\"", "[\"EVENT\",{\"id\":\"%s\"".formatted(HEX0)}) {
+            assertThrows(InvalidMessageException.class, () -> sut.read(message));
+        }
     }
 
     @Test
@@ -288,6 +289,48 @@ class NostrRequestReaderTest {
             assertThat(e.getEventId().isPresent(), is(false));
             assertThat(e.getType().orElseThrow(), is(type));
             assertThat(e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+        }
+    }
+
+    // the type is read like any other JSON string: escapes must not bypass the filter semantics
+    @Test
+    void itShouldReadEscapedMessageTypes() {
+        assertThat(sut.read("[\"\\u0052EQ\",\"sub\",{\"limit\":100000}]").getReq().getFilters(0).getLimit(), is(1_000));
+        assertThat(sut.read("[\"\\u0043OUNT\",\"sub\",{\"ids\":[]}]").getCount().getFiltersCount(), is(0));
+        assertThat(invalid("[\"\\u0043LOSE\",\"\"]").getType().orElseThrow(), is("CLOSE"));
+    }
+
+    // only the id of the event counts, not properties of other objects
+    @Test
+    void itShouldRejectNonCanonicalIdBesideOtherIdProperties() {
+        String id = "ab".repeat(32);
+        InvalidRequestException e = invalid(("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],"
+                                             + "\"content\":\"\",\"sig\":\"%s%s\",\"x\":{\"id\":\"%s\"}}]").formatted(id.toUpperCase(), HEX1, HEX0, HEX0, id));
+        assertThat(e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+    }
+
+    @Test
+    void itShouldReadEventsWithEscapedId() {
+        String event = "{\"\\u0069d\":\"\\u0061%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],\"content\":\"\",\"sig\":\"%s%s\"}"
+                .formatted("b" + "ab".repeat(31), HEX1, HEX0, HEX0);
+        assertThat(sut.read("[\"EVENT\",%s]".formatted(event)).getEvent().getEvent().getId(), is(ByteString.fromHex("ab".repeat(32))));
+    }
+
+    // NIP-42: AUTH messages are answered with OK as well
+    @Test
+    void itShouldExposeEventIdOfUnreadableAuthEvents() {
+        InvalidRequestException e = invalid("[\"AUTH\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(HEX0));
+        assertThat(e.getEventId().orElseThrow(), is(HEX0));
+        assertThat(e.getType().orElseThrow(), is("AUTH"));
+        assertThat(e.getMessage(), is("invalid: Cannot read event."));
+    }
+
+    @Test
+    void itShouldReadEventsWithLoneSurrogates() {
+        for (String content : java.util.List.of("\\ud800", "\ud800")) {
+            String event = "{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],\"content\":\"%s\",\"sig\":\"%s%s\"}"
+                    .formatted(HEX0, HEX1, content, HEX0, HEX0);
+            assertThat(sut.read("[\"EVENT\",%s]".formatted(event)).getEvent().getEvent().getContent(), is("\ud800"));
         }
     }
 
