@@ -223,6 +223,7 @@ API:
   resolving the host name of the relay)
 
 ### Changed
+- relay-nip42: the challenge is sent before the `auth-required:` refusal, so that clients can authenticate right away
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
   to 2 minutes)
 - client: requests issued while the connection is lost wait for the reconnect (they failed, or threw): subscriptions

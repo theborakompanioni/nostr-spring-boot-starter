@@ -19,17 +19,19 @@ public class SimpleAuthenticationInterceptor implements AuthenticationIntercepto
         if (Boolean.FALSE.equals(nip42Support.requiresAuthentication(context, request).block())) {
             return true;
         }
-        context.add(createAuthenticationRequiredResponse(request));
+        Response refusal = createAuthenticationRequiredResponse(request);
 
         String challenge = context.getAuthenticationChallenge()
                 .orElseGet(() -> nip42Support.createNewChallenge(context.getSession()));
         context.setAuthenticationChallenge(challenge);
 
+        // the challenge first: clients can authenticate right away when they receive the refusal
         context.add(Response.newBuilder()
                 .setAuth(AuthResponse.newBuilder()
                         .setChallenge(challenge)
                         .build())
                 .build());
+        context.add(refusal);
 
         return false;
     }

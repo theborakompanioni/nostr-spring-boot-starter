@@ -61,11 +61,15 @@ class NostrRelayNip42Test {
 
         Event event = createProtectedEventDummy(signer);
 
+        // the challenge sent on connect, the challenge sent with the refusal, then the refusal
         List<Response> responses = nostrTemplate.publishEvent(event)
-                .bufferTimeout(2, Duration.ofSeconds(3))
-                .next()
+                .takeUntil(Response::hasOk)
+                .collectList()
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
+
+        assertThat(responses.getLast().getKindCase(), is(Response.KindCase.OK));
+        assertThat(responses.get(responses.size() - 2).getKindCase(), is(Response.KindCase.AUTH));
 
         AuthResponse auth0 = responses.stream()
                 .filter(it -> it.getKindCase() == Response.KindCase.AUTH)
