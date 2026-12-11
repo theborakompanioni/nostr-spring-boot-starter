@@ -8,6 +8,8 @@ import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.nips.Nip10;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.TagFilter;
 
 import java.util.ArrayList;
@@ -24,6 +26,19 @@ class MoreFiltersTest {
     private static final Signer testSigner1 = SimpleSigner.random();
 
     @Test
+    void itShouldMatchNothingWithEmptyLists() {
+        Event event = MoreEvents.finalize(testSigner0, Nip1.createTextNote(testSigner0.getPublicKey(), "GM"));
+
+        // absent lists do not restrict the filter
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().build()), is(true));
+
+        // present but empty lists match no event (like go-nostr and nostr-tools)
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setIds(IdList.getDefaultInstance()).build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setAuthors(IdList.getDefaultInstance()).build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setKinds(KindList.getDefaultInstance()).build()), is(false));
+    }
+
+    @Test
     void itShouldNotMatchEvent0() {
         Event event0 = MoreEvents.finalize(testSigner0, Nip1.createTextNote(testSigner0.getPublicKey(), "GM0"));
         Event event1 = MoreEvents.finalize(testSigner1, Nip1.createTextNote(testSigner1.getPublicKey(), "GM1")
@@ -31,15 +46,15 @@ class MoreFiltersTest {
 
         // id
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addIds(event1.getId())
+                .setIds(IdList.newBuilder().addValues(event1.getId()))
                 .build()), is(false));
         // author
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addAuthors(event1.getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(event1.getPubkey()))
                 .build()), is(false));
         // kind
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addKinds(event0.getKind() + 1)
+                .setKinds(KindList.newBuilder().addValues(event0.getKind() + 1))
                 .build()), is(false));
         // until
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
@@ -64,8 +79,8 @@ class MoreFiltersTest {
                 .build()), is(false));
 
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addIds(event1.getId())
-                .addAuthors(event1.getPubkey())
+                .setIds(IdList.newBuilder().addValues(event1.getId()))
+                .setAuthors(IdList.newBuilder().addValues(event1.getPubkey()))
                 .setUntil(event0.getCreatedAt() - 1)
                 .setSince(event0.getCreatedAt() + 1)
                 .build()), is(false));
@@ -80,15 +95,15 @@ class MoreFiltersTest {
         assertThat(MoreFilters.matches(event0, Filter.newBuilder().build()), is(true));
         // id
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addIds(event0.getId())
+                .setIds(IdList.newBuilder().addValues(event0.getId()))
                 .build()), is(true));
         // author
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addAuthors(event0.getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()))
                 .build()), is(true));
         // kind
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addKinds(event0.getKind())
+                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
                 .build()), is(true));
         // until
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
@@ -118,18 +133,16 @@ class MoreFiltersTest {
                 .build()), is(true));
 
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addIds(event0.getId())
-                .addAuthors(event0.getPubkey())
+                .setIds(IdList.newBuilder().addValues(event0.getId()))
+                .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()))
                 .setUntil(event0.getCreatedAt() + 1)
                 .setSince(event0.getCreatedAt() - 1)
                 .build()), is(true));
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addIds(event0.getId())
-                .addIds(event1.getId())
+                .setIds(IdList.newBuilder().addValues(event0.getId()).addValues(event1.getId()))
                 .build()), is(true));
         assertThat(MoreFilters.matches(event0, Filter.newBuilder()
-                .addAuthors(event0.getPubkey())
-                .addAuthors(event1.getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()).addValues(event1.getPubkey()))
                 .build()), is(true));
     }
 
@@ -140,39 +153,39 @@ class MoreFiltersTest {
 
         assertThat(MoreFilters.matches(event0, List.of(
                 Filter.newBuilder()
-                        .addIds(event1.getId())
+                        .setIds(IdList.newBuilder().addValues(event1.getId()))
                         .build(),
                 Filter.newBuilder()
-                        .addIds(event0.getId())
+                        .setIds(IdList.newBuilder().addValues(event0.getId()))
                         .build())
         ), is(true));
         assertThat(MoreFilters.matches(event0, List.of(
                 Filter.newBuilder()
-                        .addAuthors(event1.getPubkey())
+                        .setAuthors(IdList.newBuilder().addValues(event1.getPubkey()))
                         .build(),
                 Filter.newBuilder()
-                        .addAuthors(event0.getPubkey())
+                        .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()))
                         .build())
         ), is(true));
         assertThat(MoreFilters.matches(event0, List.of(
                 Filter.newBuilder()
-                        .addIds(event1.getId())
+                        .setIds(IdList.newBuilder().addValues(event1.getId()))
                         .build(),
                 Filter.newBuilder()
-                        .addAuthors(event0.getPubkey())
+                        .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()))
                         .build())
         ), is(true));
         assertThat(MoreFilters.matches(event0, List.of(
                 Filter.newBuilder()
-                        .addIds(event1.getId())
+                        .setIds(IdList.newBuilder().addValues(event1.getId()))
                         .build(),
                 Filter.newBuilder()
-                        .addKinds(event0.getKind())
+                        .setKinds(KindList.newBuilder().addValues(event0.getKind()))
                         .build())
         ), is(true));
         assertThat(MoreFilters.matches(event0, List.of(
                 Filter.newBuilder()
-                        .addIds(event1.getId())
+                        .setIds(IdList.newBuilder().addValues(event1.getId()))
                         .build(),
                 Filter.newBuilder()
                         .setUntil(event0.getCreatedAt())
@@ -221,7 +234,7 @@ class MoreFiltersTest {
 
         assertThat(MoreFilters.matches(event, Filter.newBuilder().setSearch("bitcoin").build()), is(true));
         assertThat(MoreFilters.matches(event, List.of(Filter.newBuilder().setSearch("bitcoin").build())), is(true));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("GM").build()), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setKinds(KindList.newBuilder().addValues(0)).setSearch("GM").build()), is(false));
     }
 
     @Test
@@ -241,7 +254,7 @@ class MoreFiltersTest {
         // tokens containing a colon that are not NIP-50 extensions are search terms
         assertThat(matchesSearch(event, Filter.newBuilder().setSearch("https://example.org").build()), is(false));
         assertThat(matchesSearch(event, Filter.newBuilder().setSearch("nostr:npub1test").build()), is(false));
-        assertThat(matchesSearch(event, Filter.newBuilder().addKinds(0).setSearch("nostr").build()), is(false));
+        assertThat(matchesSearch(event, Filter.newBuilder().setKinds(KindList.newBuilder().addValues(0)).setSearch("nostr").build()), is(false));
     }
 
     @Test
@@ -265,7 +278,7 @@ class MoreFiltersTest {
         // only invoked for filters with a search query, after all other conditions have matched
         invocations.clear();
         assertThat(MoreFilters.matches(event, Filter.newBuilder().build(), stemming), is(true));
-        assertThat(MoreFilters.matches(event, Filter.newBuilder().addKinds(0).setSearch("think").build(), stemming), is(false));
+        assertThat(MoreFilters.matches(event, Filter.newBuilder().setKinds(KindList.newBuilder().addValues(0)).setSearch("think").build(), stemming), is(false));
         assertThat(MoreFilters.matches(event, Filter.newBuilder()
                 .addTags(TagFilter.newBuilder().setName("t").addValues("nostr").build())
                 .setSearch("think")

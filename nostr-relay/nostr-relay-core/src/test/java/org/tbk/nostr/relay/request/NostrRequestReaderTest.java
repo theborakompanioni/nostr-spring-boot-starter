@@ -42,9 +42,9 @@ class NostrRequestReaderTest {
         assertThat(request.getReq().getId(), is("sub"));
 
         Filter filter = request.getReq().getFilters(0);
-        assertThat(filter.getIdsList(), contains(ByteString.fromHex(HEX0)));
-        assertThat(filter.getAuthorsList(), contains(ByteString.fromHex(HEX1)));
-        assertThat(filter.getKindsList(), contains(1, 7));
+        assertThat(filter.getIds().getValuesList(), contains(ByteString.fromHex(HEX0)));
+        assertThat(filter.getAuthors().getValuesList(), contains(ByteString.fromHex(HEX1)));
+        assertThat(filter.getKinds().getValuesList(), contains(1, 7));
         assertThat(filter.getTagsList(), containsInAnyOrder(
                 TagFilter.newBuilder().setName("e").addValues(HEX0).build(),
                 TagFilter.newBuilder().setName("t").addValues("nostr").build()
@@ -108,7 +108,9 @@ class NostrRequestReaderTest {
 
     @Test
     void itShouldKeepLimitZero() {
-        assertThat(singleFilter("{\"limit\":0}").getLimit(), is(0));
+        Filter filter = singleFilter("{\"limit\":0}");
+        assertThat(filter.hasLimit(), is(true));
+        assertThat(filter.getLimit(), is(0));
     }
 
     @Test
@@ -116,8 +118,8 @@ class NostrRequestReaderTest {
         Request request = sut.read("[\"COUNT\",\"sub\",{\"kinds\":[1]},{\"limit\":5000}]");
         assertThat(request.getKindCase(), is(Request.KindCase.COUNT));
         assertThat(request.getCount().getFiltersList(), hasSize(2));
-        assertThat(request.getCount().getFilters(0).getLimit(), is(0));
-        assertThat(request.getCount().getFilters(1).getLimit(), is(0));
+        assertThat(request.getCount().getFilters(0).hasLimit(), is(false));
+        assertThat(request.getCount().getFilters(1).hasLimit(), is(false));
     }
 
     @ParameterizedTest
@@ -149,15 +151,15 @@ class NostrRequestReaderTest {
     @Test
     void itShouldDeduplicateValues() {
         Filter filter = singleFilter("{\"ids\":[\"%s\",\"%s\"],\"kinds\":[1,1],\"#t\":[\"a\",\"a\"]}".formatted(HEX0, HEX0));
-        assertThat(filter.getIdsList(), hasSize(1));
-        assertThat(filter.getKindsList(), contains(1));
+        assertThat(filter.getIds().getValuesList(), hasSize(1));
+        assertThat(filter.getKinds().getValuesList(), contains(1));
         assertThat(filter.getTags(0).getValuesList(), contains("a"));
     }
 
     @Test
     void itShouldIgnoreUnknownAttributes() {
         Filter filter = singleFilter("{\"kinds\":[1],\"#emoji\":[\"x\"],\"unknown\":true}");
-        assertThat(filter.getKindsList(), contains(1));
+        assertThat(filter.getKinds().getValuesList(), contains(1));
         assertThat(filter.getTagsList(), is(empty()));
     }
 
@@ -208,8 +210,8 @@ class NostrRequestReaderTest {
     @Test
     void itShouldTreatNullLikeAbsentAttributes() {
         Filter filter = singleFilter("{\"since\":null,\"until\":null,\"limit\":null}");
-        assertThat(filter.getSince(), is(0L));
-        assertThat(filter.getUntil(), is(0L));
+        assertThat(filter.hasSince(), is(false));
+        assertThat(filter.hasUntil(), is(false));
         assertThat("default limit", filter.getLimit(), is(100));
     }
 
@@ -219,7 +221,7 @@ class NostrRequestReaderTest {
         assertThat(filter.getSince(), is(0L));
         assertThat(filter.getUntil(), is(2000L));
         assertThat(filter.getLimit(), is(10));
-        assertThat(filter.getKindsList(), is(java.util.List.of(1)));
+        assertThat(filter.getKinds().getValuesList(), is(java.util.List.of(1)));
     }
 
     @Test
@@ -255,6 +257,17 @@ class NostrRequestReaderTest {
         InvalidRequestException e = invalid("[\"EVENT\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(HEX0));
         assertThat(e.getEventId().orElseThrow(), is(HEX0));
         assertThat(e.getType().orElseThrow(), is("EVENT"));
+    }
+
+    // e.g. empty tags or tag values that are not strings
+    @Test
+    void itShouldExposeEventIdOfEventsWithMalformedTags() {
+        for (String tags : java.util.List.of("[[]]", "[[\"t\",1]]", "[[\"t\",null]]", "[\"t\"]")) {
+            InvalidRequestException e = invalid(("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,"
+                                                 + "\"tags\":%s,\"content\":\"\",\"sig\":\"%s%s\"}]").formatted(HEX0, HEX1, tags, HEX0, HEX0));
+            assertThat(tags, e.getEventId().orElseThrow(), is(HEX0));
+            assertThat(tags, e.getMessage(), is("invalid: Cannot read event."));
+        }
     }
 
     @Test

@@ -597,10 +597,10 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addAllIds(events.stream()
+                                .setIds(IdList.newBuilder().addAllValues(events.stream()
                                         .map(Event::getId)
-                                        .toList())
-                                .addKinds(kind0)
+                                        .toList()))
+                                .setKinds(KindList.newBuilder().addValues(kind0))
                                 .build())
                         .build())
                 .collectList()
@@ -633,9 +633,9 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addAllIds(events.stream()
+                                .setIds(IdList.newBuilder().addAllValues(events.stream()
                                         .map(Event::getId)
-                                        .toList())
+                                        .toList()))
                                 .setSince(now.getEpochSecond())
                                 .build())
                         .build())
@@ -669,9 +669,9 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addAllIds(events.stream()
+                                .setIds(IdList.newBuilder().addAllValues(events.stream()
                                         .map(Event::getId)
-                                        .toList())
+                                        .toList()))
                                 .setUntil(now.getEpochSecond())
                                 .build())
                         .build())
@@ -699,9 +699,9 @@ class NostrRelaySpecTest {
         assertThat(oks.stream().filter(OkResponse::getSuccess).count(), is((long) events.size()));
 
         Filter eventsFilter = Filter.newBuilder()
-                .addAllIds(events.stream()
+                .setIds(IdList.newBuilder().addAllValues(events.stream()
                         .map(Event::getId)
-                        .toList())
+                        .toList()))
                 .build();
         List<Event> fetchedEventsAll = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
@@ -743,9 +743,9 @@ class NostrRelaySpecTest {
         assertThat(oks.stream().filter(OkResponse::getSuccess).count(), is((long) events.size()));
 
         Filter eventsFilter = Filter.newBuilder()
-                .addAllIds(events.stream()
+                .setIds(IdList.newBuilder().addAllValues(events.stream()
                         .map(Event::getId)
-                        .toList())
+                        .toList()))
                 .build();
 
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
@@ -778,9 +778,9 @@ class NostrRelaySpecTest {
         assertThat(oks.stream().filter(OkResponse::getSuccess).count(), is((long) events.size()));
 
         Filter.Builder eventsFilterBuilder = Filter.newBuilder()
-                .addAllIds(events.stream()
+                .setIds(IdList.newBuilder().addAllValues(events.stream()
                         .map(Event::getId)
-                        .toList());
+                        .toList()));
 
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
@@ -816,14 +816,14 @@ class NostrRelaySpecTest {
 
         // one filter matches event, others do not match... should return first event
         Filter matchingFilter = Filter.newBuilder()
-                .addIds(event0.getId())
+                .setIds(IdList.newBuilder().addValues(event0.getId()))
                 .build();
 
         Filter.Builder nonMatchingFilter0 = Filter.newBuilder(matchingFilter)
-                .addAuthors(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray()));
+                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray())));
 
         Filter.Builder nonMatchingFilter1 = Filter.newBuilder(matchingFilter)
-                .addAuthors(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray()))
+                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray())))
                 .addTags(TagFilter.newBuilder()
                         .setName(IndexedTag.e.name())
                         .addValues(EventId.of(event0.getId()).toHex())
@@ -900,8 +900,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -947,8 +947,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -992,8 +992,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -1037,8 +1037,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event1.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event1.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -1076,8 +1076,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -1128,8 +1128,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -1171,8 +1171,8 @@ class NostrRelaySpecTest {
         List<Event> fetchedEvents = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(event0.getKind())
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(event0.getKind()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .collectList()
@@ -1263,8 +1263,7 @@ class NostrRelaySpecTest {
         Optional<CountResult> countBefore = nostrTemplate.countEvents(CountRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addAuthors(ByteString.fromHex(signer0.getPublicKey().value.toHex()))
-                                .addAuthors(ByteString.fromHex(signer1.getPublicKey().value.toHex()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(signer0.getPublicKey().value.toHex())).addValues(ByteString.fromHex(signer1.getPublicKey().value.toHex())))
                                 .build())
                         .build())
                 .next()
@@ -1280,9 +1279,7 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), startsWith("""
-                Error while parsing message: No content to map due to end-of-input
-                """.replace("\n", "")));
+        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Invalid JSON"));
     }
 
     @Test
@@ -1292,7 +1289,7 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Cannot read the array length because \"array\" is null"));
+        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Expected message to be a JSON array"));
     }
 
     @Test
@@ -1302,7 +1299,7 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Could not parse passed arg"));
+        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Missing message type"));
     }
 
     @Test
@@ -1312,9 +1309,7 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), startsWith("""
-                Error while parsing message: Unrecognized token 'GM': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
-                """.replace("\n", "")));
+        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Invalid JSON"));
     }
 
     @Test
@@ -1333,7 +1328,7 @@ class NostrRelaySpecTest {
     }
 
     @Test
-    void itShouldDeclineInvalidMessage5UnknownProtoKind() {
+    void itShouldDeclineInvalidMessage5UnknownType() {
         Response response = nostrTemplate.publishPlainMono("""
                         [
                           "NOTICE",
@@ -1344,11 +1339,11 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), is("Error while parsing message: No enum constant org.tbk.nostr.proto.Request.KindCase.NOTICE"));
+        assertThat(response.getNotice().getMessage(), is("error: Cannot handle message of unknown type."));
     }
 
     @Test
-    void itShouldDeclineInvalidMessage6ProtoKindNotSet() {
+    void itShouldDeclineInvalidMessage6UnknownTypeKindNotSet() {
         Response response = nostrTemplate.publishPlainMono("""
                         [
                           "KIND_NOT_SET",
@@ -1359,7 +1354,7 @@ class NostrRelaySpecTest {
                 .orElseThrow();
 
         assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
-        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Kind not set"));
+        assertThat(response.getNotice().getMessage(), is("error: Cannot handle message of unknown type."));
     }
 
     /**
@@ -1405,7 +1400,7 @@ class NostrRelaySpecTest {
                         .setCount(CountRequest.newBuilder()
                                 .setId(subscriptionId)
                                 .addFilters(Filter.newBuilder()
-                                        .addAuthors(ByteString.fromHex(signer.getPublicKey().value.toHex()))
+                                        .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(signer.getPublicKey().value.toHex())))
                                         .build())
                                 .build())
                         .build())

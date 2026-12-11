@@ -90,7 +90,7 @@ final class NostrRelayFilterTestBase {
         assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(10).build()), contains(matching));
 
         // combined with authors (tags are queried differently in this case)
-        Filter filterWithAuthor = filter.toBuilder().addAuthors(matching.getPubkey()).build();
+        Filter filterWithAuthor = filter.toBuilder().setAuthors(IdList.newBuilder().addValues(matching.getPubkey())).build();
         assertThat(fetch(nostrTemplate, filterWithAuthor), contains(matching));
         assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(10).build()), contains(matching));
     }
@@ -125,7 +125,7 @@ final class NostrRelayFilterTestBase {
         assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(1).build()), contains(event1));
 
         // combined with authors (tags are queried differently in this case)
-        Filter filterWithAuthor = filter.toBuilder().addAuthors(event0.getPubkey()).build();
+        Filter filterWithAuthor = filter.toBuilder().setAuthors(IdList.newBuilder().addValues(event0.getPubkey())).build();
         assertThat(fetch(nostrTemplate, filterWithAuthor), contains(event1, event0));
         assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(2).build()), contains(event1, event0));
         assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(1).build()), contains(event1));
@@ -141,31 +141,28 @@ final class NostrRelayFilterTestBase {
         sendAll(nostrTemplate, List.of(event0, event1, event2));
 
         Filter byIds = Filter.newBuilder()
-                .addIds(event0.getId())
-                .addIds(event2.getId())
+                .setIds(IdList.newBuilder().addValues(event0.getId()).addValues(event2.getId()))
                 .build();
         assertThat(fetch(nostrTemplate, byIds), contains(event2, event0));
 
         Filter byAuthors = Filter.newBuilder()
-                .addAuthors(event0.getPubkey())
-                .addAuthors(event1.getPubkey())
+                .setAuthors(IdList.newBuilder().addValues(event0.getPubkey()).addValues(event1.getPubkey()))
                 .build();
         assertThat(fetch(nostrTemplate, byAuthors), contains(event2, event1, event0));
 
         Filter byAuthorsAndKinds = byAuthors.toBuilder()
-                .addKinds(42)
-                .addKinds(4242)
+                .setKinds(KindList.newBuilder().addValues(42).addValues(4242))
                 .build();
         assertThat(fetch(nostrTemplate, byAuthorsAndKinds), contains(event2));
 
         Filter byAuthorsAndKindsWithLimit = byAuthors.toBuilder()
-                .addKinds(1)
+                .setKinds(KindList.newBuilder().addValues(1))
                 .setLimit(1)
                 .build();
         assertThat(fetch(nostrTemplate, byAuthorsAndKindsWithLimit), contains(event1));
 
         Filter none = Filter.newBuilder()
-                .addIds(ByteString.fromHex(randomHex()))
+                .setIds(IdList.newBuilder().addValues(ByteString.fromHex(randomHex())))
                 .build();
         assertThat(fetch(nostrTemplate, none), is(empty()));
     }
@@ -207,7 +204,7 @@ final class NostrRelayFilterTestBase {
 
         List<Event> events = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
-                        .addFilters(Filter.newBuilder().addIds(older.getId()).build())
+                        .addFilters(Filter.newBuilder().setIds(IdList.newBuilder().addValues(older.getId())).build())
                         .addFilters(Filter.newBuilder().build())
                         .build())
                 .collectList()
@@ -242,7 +239,7 @@ final class NostrRelayFilterTestBase {
         sendAll(nostrTemplate, events);
 
         List<Event> newestFirst = events.reversed();
-        Filter byAuthor = Filter.newBuilder().addAuthors(events.getFirst().getPubkey()).build();
+        Filter byAuthor = Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(events.getFirst().getPubkey())).build();
 
         assertThat(fetch(nostrTemplate, byAuthor.toBuilder().setLimit(eventCount).build()), is(newestFirst));
         assertThat(fetch(nostrTemplate, byAuthor.toBuilder().setLimit(150).build()), is(newestFirst.subList(0, 150)));
@@ -252,7 +249,7 @@ final class NostrRelayFilterTestBase {
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(byAuthor.toBuilder().setLimit(120).build())
                         .addFilters(byAuthor.toBuilder().setUntil(1_000_000_000L + 99).setLimit(100).build())
-                        .addFilters(byAuthor.toBuilder().addKinds(1).setLimit(50).build())
+                        .addFilters(byAuthor.toBuilder().setKinds(KindList.newBuilder().addValues(1)).setLimit(50).build())
                         .build())
                 .collectList()
                 .blockOptional(Duration.ofSeconds(10))
@@ -269,7 +266,7 @@ final class NostrRelayFilterTestBase {
         Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM"));
         sendAll(nostrTemplate, List.of(event));
 
-        Filter byAuthor = Filter.newBuilder().addAuthors(event.getPubkey()).build();
+        Filter byAuthor = Filter.newBuilder().setAuthors(IdList.newBuilder().addValues(event.getPubkey())).build();
         for (long huge : List.of(253_402_300_800L /* year 10000 */, 9_224_286_393_600L /* year 294277 */,
                 Instant.MAX.getEpochSecond(), Long.MAX_VALUE)) {
             assertThat("until " + huge, fetch(nostrTemplate, byAuthor.toBuilder().setUntil(huge).build()), is(List.of(event)));

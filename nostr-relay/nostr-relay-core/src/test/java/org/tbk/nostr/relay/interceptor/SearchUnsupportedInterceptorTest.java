@@ -38,14 +38,14 @@ class SearchUnsupportedInterceptorTest {
 
     @Test
     void itShouldAllowFiltersWithoutSearch() {
-        assertThat(sut.preHandle(context(), req(Filter.newBuilder().addKinds(1).build())), is(true));
-        assertThat(sut.preHandle(context(), count(Filter.newBuilder().addKinds(1).build())), is(true));
+        assertThat(sut.preHandle(context(), req(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build())), is(true));
+        assertThat(sut.preHandle(context(), count(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build())), is(true));
         assertThat(responses, is(empty()));
     }
 
     @Test
     void itShouldRefuseReqWithSearch() {
-        Request request = req(Filter.newBuilder().addKinds(1).build(), Filter.newBuilder().setSearch("nostr").build());
+        Request request = req(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build(), Filter.newBuilder().setSearch("nostr").build());
 
         assertThat(sut.preHandle(context(), request), is(false));
 

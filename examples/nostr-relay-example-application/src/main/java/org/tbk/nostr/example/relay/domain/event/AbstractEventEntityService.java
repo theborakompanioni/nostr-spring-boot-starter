@@ -1,6 +1,5 @@
 package org.tbk.nostr.example.relay.domain.event;
 
-import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -42,8 +41,6 @@ abstract class AbstractEventEntityService implements EventEntityService {
     private final EventEntities events;
 
     private final EntityManager entityManager;
-
-    private static final Descriptors.FieldDescriptor limitFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER);
 
     private final int defaultLimit;
 
@@ -215,9 +212,9 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     @Override
     public long maxResultCount(Collection<Filter> filters) {
-        boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasField(limitFieldDescriptor));
+        boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasLimit());
         return (hasFilterWithoutLimit ? defaultLimit : 0) + filters.stream()
-                .filter(it -> it.hasField(limitFieldDescriptor))
+                .filter(Filter::hasLimit)
                 .mapToLong(Filter::getLimit)
                 .sum();
     }
@@ -234,7 +231,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
                               Function<T, EventEntityId> idFn,
                               Function<T, Instant> createdAtFn) {
         Map<Boolean, List<Filter>> filtersByHasLimit = filters.stream()
-                .collect(Collectors.partitioningBy(it -> it.hasField(limitFieldDescriptor)));
+                .collect(Collectors.partitioningBy(Filter::hasLimit));
         List<Filter> filtersWithoutLimit = filtersByHasLimit.get(false);
         List<Filter> filtersWithLimit = filtersByHasLimit.get(true);
 
@@ -250,6 +247,10 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
         // filters with limits must have their own queries (for the custom limit to be applied)
         for (Filter filter : filtersWithLimit) {
+            if (filter.getLimit() == 0) {
+                // no stored events (NIP-01)
+                continue;
+            }
             results.add(findLatest.apply(fromFilter(filter), filter.getLimit()));
         }
 

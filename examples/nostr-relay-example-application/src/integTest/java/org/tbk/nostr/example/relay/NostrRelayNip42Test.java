@@ -146,7 +146,7 @@ class NostrRelayNip42Test {
         List<Response> responses = nostrTemplate.fetch(ReqRequest.newBuilder()
                         .setId(subscriptionId)
                         .addFilters(Filter.newBuilder()
-                                .addKinds(Kinds.kindTextNote.getValue())
+                                .setKinds(KindList.newBuilder().addValues(Kinds.kindTextNote.getValue()))
                                 .build())
                         .build())
                 .bufferTimeout(2, Duration.ofSeconds(3))

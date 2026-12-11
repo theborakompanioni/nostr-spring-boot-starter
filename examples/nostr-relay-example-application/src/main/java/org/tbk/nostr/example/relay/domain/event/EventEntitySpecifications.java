@@ -1,7 +1,6 @@
 package org.tbk.nostr.example.relay.domain.event;
 
 import com.google.protobuf.ByteString;
-import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.ByteVector32;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.criteria.*;
@@ -65,15 +64,15 @@ public final class EventEntitySpecifications {
     }
 
     private static Specification<EventEntity> hasKindIn(Collection<Integer> kinds) {
-        return (root, cq, cb) -> root.get("kind").in(kinds);
+        return (root, cq, cb) -> kinds.isEmpty() ? cb.disjunction() : root.get("kind").in(kinds);
     }
 
     private static Specification<EventEntity> hasPubkeyIn(Collection<String> pubkeysHex) {
-        return (root, cq, cb) -> root.get("pubkey").in(pubkeysHex);
+        return (root, cq, cb) -> pubkeysHex.isEmpty() ? cb.disjunction() : root.get("pubkey").in(pubkeysHex);
     }
 
     static Specification<EventEntity> hasIdIn(Collection<String> idsHex) {
-        return (root, cq, cb) -> root.get("id").get("id").in(idsHex);
+        return (root, cq, cb) -> idsHex.isEmpty() ? cb.disjunction() : root.get("id").get("id").in(idsHex);
     }
 
     public static Specification<EventEntity> hasId(EventId eventId) {
@@ -205,22 +204,19 @@ public final class EventEntitySpecifications {
         };
     }
 
-    private static final Descriptors.FieldDescriptor untilFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.UNTIL_FIELD_NUMBER);
-    private static final Descriptors.FieldDescriptor sinceFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.SINCE_FIELD_NUMBER);
-
     public static Specification<EventEntity> fromFilter(Filter filter) {
-        Specification<EventEntity> idsSpecification = filter.getIdsCount() == 0 ? empty() : hasIdIn(filter.getIdsList().stream()
+        Specification<EventEntity> idsSpecification = !filter.hasIds() ? empty() : hasIdIn(filter.getIds().getValuesList().stream()
                 .map(it -> EventId.of(it.toByteArray()).toHex())
                 .toList());
 
-        Specification<EventEntity> authorsSpecification = filter.getAuthorsCount() == 0 ? empty() : hasPubkeyIn(filter.getAuthorsList().stream()
+        Specification<EventEntity> authorsSpecification = !filter.hasAuthors() ? empty() : hasPubkeyIn(filter.getAuthors().getValuesList().stream()
                 .map(it -> HexFormat.of().formatHex(it.toByteArray()))
                 .toList());
 
-        Specification<EventEntity> kindsSpecification = filter.getKindsCount() == 0 ? empty() : hasKindIn(filter.getKindsList());
+        Specification<EventEntity> kindsSpecification = !filter.hasKinds() ? empty() : hasKindIn(filter.getKinds().getValuesList());
 
         // if the filter already narrows down the result via a selective index, check the tags of the candidates only
-        boolean correlatedTagQueries = filter.getIdsCount() > 0 || filter.getAuthorsCount() > 0;
+        boolean correlatedTagQueries = filter.getIds().getValuesCount() > 0 || filter.getAuthors().getValuesCount() > 0;
 
         // NIP-01: "All conditions of a filter that are specified must match for an event for it to pass the filter."
         Specification<EventEntity> tagsSpecification = Specification.allOf(filter.getTagsList().stream()
@@ -228,14 +224,14 @@ public final class EventEntitySpecifications {
                 .toList());
 
         Specification<EventEntity> sinceSpecification = Optional.of(filter)
-                .filter(it -> it.hasField(sinceFieldDescriptor))
+                .filter(Filter::hasSince)
                 .map(Filter::getSince)
                 .map(EventEntitySpecifications::toInstant)
                 .map(EventEntitySpecifications::isCreatedAfterInclusive)
                 .orElseGet(EventEntitySpecifications::empty);
 
         Specification<EventEntity> untilSpecification = Optional.of(filter)
-                .filter(it -> it.hasField(untilFieldDescriptor))
+                .filter(Filter::hasUntil)
                 .map(Filter::getUntil)
                 .map(EventEntitySpecifications::toInstant)
                 .map(EventEntitySpecifications::isCreatedBeforeInclusive)
