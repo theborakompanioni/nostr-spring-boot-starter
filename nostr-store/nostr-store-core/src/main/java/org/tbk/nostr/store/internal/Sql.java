@@ -58,13 +58,18 @@ public final class Sql {
 
     public static final String EXPIRED = "SELECT seq FROM event WHERE expires_at <= ? LIMIT ?";
 
+    public static final String EXPIRED_EXCEPT_DELETIONS = "SELECT seq FROM event WHERE expires_at <= ? AND kind <> 5 LIMIT ?";
+
+    public static final String EVENT_BY_ADDRESS = "SELECT " + EVENT_COLUMNS + " FROM event WHERE pubkey = ? AND kind = ? AND d_key = ?";
+
     public static final String CREATED_BEFORE = "SELECT seq FROM event WHERE created_at < ? AND kind <> 5 ORDER BY created_at LIMIT ?";
 
     public static final String ORPHAN_TAGS = """
             SELECT t.tag_key, t.kind, t.created_at, t.seq FROM event_tag t
             WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.seq = t.seq) LIMIT ?""";
 
-    public static final String DELETE_ALL_TAGS = "DELETE FROM event_tag";
+    // keeps the entries that are not computed from tags (their keys start with a zero byte)
+    public static final String DELETE_ALL_TAGS = "DELETE FROM event_tag WHERE tag_key >= ?";
 
     public static final String EVENTS_AFTER_SEQ = "SELECT seq, kind, created_at, tags, d_key FROM event WHERE seq > ? ORDER BY seq LIMIT ?";
 

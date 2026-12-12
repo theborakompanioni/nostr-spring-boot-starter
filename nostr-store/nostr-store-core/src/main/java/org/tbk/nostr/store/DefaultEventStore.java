@@ -77,6 +77,16 @@ public class DefaultEventStore implements EventStore {
     }
 
     @Override
+    public int purgeExpired(long expiredBefore, int limit) {
+        return operations.purgeExpired(expiredBefore, limit);
+    }
+
+    @Override
+    public Optional<StoredEvent> findByAddress(byte[] pubkey, int kind, String identifier) {
+        return operations.findByAddress(pubkey, kind, identifier);
+    }
+
+    @Override
     public int deleteCreatedBefore(long createdAt, int limit) {
         return operations.deleteCreatedBefore(createdAt, limit);
     }

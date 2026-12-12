@@ -8,6 +8,9 @@ import java.util.function.LongSupplier;
  * @param maxLimit        the maximum number of events per filter (higher limits are clamped)
  * @param defaultLimit    the limit of filters without one
  * @param maxRanges       filters with more index ranges (e.g. authors × kinds) are refused
+ * @param deletionRequestsExpire whether an expired deletion request (kind 5) stops refusing its targets
+ * @param strictTieOrder   whether a limit keeps the lowest ids of the oldest second it returns (one more query),
+ *                         instead of the most recently stored events of that second
  * @param queryTimeoutMs  the deadline of a query in milliseconds, zero for none
  * @param clientMode      whether the relays an event has been seen on are recorded
  * @param vanishEnabled   whether kind 62 events are applied as requests to vanish (NIP-62)
@@ -22,6 +25,8 @@ public record StoreConfig(int maxLimit,
                           boolean clientMode,
                           boolean vanishEnabled,
                           boolean verifyId,
+                          boolean deletionRequestsExpire,
+                          boolean strictTieOrder,
                           int deleteChunkSize,
                           LongSupplier clock) {
 
@@ -46,6 +51,7 @@ public record StoreConfig(int maxLimit,
         return new Builder()
                 .maxLimit(maxLimit).defaultLimit(defaultLimit).maxRanges(maxRanges).queryTimeoutMs(queryTimeoutMs)
                 .clientMode(clientMode).vanishEnabled(vanishEnabled).verifyId(verifyId)
+                .deletionRequestsExpire(deletionRequestsExpire).strictTieOrder(strictTieOrder)
                 .deleteChunkSize(deleteChunkSize).clock(clock);
     }
 
@@ -62,6 +68,8 @@ public record StoreConfig(int maxLimit,
         private boolean clientMode;
         private boolean vanishEnabled = true;
         private boolean verifyId = true;
+        private boolean deletionRequestsExpire = true;
+        private boolean strictTieOrder;
         private int deleteChunkSize = 1_000;
         private LongSupplier clock = () -> System.currentTimeMillis() / 1_000;
 
@@ -113,9 +121,23 @@ public record StoreConfig(int maxLimit,
             return this;
         }
 
+        /**
+         * Whether a deletion request (kind 5) with an expiration stops refusing its targets once it has expired,
+         * and is purged like other events.
+         */
+        public Builder strictTieOrder(boolean strictTieOrder) {
+            this.strictTieOrder = strictTieOrder;
+            return this;
+        }
+
+        public Builder deletionRequestsExpire(boolean deletionRequestsExpire) {
+            this.deletionRequestsExpire = deletionRequestsExpire;
+            return this;
+        }
+
         public StoreConfig build() {
             return new StoreConfig(maxLimit, defaultLimit != null ? defaultLimit : maxLimit, maxRanges, queryTimeoutMs,
-                    clientMode, vanishEnabled, verifyId, deleteChunkSize, clock);
+                    clientMode, vanishEnabled, verifyId, deletionRequestsExpire, strictTieOrder, deleteChunkSize, clock);
         }
     }
 }

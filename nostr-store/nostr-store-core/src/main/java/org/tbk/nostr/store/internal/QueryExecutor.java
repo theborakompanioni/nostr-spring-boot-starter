@@ -64,9 +64,29 @@ final class QueryExecutor {
             case QueryPlan.Ids ids -> byIds(c, ids, now).stream().limit(ids.limit()).toList();
             case QueryPlan.Ranges ranges -> {
                 RangeQuery query = rangeQuery(c, ranges, now, deadline);
-                yield query == null ? List.of() : dialect.selectRanges(c, query);
+                if (query == null) {
+                    yield List.of();
+                }
+                List<StoredEvent> events = dialect.selectRanges(c, query);
+                yield config.strictTieOrder() && events.size() >= query.limit() ? cutByTieOrder(c, query, events) : events;
             }
         };
+    }
+
+    /**
+     * Reads the oldest second of a full result again, and keeps its lowest ids.
+     */
+    private List<StoredEvent> cutByTieOrder(StoreConnection c, RangeQuery query, List<StoredEvent> events) {
+        long boundary = events.stream().mapToLong(StoredEvent::createdAt).min().orElseThrow();
+        RangeQuery boundaryQuery = new RangeQuery(query.driver(), query.ranges(), boundary, boundary,
+                Math.max(query.limit(), config.maxLimit()), query.tagProbes(), query.authors(), query.now(), query.deadlineNanos());
+
+        Map<Long, StoredEvent> result = new LinkedHashMap<>();
+        events.stream().filter(it -> it.createdAt() > boundary).forEach(it -> result.put(it.seq(), it));
+        dialect.selectRanges(c, boundaryQuery).stream()
+                .sorted(NIP01_ORDER)
+                .forEach(it -> result.putIfAbsent(it.seq(), it));
+        return result.values().stream().limit(query.limit()).toList();
     }
 
     private List<StoredEvent> byIds(StoreConnection c, QueryPlan.Ids plan, long now) {

@@ -51,7 +51,9 @@ public class NostrStoreAutoConfiguration {
         StoreConfig.Builder config = StoreConfig.builder()
                 .clientMode(properties.clientMode())
                 .vanishEnabled(properties.vanishEnabled())
-                .verifyId(properties.verifyId());
+                .verifyId(properties.verifyId())
+                .deletionRequestsExpire(properties.deletionRequestsExpire())
+                .strictTieOrder(properties.strictTieOrder());
         if (properties.maxLimit() != null) {
             config.maxLimit(properties.maxLimit());
         }

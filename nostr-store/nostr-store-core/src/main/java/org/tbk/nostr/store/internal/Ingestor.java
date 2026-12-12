@@ -106,7 +106,7 @@ final class Ingestor {
             recordRelay(c, seq, relayId, now);
         }
         if (e.kind() == Kinds.DELETION) {
-            applyDeletion(c, e);
+            applyDeletion(c, e, seq);
         }
 
         outcome.seqs.add(seq);
@@ -232,7 +232,9 @@ final class Ingestor {
      * Returns whether a deletion request refuses the event: one of the author referencing its id, or - for
      * replaceable and addressable events - its address, if the request is not older than the event.
      */
-    boolean isDeleted(StoreConnection c, PreparedEvent e, long now) {
+    boolean isDeleted(StoreConnection c, PreparedEvent e, long time) {
+        // an expiration of -1 is before any other
+        long now = config.deletionRequestsExpire() ? time : -1;
         byte[] idKey = TagKeys.tagKey('e', Hex.encode(e.id()));
         List<byte[]> requesters = new ArrayList<>();
         requesters.add(e.pubkey());
@@ -250,9 +252,15 @@ final class Ingestor {
                 select.reset();
             }
         }
-        for (String coordinate : coordinates(e)) {
+        List<byte[]> addressKeys = new ArrayList<>();
+        List<String> coordinates = coordinates(e);
+        coordinates.forEach(it -> addressKeys.add(TagKeys.tagKey('a', it)));
+        if (!coordinates.isEmpty()) {
+            addressKeys.add(deletedVersionKey(coordinates.getLast()));
+        }
+        for (byte[] addressKey : addressKeys) {
             StoreStatement select = c.prepare(Sql.TOMBSTONE_BY_ADDRESS)
-                    .bindBytes(1, TagKeys.tagKey('a', coordinate))
+                    .bindBytes(1, addressKey)
                     .bindLong(2, e.createdAt())
                     .bindBytes(3, e.pubkey())
                     .bindLong(4, now);
@@ -289,7 +297,19 @@ final class Ingestor {
         return List.of();
     }
 
-    private void applyDeletion(StoreConnection c, PreparedEvent request) {
+    /**
+     * The key of the index entry a deletion request gets when it deletes the current version of an address by id:
+     * the entry carries the {@code created_at} of that version, so that older versions are refused like the
+     * deleted one. The zero byte keeps it apart from the keys of tags.
+     */
+    static byte[] deletedVersionKey(String coordinate) {
+        byte[] tagKey = TagKeys.tagKey('a', coordinate);
+        byte[] key = new byte[tagKey.length + 1];
+        System.arraycopy(tagKey, 0, key, 1, tagKey.length);
+        return key;
+    }
+
+    private void applyDeletion(StoreConnection c, PreparedEvent request, long requestSeq) {
         String signer = Hex.encode(request.pubkey());
         Set<String> ids = new LinkedHashSet<>();
         Set<String> addresses = new LinkedHashSet<>();
@@ -306,7 +326,7 @@ final class Ingestor {
         for (String hex : ids) {
             byte[] id = Hex.decodeOrNull(hex, 32);
             if (id != null) {
-                deleteTarget(c, id, request.pubkey(), signer);
+                deleteTarget(c, id, request.pubkey(), signer, requestSeq);
             }
         }
         for (String address : addresses) {
@@ -314,7 +334,7 @@ final class Ingestor {
         }
     }
 
-    private void deleteTarget(StoreConnection c, byte[] id, byte[] signer, String signerHex) {
+    private void deleteTarget(StoreConnection c, byte[] id, byte[] signer, String signerHex, long requestSeq) {
         long seq;
         byte[] pubkey;
         int kind;
@@ -339,7 +359,20 @@ final class Ingestor {
         boolean wrapOfSigner = !own && kind == Kinds.GIFT_WRAP
                                && tagExists(c, TagKeys.tagKey('p', signerHex), kind, createdAt, seq);
         if (own || wrapOfSigner) {
-            deleteEvent(c, seq);
+            String tags = deleteEventReturningTags(c, seq);
+            if (own && tags != null && Kinds.hasAddress(kind)) {
+                String d = "";
+                if (Kinds.isAddressable(kind)) {
+                    for (TagValue tag : EventCodec.parseTags(tags)) {
+                        if ("d".equals(tag.getName())) {
+                            d = tag.getValuesCount() > 0 ? tag.getValues(0) : "";
+                            break;
+                        }
+                    }
+                }
+                byte[] key = deletedVersionKey(kind + ":" + signerHex + ":" + d);
+                dialect.insertTags(c, List.of(key), Kinds.DELETION, createdAt, requestSeq);
+            }
         }
     }
 
@@ -423,13 +456,20 @@ final class Ingestor {
      * Deletes an event and its index entries, which are computed from its tags.
      */
     boolean deleteEvent(StoreConnection c, long seq) {
+        return deleteEventReturningTags(c, seq) != null;
+    }
+
+    /**
+     * @return the tags of the deleted event, {@code null} if there was none
+     */
+    private String deleteEventReturningTags(StoreConnection c, long seq) {
         int kind;
         long createdAt;
         String tags;
         StoreStatement delete = c.prepare(Sql.DELETE_EVENT).bindLong(1, seq);
         try {
             if (!delete.step()) {
-                return false;
+                return null;
             }
             kind = (int) delete.getLong(1);
             createdAt = delete.getLong(2);
@@ -446,7 +486,7 @@ final class Ingestor {
                 relays.reset();
             }
         }
-        return true;
+        return tags;
     }
 
     // --- client mode

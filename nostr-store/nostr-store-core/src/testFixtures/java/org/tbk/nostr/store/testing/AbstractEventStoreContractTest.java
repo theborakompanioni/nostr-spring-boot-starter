@@ -14,6 +14,7 @@ import org.tbk.nostr.store.UnsupportedFilterException;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -304,6 +305,81 @@ public abstract class AbstractEventStoreContractTest {
         store.ingest(event(author, 5, NOW - 10, "", tag("a", "30023:" + hex(author) + ":a")));
 
         assertThat(store.findById(current.getId().toByteArray())).isPresent();
+    }
+
+    @Test
+    void itShouldRefuseOlderVersionsOfAVersionDeletedById() {
+        EventStore store = open();
+        byte[] author = pubkey();
+        Event v1 = event(author, 30_023, NOW - 30, "v1", tag("d", "a"));
+        Event v2 = event(author, 30_023, NOW - 20, "v2", tag("d", "a"));
+        Event otherAddress = event(author, 30_023, NOW - 30, "other", tag("d", "b"));
+        Event profile1 = event(author, 0, NOW - 30, "profile 1");
+        Event profile2 = event(author, 0, NOW - 20, "profile 2");
+        store.ingestAll(List.of(v1, v2, profile1, profile2));
+
+        Event deletion = event(author, 5, NOW - 25, "", tag("e", idHex(v2)), tag("e", idHex(profile2)));
+        assertThat(store.ingest(deletion).status()).isEqualTo(Status.STORED);
+
+        // the replaced versions must not come back
+        assertThat(store.ingest(v2).status()).isEqualTo(Status.DELETED);
+        assertThat(store.ingest(v1).status()).isEqualTo(Status.DELETED);
+        assertThat(store.ingest(profile1).status()).isEqualTo(Status.DELETED);
+        assertThat(store.ingest(otherAddress).status()).isEqualTo(Status.STORED);
+        // tag filters do not see the entry that remembers the deleted version
+        assertThat(queryIds(store, filter().addTags(tagFilter("a", "30023:" + hex(author) + ":a")))).isEmpty();
+        assertThat(store.count(List.of(filter().setKinds(kinds(5)).build())).count()).isEqualTo(1);
+
+        // it survives a rebuild of the index, and newer versions are accepted
+        store.rebuildTagIndex();
+        assertThat(store.removeOrphanTagRows(100)).isZero();
+        assertThat(store.ingest(v1).status()).isEqualTo(Status.DELETED);
+        Event v3 = event(author, 30_023, NOW - 19, "v3", tag("d", "a"));
+        assertThat(store.ingest(v3).status()).isEqualTo(Status.STORED);
+        assertThat(store.findByAddress(author, 30_023, "a").map(it -> hex(it.id()))).contains(idHex(v3));
+        assertThat(store.findByAddress(author, 30_023, "missing")).isEmpty();
+        assertThat(store.findByAddress(author, 0, "ignored")).isEmpty();
+    }
+
+    @Test
+    void itShouldLetDeletionRequestsExpireUnlessToldOtherwise() {
+        for (boolean expire : new boolean[]{true, false}) {
+            clock.set(NOW);
+            EventStore store = open(config().deletionRequestsExpire(expire).build());
+            byte[] author = pubkey();
+            Event note = event(author, 1, NOW - 10, "note");
+            Event deletion = event(author, 5, NOW, "", tag("e", idHex(note)), tag("expiration", Long.toString(NOW + 5)));
+            store.ingestAll(List.of(note, deletion));
+            assertThat(store.ingest(note).status()).isEqualTo(Status.DELETED);
+
+            clock.set(NOW + 10);
+            assertThat(queryIds(store, filter().setKinds(kinds(5)))).isEmpty();
+            assertThat(store.purgeExpired(NOW, 100)).isZero();
+            assertThat(store.purgeExpired(100)).isEqualTo(expire ? 1 : 0);
+            assertThat(store.ingest(note).status()).isEqualTo(expire ? Status.STORED : Status.DELETED);
+            store.close();
+        }
+    }
+
+    @Test
+    void itShouldKeepTheLowestIdsAtTheLimitIfToldSo() {
+        EventStore store = open(config().strictTieOrder(true).build());
+        byte[] author = pubkey();
+        List<Event> events = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            events.add(event(author, 1, NOW - i / 6, "note " + i, tag("t", "tie"), tag("t", "other")));
+        }
+        store.ingestAll(events);
+        List<String> expected = events.stream()
+                .sorted(Comparator.comparingLong(Event::getCreatedAt).reversed().thenComparing(it -> idHex(it)))
+                .map(it -> idHex(it))
+                .toList();
+
+        for (int limit = 1; limit <= 12; limit++) {
+            assertThat(queryIds(store, filter().setAuthors(ids(author)).setLimit(limit))).isEqualTo(expected.subList(0, limit));
+            assertThat(queryIds(store, filter().addTags(tagFilter("t", "tie", "other")).setLimit(limit))).isEqualTo(expected.subList(0, limit));
+            assertThat(queryIds(store, filter().setLimit(limit).setSince(NOW - 1))).isEqualTo(expected.subList(0, limit));
+        }
     }
 
     @Test

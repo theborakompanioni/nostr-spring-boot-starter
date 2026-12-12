@@ -11,6 +11,7 @@ import org.tbk.nostr.store.StoreConfig;
 import org.tbk.nostr.store.StoreListener;
 import org.tbk.nostr.store.StoredEvent;
 import org.tbk.nostr.store.codec.EventCodec;
+import org.tbk.nostr.store.codec.TagKeys;
 import org.tbk.nostr.store.codec.InvalidEventException;
 import org.tbk.nostr.store.codec.Kinds;
 import org.tbk.nostr.store.codec.PreparedEvent;
@@ -162,8 +163,12 @@ public final class StoreOperations {
     }
 
     public int purgeExpired(int limit) {
-        long now = config.now();
-        return deleteInChunks(limit, (c, chunk) -> c.prepare(Sql.EXPIRED).bindLong(1, now).bindLong(2, chunk));
+        return purgeExpired(config.now(), limit);
+    }
+
+    public int purgeExpired(long expiredBefore, int limit) {
+        String sql = config.deletionRequestsExpire() ? Sql.EXPIRED : Sql.EXPIRED_EXCEPT_DELETIONS;
+        return deleteInChunks(limit, (c, chunk) -> c.prepare(sql).bindLong(1, expiredBefore).bindLong(2, chunk));
     }
 
     public int deleteCreatedBefore(long createdAt, int limit) {
@@ -265,7 +270,12 @@ public final class StoreOperations {
      */
     public long rebuildTagIndex() {
         connections.write(c -> {
-            c.execute(Sql.DELETE_ALL_TAGS);
+            StoreStatement delete = c.prepare(Sql.DELETE_ALL_TAGS).bindBytes(1, new byte[]{1});
+            try {
+                delete.execute();
+            } finally {
+                delete.reset();
+            }
             return null;
         });
 
@@ -327,6 +337,19 @@ public final class StoreOperations {
         long now = config.now();
         return connections.read(c -> {
             StoreStatement select = c.prepare(Sql.EVENT_BY_ID).bindBytes(1, id);
+            try {
+                return select.step() ? Optional.of(Rows.event(select)) : Optional.<StoredEvent>empty();
+            } finally {
+                select.reset();
+            }
+        }).filter(it -> !it.isExpired(now));
+    }
+
+    public Optional<StoredEvent> findByAddress(byte[] pubkey, int kind, String identifier) {
+        long now = config.now();
+        byte[] dKey = TagKeys.valueKey(Kinds.isAddressable(kind) ? identifier : "");
+        return connections.read(c -> {
+            StoreStatement select = c.prepare(Sql.EVENT_BY_ADDRESS).bindBytes(1, pubkey).bindLong(2, kind).bindBytes(3, dKey);
             try {
                 return select.step() ? Optional.of(Rows.event(select)) : Optional.<StoredEvent>empty();
             } finally {

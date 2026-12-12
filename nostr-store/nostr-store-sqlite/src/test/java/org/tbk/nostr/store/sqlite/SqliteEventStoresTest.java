@@ -60,6 +60,18 @@ class SqliteEventStoresTest {
     }
 
     @Test
+    void itShouldUseReaderPoolForFileDatabasesOnly() {
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite:relay.db?journal_mode=WAL")).isTrue();
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite:/var/lib/relay/relay.db")).isTrue();
+        // in-memory databases are not shared between connections
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite::memory:")).isFalse();
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite:")).isFalse();
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite:?journal_mode=WAL")).isFalse();
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:sqlite:file:test?mode=memory")).isFalse();
+        assertThat(SqliteDataSources.isFileDatabase("jdbc:postgresql://localhost:5432/relay")).isFalse();
+    }
+
+    @Test
     void itShouldRequireWalModeForTheReaderPool() {
         String url = "jdbc:sqlite:" + directory.resolve("delete.db") + "?journal_mode=DELETE";
         assertThatThrownBy(() -> SqliteEventStores.open(url, CONFIG, 2, true)).isInstanceOf(IllegalStateException.class)

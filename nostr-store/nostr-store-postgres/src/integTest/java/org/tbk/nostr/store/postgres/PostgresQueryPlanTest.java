@@ -228,6 +228,7 @@ class PostgresQueryPlanTest {
     @Test
     void itShouldFindWhatMaintenanceDeletesByIndex() throws SQLException {
         assertThat(explain(Sql.EXPIRED, NOW, 1_000)).contains("using event_expiry on event");
+        assertThat(explain(Sql.EXPIRED_EXCEPT_DELETIONS, NOW, 1_000)).contains("using event_expiry on event");
         assertThat(explain(Sql.CREATED_BEFORE, NOW - 100_000, 1_000)).contains("Index Scan using event_time on event").doesNotContain("Sort");
         assertThat(explain(Sql.VANISH_AUTHOR_EVENTS, AUTHORS.getFirst(), NOW, 1_000)).contains("using event_author on event");
         assertThat(explain(Sql.VANISH_GIFT_WRAPS, TagKeys.tagKey('p', TestEvents.hex(AUTHORS.getFirst())), 1_000))

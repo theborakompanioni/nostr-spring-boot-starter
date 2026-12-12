@@ -52,6 +52,13 @@ public interface EventStore extends AutoCloseable {
     Optional<StoredEvent> findById(byte[] id);
 
     /**
+     * Returns the current version of a replaceable or addressable event.
+     *
+     * @param identifier the value of the {@code d} tag, ignored for replaceable kinds
+     */
+    Optional<StoredEvent> findByAddress(byte[] pubkey, int kind, String identifier);
+
+    /**
      * Returns whether the event would be refused because of a deletion request (NIP-09).
      */
     boolean isDeleted(Event event);
@@ -74,6 +81,13 @@ public interface EventStore extends AutoCloseable {
      * @return the number of deleted events
      */
     int purgeExpired(int limit);
+
+    /**
+     * Deletes at most {@code limit} events that expired at or before the given time.
+     *
+     * @return the number of deleted events
+     */
+    int purgeExpired(long expiredBefore, int limit);
 
     /**
      * Deletes at most {@code limit} events created before the given time, oldest first. Deletion requests (kind 5)

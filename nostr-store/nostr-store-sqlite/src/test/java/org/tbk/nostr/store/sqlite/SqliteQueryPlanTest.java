@@ -108,6 +108,7 @@ class SqliteQueryPlanTest {
     @Test
     void itShouldFindWhatMaintenanceDeletesByIndex() throws SQLException {
         assertPlan(Sql.EXPIRED, "SEARCH event USING COVERING INDEX event_expiry (expires_at<?)");
+        assertPlan(Sql.EXPIRED_EXCEPT_DELETIONS, "SEARCH event USING INDEX event_expiry (expires_at<?)");
         assertPlan(Sql.CREATED_BEFORE, "SEARCH event USING INDEX event_time (created_at<?)");
         assertPlan(Sql.VANISH_AUTHOR_EVENTS, "SEARCH event USING COVERING INDEX event_author (pubkey=?)");
         assertPlan(Sql.VANISH_GIFT_WRAPS, "SEARCH event_tag USING PRIMARY KEY (tag_key=? AND kind=?)");

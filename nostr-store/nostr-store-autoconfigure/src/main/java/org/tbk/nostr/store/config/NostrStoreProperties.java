@@ -13,6 +13,8 @@ import java.time.Duration;
  * @param clientMode       whether the relays an event has been seen on are recorded
  * @param vanishEnabled    whether requests to vanish (kind 62) are applied
  * @param verifyId         whether the id of an event is checked before it is stored
+ * @param deletionRequestsExpire whether an expired deletion request (kind 5) stops refusing its targets
+ * @param strictTieOrder   whether a limit keeps the lowest ids of the oldest second it returns
  * @param maxLimit         the most events a filter returns
  * @param defaultLimit     the events a filter without limit returns ({@code maxLimit} if not set)
  * @param maxRanges        the most index ranges a filter may need: broader filters are refused
@@ -27,6 +29,8 @@ public record NostrStoreProperties(Boolean enabled,
                                    Boolean clientMode,
                                    Boolean vanishEnabled,
                                    Boolean verifyId,
+                                   Boolean deletionRequestsExpire,
+                                   Boolean strictTieOrder,
                                    Integer maxLimit,
                                    Integer defaultLimit,
                                    Integer maxRanges,
@@ -64,6 +68,8 @@ public record NostrStoreProperties(Boolean enabled,
         clientMode = clientMode != null && clientMode;
         vanishEnabled = vanishEnabled == null || vanishEnabled;
         verifyId = verifyId == null || verifyId;
+        deletionRequestsExpire = deletionRequestsExpire == null || deletionRequestsExpire;
+        strictTieOrder = strictTieOrder != null && strictTieOrder;
         sqlite = sqlite == null ? new Sqlite(null) : sqlite;
         postgres = postgres == null ? new Postgres(null, null) : postgres;
     }
