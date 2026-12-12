@@ -134,9 +134,6 @@ public final class StoreOperations {
                 results[positions.get(i)] = IngestResult.of(Status.FAILED, e.getMessage());
             }
         }
-        if (!outcome.seqs.isEmpty()) {
-            dialect.afterStore(c, outcome.seqs);
-        }
         return outcome;
     }
 

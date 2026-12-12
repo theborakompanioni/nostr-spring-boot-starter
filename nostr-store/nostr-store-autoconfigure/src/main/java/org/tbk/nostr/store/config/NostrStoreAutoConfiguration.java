@@ -103,7 +103,7 @@ public class NostrStoreAutoConfiguration {
                     return;
                 }
                 StoreDialect dialect = switch (StoreDatabaseType.fromUrl(dataSource.determineUrl())) {
-                    case POSTGRES -> new PostgresDialect(null);
+                    case POSTGRES -> new PostgresDialect();
                     case SQLITE -> new SqliteDialect();
                 };
                 JavaMigration[] existing = configuration.getJavaMigrations();

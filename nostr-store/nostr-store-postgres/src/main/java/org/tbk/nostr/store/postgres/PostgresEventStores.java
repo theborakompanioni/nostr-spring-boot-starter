@@ -54,16 +54,17 @@ public final class PostgresEventStores {
     public static PostgresEventStore open(DataSource dataSource, Callable<Connection> listenerConnections,
                                           StoreConfig config, PostgresStoreSettings settings, Runnable onClose) {
         String instanceId = settings.liveDelivery() ? newInstanceId() : null;
-        return new PostgresEventStore(new PostgresDialect(instanceId),
+        return new PostgresEventStore(new PostgresDialect(),
                 new PostgresConnectionSource(dataSource, settings.queryTimeoutSeconds(), onClose),
                 config,
+                !settings.liveDelivery() ? null : new PostgresNotifier(dataSource, instanceId),
                 !settings.liveDelivery() ? null : consumer -> new PostgresLiveDelivery(listenerConnections, instanceId,
                         settings.catchUpWindow(), settings.reconnectDelayMs(), config.clock(), consumer));
     }
 
     public static void createSchemaIfMissing(DataSource dataSource, boolean clientMode) {
         try (Connection connection = dataSource.getConnection()) {
-            JdbcSchema.createIfMissing(connection, new PostgresDialect(null), clientMode);
+            JdbcSchema.createIfMissing(connection, new PostgresDialect(), clientMode);
         } catch (SQLException e) {
             throw new StoreException("Could not create the schema: " + e.getMessage(), e);
         }

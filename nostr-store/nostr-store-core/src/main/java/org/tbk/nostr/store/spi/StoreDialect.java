@@ -45,10 +45,4 @@ public interface StoreDialect {
     void insertTags(StoreConnection connection, List<byte[]> tagKeys, int kind, long createdAt, long seq);
 
     void deleteTags(StoreConnection connection, List<byte[]> tagKeys, int kind, long createdAt, long seq);
-
-    /**
-     * Called at the end of a transaction that stored events, e.g. to notify other processes.
-     */
-    default void afterStore(StoreConnection connection, List<Long> seqs) {
-    }
 }

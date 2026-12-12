@@ -14,7 +14,6 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
-import java.util.function.BiConsumer;
 
 /**
  * Postgres answers a set of ranges with one statement: a lateral subquery per range, a top-N sort over their
@@ -23,8 +22,6 @@ import java.util.function.BiConsumer;
 public final class PostgresDialect implements StoreDialect {
     public static final String CHANNEL = "nostr_event";
 
-    // a notification payload must be shorter than 8000 bytes
-    private static final int MAX_PAYLOAD_LENGTH = 7_900;
 
     private static final String KEY_KIND_RANGES = "unnest(?::bytea[], ?::int[]) AS r(key, kind)";
     private static final String KIND_RANGES = "unnest(?::int[]) AS r(kind)";
@@ -45,16 +42,6 @@ public final class PostgresDialect implements StoreDialect {
     private static final String SELECT_BY_IDS = "SELECT " + Sql.EVENT_COLUMNS + " FROM event WHERE id = ANY(?::bytea[])";
 
     private static final String LOCK = "SELECT pg_advisory_xact_lock(?)";
-    private static final String NOTIFY = "SELECT pg_notify('" + CHANNEL + "', ?)";
-
-    private final String instanceId;
-
-    /**
-     * @param instanceId identifies this process in notifications to other processes, {@code null} to send none
-     */
-    public PostgresDialect(String instanceId) {
-        this.instanceId = instanceId;
-    }
 
     @Override
     public List<String> schema(boolean clientMode) {
@@ -261,48 +248,6 @@ public final class PostgresDialect implements StoreDialect {
             delete.execute();
         } finally {
             delete.reset();
-        }
-    }
-
-    /**
-     * Tells the other processes which events have been stored. Postgres delivers the notification on commit.
-     */
-    @Override
-    public void afterStore(StoreConnection c, List<Long> seqs) {
-        if (instanceId == null) {
-            return;
-        }
-        StoreStatement notify = c.prepare(NOTIFY);
-        payloads(instanceId, seqs, (payload, ignored) -> {
-            notify.bindText(1, payload);
-            try {
-                notify.step();
-            } finally {
-                notify.reset();
-            }
-        });
-    }
-
-    /**
-     * Payloads are {@code <instance>:<seq>,<seq>,...}, split if too long.
-     */
-    static void payloads(String instanceId, List<Long> seqs, BiConsumer<String, Integer> consumer) {
-        StringBuilder payload = new StringBuilder(instanceId).append(':');
-        int count = 0;
-        for (long seq : seqs) {
-            String value = Long.toString(seq);
-            if (count > 0 && payload.length() + value.length() + 1 > MAX_PAYLOAD_LENGTH) {
-                consumer.accept(payload.toString(), count);
-                payload.setLength(instanceId.length() + 1);
-                count = 0;
-            }
-            if (count++ > 0) {
-                payload.append(',');
-            }
-            payload.append(value);
-        }
-        if (count > 0) {
-            consumer.accept(payload.toString(), count);
         }
     }
 }

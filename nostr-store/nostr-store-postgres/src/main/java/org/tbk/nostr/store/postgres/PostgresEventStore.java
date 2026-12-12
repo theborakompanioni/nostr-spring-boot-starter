@@ -9,15 +9,18 @@ import org.tbk.nostr.store.spi.ConnectionSource;
  */
 public final class PostgresEventStore extends DefaultEventStore {
     private final PostgresLiveDelivery liveDelivery;
+    private final PostgresNotifier notifier;
 
     PostgresEventStore(PostgresDialect dialect, ConnectionSource connections, StoreConfig config,
-                       PostgresLiveDeliveryFactory liveDeliveryFactory) {
+                       PostgresNotifier notifier, PostgresLiveDeliveryFactory liveDeliveryFactory) {
         super(dialect, connections, config);
+        this.notifier = notifier;
         this.liveDelivery = liveDeliveryFactory == null ? null : liveDeliveryFactory.create(this::publishRemote);
         if (liveDelivery != null) {
             addListener((event, local) -> {
                 if (local && event.seq() >= 0) {
                     liveDelivery.markLocal(event.seq());
+                    notifier.stored(event.seq());
                 }
             });
             liveDelivery.start();
@@ -40,6 +43,9 @@ public final class PostgresEventStore extends DefaultEventStore {
     public void close() {
         if (liveDelivery != null) {
             liveDelivery.close();
+        }
+        if (notifier != null) {
+            notifier.close();
         }
         super.close();
     }
