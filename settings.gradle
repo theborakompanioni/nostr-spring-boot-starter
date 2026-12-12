@@ -61,6 +61,7 @@ include 'nostr-store:nostr-store-postgres'
 include 'nostr-store:nostr-store-sqlite'
 include 'nostr-store:nostr-store-autoconfigure'
 include 'nostr-store:nostr-store-starter'
+include 'nostr-store:nostr-store-benchmark'
 
 include 'nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-core'
 include 'nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-autoconfigure'
