@@ -1236,7 +1236,7 @@ class NostrRelaySpecTest {
         assertThat(response.getKindCase(), is(Response.KindCase.OK));
         assertThat(response.getOk().getEventId(), is(ByteString.fromHex("0cd5d30f035482835ffaeb8bb6ac0b77f0d3cafd310f2067323027715ed61f6f")));
         assertThat(response.getOk().getSuccess(), is(false));
-        assertThat(response.getOk().getMessage(), is("invalid: Cannot read event."));
+        assertThat(response.getOk().getMessage(), is("invalid: Expected 'tags[0][1]' to be a string"));
     }
 
     @Test
@@ -1459,6 +1459,20 @@ class NostrRelaySpecTest {
         assertThat(responses, hasSize(2));
         assertThat(responses.getFirst().getEvent().getEvent(), is(event));
         assertThat(responses.getLast().getKindCase(), is(Response.KindCase.EOSE));
+    }
+
+    // NIP-01: "CLOSED messages MUST be sent in response to a REQ when the relay refuses to fulfill it"
+    @Test
+    void itShouldRefuseRequestsWithDuplicateKeysWithClosed() {
+        String subscriptionId = MoreSubscriptionIds.random().getId();
+        Response response = nostrTemplate.publishPlain("[\"REQ\",\"%s\",{\"kinds\":[1],\"kinds\":[2]}]".formatted(subscriptionId))
+                .next()
+                .blockOptional(Duration.ofSeconds(5))
+                .orElseThrow();
+
+        assertThat(response.getKindCase(), is(Response.KindCase.CLOSED));
+        assertThat(response.getClosed().getSubscriptionId(), is(subscriptionId));
+        assertThat(response.getClosed().getMessage(), startsWith("invalid: "));
     }
 
     @Test

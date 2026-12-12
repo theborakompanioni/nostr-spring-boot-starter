@@ -253,10 +253,23 @@ class NostrRequestReaderTest {
         assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
     }
 
-    // like other malformed messages: described by JsonReader, answered with a NOTICE
+    // described by JsonReader, answered with CLOSED (REQ, COUNT) or OK (EVENT, AUTH) where possible
     @Test
     void itShouldRejectDuplicateKeys() {
-        assertThrows(InvalidMessageException.class, () -> sut.read("[\"REQ\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]"));
+        for (String type : new String[]{"REQ", "COUNT"}) {
+            InvalidRequestException e = invalid("[\"%s\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]".formatted(type));
+            assertThat(e.getType().orElseThrow(), is(type));
+            assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
+            assertThat(e.getMessage(), startsWith("invalid: "));
+        }
+
+        InvalidRequestException e = invalid("[\"EVENT\",{\"id\":\"%s\",\"kind\":1,\"kind\":2}]".formatted(HEX0));
+        assertThat(e.getEventId().orElseThrow(), is(HEX0));
+        assertThat(e.getMessage(), startsWith("invalid: "));
+
+        // subscription ids that cannot be sent back: answered with a NOTICE
+        assertThrows(InvalidMessageException.class, () -> sut.read("[\"REQ\",\"%s\",{\"kinds\":[1],\"kinds\":[2]}]".formatted("x".repeat(65))));
+        assertThrows(InvalidMessageException.class, () -> sut.read("[\"EVENT\",{\"id\":\"%s\",\"kind\":1,\"kind\":2}]".formatted("AB".repeat(32))));
     }
 
     @Test
@@ -290,7 +303,9 @@ class NostrRequestReaderTest {
             InvalidRequestException e = invalid(("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,"
                                                  + "\"tags\":%s,\"content\":\"\",\"sig\":\"%s%s\"}]").formatted(HEX0, HEX1, tags, HEX0, HEX0));
             assertThat(tags, e.getEventId().orElseThrow(), is(HEX0));
-            assertThat(tags, e.getMessage(), is("invalid: Cannot read event."));
+            // the reason given by JsonReader (client-safe)
+            assertThat(tags, e.getMessage(), startsWith("invalid: "));
+            assertThat(tags, e.getMessage(), not(is("invalid: Cannot read event.")));
         }
     }
 
@@ -345,7 +360,7 @@ class NostrRequestReaderTest {
         InvalidRequestException e = invalid("[\"AUTH\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(HEX0));
         assertThat(e.getEventId().orElseThrow(), is(HEX0));
         assertThat(e.getType().orElseThrow(), is("AUTH"));
-        assertThat(e.getMessage(), is("invalid: Cannot read event."));
+        assertThat(e.getMessage(), startsWith("invalid: "));
     }
 
     @Test
