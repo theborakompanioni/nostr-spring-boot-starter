@@ -499,9 +499,9 @@ class NostrRelayComplianceTest {
             assertThat(query(client, "deleted", "{\"kinds\":[%d],\"authors\":[\"%s\"]}".formatted(kind, pubkey(signer))),
                     contains(otherIdentifier));
 
-            // a version created after the deletion request is accepted (and the older version cannot be republished)
+            // a version created after the deletion request is accepted (and the older version is not stored again)
             assertThat(publish(client, newer).getSuccess(), is(true));
-            assertThat(publish(client, older).getSuccess(), is(false));
+            assertThat(publish(client, older).getMessage(), startsWith("duplicate:"));
             assertThat(query(client, "newer", "{\"kinds\":[%d],\"authors\":[\"%s\"]}".formatted(kind, pubkey(signer))),
                     contains(newer, otherIdentifier));
         }

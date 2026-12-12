@@ -4,7 +4,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.tbk.nostr.base.EventId;
-import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
@@ -92,10 +91,8 @@ class NostrSupportServiceTest {
         Event event = MoreEvents.createFinalizedTextNote(signer, "GM");
         Event deletion = MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(event));
         assertThat(create(event).getSuccess(), is(true));
-        assertThat(sut.hasDeletionEvent(signer.getPublicKey(), event).block(), is(false));
         assertThat(create(deletion).getSuccess(), is(true));
 
-        assertThat(sut.hasDeletionEvent(signer.getPublicKey(), event).block(), is(true));
         OkResponse ok = create(event);
         assertThat(ok.getSuccess(), is(false));
         assertThat(ok.getMessage(), is("blocked: This event has been deleted."));
@@ -134,36 +131,19 @@ class NostrSupportServiceTest {
                 Instant.ofEpochSecond(CREATED_AT + 1), org.tbk.nostr.base.IndexedTag.d, "id").collectList().block(), is(empty()));
     }
 
+    // the store applies deletion requests when they are stored: the deletes of the relay's interceptors do nothing
     @Test
-    void itShouldDeleteOnlyEventsOfTheAuthorAndNoDeletionRequests() {
+    void itShouldDeleteOnlyEventsOfTheAuthorOfADeletionRequest() {
         Signer other = SimpleSigner.random();
         Event own = MoreEvents.createFinalizedTextNote(signer, "own");
         Event foreign = MoreEvents.createFinalizedTextNote(other, "foreign");
-        Event deletion = MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(foreign));
-        List.of(own, foreign, deletion).forEach(this::create);
-
-        sut.deleteAllByEventIds(signer.getPublicKey(), List.of()).block();
-        assertThat(findAll(), hasSize(3));
-
-        sut.deleteAllByEventIds(signer.getPublicKey(), List.of(EventId.of(own), EventId.of(foreign), EventId.of(deletion))).block();
-        assertThat(findAll(), containsInAnyOrder(foreign, deletion));
-    }
-
-    @Test
-    void itShouldDeleteByAddressUpToTheGivenTime() {
-        Signer other = SimpleSigner.random();
-        Event own = addressable("own", "id", CREATED_AT);
-        Event foreign = MoreEvents.finalize(other, Nip1.createAddressableEvent(other.getPublicKey(), "foreign", "id")
-                .setCreatedAt(CREATED_AT));
         List.of(own, foreign).forEach(this::create);
-        List<EventUri> uris = List.of(
-                EventUri.of(own.getKind(), pubkeyHex, "id"),
-                EventUri.of(foreign.getKind(), other.getPublicKey().value.toHex(), "id"));
 
-        sut.deleteAllByEventUris(signer.getPublicKey(), uris, Instant.ofEpochSecond(CREATED_AT - 1)).block();
+        sut.deleteAllByEventIds(signer.getPublicKey(), List.of(EventId.of(own), EventId.of(foreign))).block();
         assertThat(findAll(), containsInAnyOrder(own, foreign));
 
-        sut.deleteAllByEventUris(signer.getPublicKey(), uris, Instant.ofEpochSecond(CREATED_AT)).block();
-        assertThat(findAll(), contains(foreign));
+        Event deletion = MoreEvents.finalize(signer, Nip9.createDeletionEvent(signer.getPublicKey(), List.of(EventId.of(own), EventId.of(foreign))));
+        create(deletion);
+        assertThat(findAll(), containsInAnyOrder(foreign, deletion));
     }
 }
