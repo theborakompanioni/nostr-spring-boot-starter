@@ -13,6 +13,7 @@ import org.tbk.nostr.util.MoreTags;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -93,6 +94,86 @@ final class NostrRelayFilterTestBase {
         Filter filterWithAuthor = filter.toBuilder().setAuthors(IdList.newBuilder().addValues(matching.getPubkey())).build();
         assertThat(fetch(nostrTemplate, filterWithAuthor), contains(matching));
         assertThat(fetch(nostrTemplate, filterWithAuthor.toBuilder().setLimit(10).build()), contains(matching));
+    }
+
+    /**
+     * Kinds, since and until are applied to tag filters, too (inclusive, NIP-01 order, limits) - with and without
+     * other conditions (tags are queried differently in these cases).
+     */
+    static void itShouldApplyKindsAndTimeToTagFilters(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String value = randomHex();
+
+        int[] kinds = {1, 7, 1, 7, 1, 1, 1};
+        // the last two events share a timestamp: ordered by id then
+        long[] createdAt = {1_000L, 1_001L, 1_002L, 1_003L, 1_004L, 1_005L, 1_005L};
+        List<Event> matching = IntStream.range(0, kinds.length)
+                .mapToObj(i -> MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM" + i)
+                        .setKind(kinds[i])
+                        .setCreatedAt(createdAt[i])
+                        .addTags(MoreTags.named("z", value))))
+                .toList();
+        List<Event> others = List.of(
+                MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "other value")
+                        .setCreatedAt(1_003L)
+                        .addTags(MoreTags.named("z", randomHex()))),
+                MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "other tag name")
+                        .setCreatedAt(1_003L)
+                        .addTags(TagValue.newBuilder().setName("zz").addValues(value))),
+                MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "value at another position")
+                        .setCreatedAt(1_003L)
+                        .addTags(TagValue.newBuilder().setName("z").addValues(randomHex()).addValues(value)))
+        );
+        sendAll(nostrTemplate, Stream.concat(matching.stream(), others.stream()).toList());
+
+        List<Filter> filters = List.of(
+                Filter.newBuilder().build(),
+                Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build(),
+                Filter.newBuilder().setKinds(KindList.newBuilder().addValues(7).addValues(1)).build(),
+                Filter.newBuilder().setKinds(KindList.newBuilder().addValues(30023)).build(),
+                Filter.newBuilder().setSince(1_002L).build(),
+                Filter.newBuilder().setUntil(1_003L).build(),
+                Filter.newBuilder().setSince(1_001L).setUntil(1_004L).setKinds(KindList.newBuilder().addValues(7)).build(),
+                Filter.newBuilder().setSince(1_005L).setUntil(1_005L).build()
+        );
+        for (Filter base : filters) {
+            for (Filter withOthers : List.of(base, base.toBuilder().setAuthors(IdList.newBuilder().addValues(matching.getFirst().getPubkey())).build())) {
+                Filter filter = withOthers.toBuilder().addTags(tagFilter("z", value)).build();
+                List<Event> expected = matching.stream()
+                        .filter(it -> !filter.hasKinds() || filter.getKinds().getValuesList().contains(it.getKind()))
+                        .filter(it -> !filter.hasSince() || it.getCreatedAt() >= filter.getSince())
+                        .filter(it -> !filter.hasUntil() || it.getCreatedAt() <= filter.getUntil())
+                        .sorted(Comparator.comparingLong(Event::getCreatedAt).reversed()
+                                .thenComparing(it -> HexFormat.of().formatHex(it.getId().toByteArray())))
+                        .toList();
+
+                assertThat(filter.toString(), fetch(nostrTemplate, filter), is(expected));
+                for (int limit : new int[]{1, 2, 3, 10}) {
+                    assertThat(filter + " limit " + limit, fetch(nostrTemplate, filter.toBuilder().setLimit(limit).build()),
+                            is(expected.subList(0, Math.min(limit, expected.size()))));
+                }
+            }
+        }
+    }
+
+    /**
+     * NIP-01: "If any of these lists is empty, no event can satisfy that condition" - also combined with tag filters.
+     */
+    static void itShouldMatchNoEventsWithEmptyListsAndTagFilters(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String value = randomHex();
+        Event event = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM")
+                .addTags(MoreTags.named("z", value)));
+        sendAll(nostrTemplate, List.of(event));
+
+        Filter filter = Filter.newBuilder().addTags(tagFilter("z", value)).build();
+        assertThat(fetch(nostrTemplate, filter), contains(event));
+
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setKinds(KindList.newBuilder()).build()), is(empty()));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setKinds(KindList.newBuilder()).setLimit(10).build()), is(empty()));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().addTags(tagFilter("y")).build()), is(empty()));
+        assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("z")).setLimit(10).build()), is(empty()));
+        assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("z")).setAuthors(IdList.newBuilder().addValues(event.getPubkey())).build()), is(empty()));
     }
 
     /**

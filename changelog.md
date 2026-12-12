@@ -189,6 +189,12 @@ API:
   `(kind, created_at DESC, id)` and `(pubkey, kind, created_at DESC, id)`, adds `event.purged_at` with partial indexes
   for purging, and drops the full-text search table `event_nip50_meta_info`. The tables are rewritten:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
+- relay-example: migration V4 (postgres and sqlite) copies `kind` and `created_at` of events to their tags and
+  replaces the tag index with one of single-letter tags only, ordered like the results (sqlite:
+  `(name, value0, created_at DESC, event_id, kind)`, postgres: `(name, substr(value0, 1, 256), created_at DESC,
+  event_id) INCLUDE (kind)`): filters with a single tag filter (and optionally kinds, `since`, `until`) read the newest
+  matching tags from the index and look up only these events. Deleted or expired events are excluded afterwards, i.e.
+  such filters might return fewer events than their limit
 
 ### Fixed
 - relay: `EVENT` and `AUTH` messages whose event id is not a 64-character lowercase hex string (e.g. uppercase or of

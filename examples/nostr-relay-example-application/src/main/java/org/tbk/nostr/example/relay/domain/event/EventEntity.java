@@ -105,7 +105,7 @@ public class EventEntity extends AbstractAggregateRoot<EventEntity> implements A
                 .orElse(null);
 
         for (int i = 0; i < event.getTagsCount(); i++) {
-            this.tags.add(new TagEntity(event.getTags(i), this.id, i));
+            this.tags.add(new TagEntity(event.getTags(i), this.id, i, this.kind, this.createdAt));
         }
 
         registerEvent(new EventEntityEvents.CreatedEvent(this.id));
