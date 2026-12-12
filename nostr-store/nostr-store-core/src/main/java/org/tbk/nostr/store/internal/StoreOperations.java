@@ -1,0 +1,381 @@
+package org.tbk.nostr.store.internal;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.tbk.nostr.proto.Event;
+import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.store.CountResult;
+import org.tbk.nostr.store.IngestResult;
+import org.tbk.nostr.store.IngestResult.Status;
+import org.tbk.nostr.store.StoreConfig;
+import org.tbk.nostr.store.StoreListener;
+import org.tbk.nostr.store.StoredEvent;
+import org.tbk.nostr.store.codec.EventCodec;
+import org.tbk.nostr.store.codec.InvalidEventException;
+import org.tbk.nostr.store.codec.Kinds;
+import org.tbk.nostr.store.codec.PreparedEvent;
+import org.tbk.nostr.store.query.QueryPlan;
+import org.tbk.nostr.store.spi.ConnectionSource;
+import org.tbk.nostr.store.spi.StoreConnection;
+import org.tbk.nostr.store.spi.StoreDialect;
+import org.tbk.nostr.store.spi.StoreStatement;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * The engine-independent implementation of the store.
+ */
+public final class StoreOperations {
+    private static final Logger log = LoggerFactory.getLogger(StoreOperations.class);
+
+    private static final String SAVEPOINT = "SAVEPOINT nostr_event";
+    private static final String RELEASE = "RELEASE SAVEPOINT nostr_event";
+    private static final String ROLLBACK_TO = "ROLLBACK TO SAVEPOINT nostr_event";
+    private static final int REBUILD_BATCH_SIZE = 1_000;
+
+    private final StoreDialect dialect;
+    private final ConnectionSource connections;
+    private final StoreConfig config;
+    private final Ingestor ingestor;
+    private final QueryExecutor queries;
+    private final List<StoreListener> listeners = new CopyOnWriteArrayList<>();
+
+    public StoreOperations(StoreDialect dialect, ConnectionSource connections, StoreConfig config) {
+        this.dialect = dialect;
+        this.connections = connections;
+        this.config = config;
+        this.ingestor = new Ingestor(dialect, config);
+        this.queries = new QueryExecutor(dialect, config);
+    }
+
+    // --- writes
+
+    public List<IngestResult> ingestAll(List<Event> events, String relayUrl) {
+        if (relayUrl != null && !config.clientMode()) {
+            throw new IllegalStateException("Relays are only recorded in client mode");
+        }
+        String relay = relayUrl == null ? null : RelayUrls.normalize(relayUrl);
+
+        IngestResult[] results = new IngestResult[events.size()];
+        List<PreparedEvent> prepared = new ArrayList<>(events.size());
+        List<Integer> positions = new ArrayList<>(events.size());
+        List<StoredEvent> ephemeral = new ArrayList<>();
+        // everything that needs no connection happens before the transaction
+        for (int i = 0; i < events.size(); i++) {
+            Event event = events.get(i);
+            try {
+                PreparedEvent e = EventCodec.prepare(event, config.verifyId());
+                if (Kinds.isEphemeral(event.getKind())) {
+                    results[i] = IngestResult.of(Status.EPHEMERAL);
+                    ephemeral.add(new StoredEvent(-1, e.id(), e.pubkey(), e.createdAt(), e.kind(), e.tagsJson(),
+                            e.contentJson(), e.sig(), e.expiresAt()));
+                } else {
+                    prepared.add(e);
+                    positions.add(i);
+                }
+            } catch (InvalidEventException e) {
+                results[i] = IngestResult.of(Status.INVALID, e.getMessage());
+            }
+        }
+
+        if (!prepared.isEmpty()) {
+            Ingestor.Outcome outcome = connections.write(c -> ingest(c, prepared, positions, relay, results));
+            // never before the commit
+            outcome.stored.forEach(it -> publish(it, true));
+            if (outcome.vanishPending) {
+                continueVanish(Integer.MAX_VALUE);
+            }
+        }
+        ephemeral.forEach(it -> publish(it, true));
+        return Arrays.asList(results);
+    }
+
+    private Ingestor.Outcome ingest(StoreConnection c, List<PreparedEvent> events, List<Integer> positions,
+                                    String relay, IngestResult[] results) {
+        Ingestor.Outcome outcome = new Ingestor.Outcome();
+
+        // all authors of a batch are locked in sorted order
+        TreeSet<byte[]> authors = new TreeSet<>(Arrays::compareUnsigned);
+        events.forEach(it -> authors.add(it.pubkey()));
+        dialect.lockAuthors(c, List.copyOf(authors));
+
+        Long relayId = relay == null ? null : ingestor.relayId(c, relay);
+
+        // in a batch, each event gets a savepoint: one failure does not void the others
+        boolean savepoints = events.size() > 1;
+        for (int i = 0; i < events.size(); i++) {
+            int stored = outcome.stored.size();
+            if (savepoints) {
+                c.execute(SAVEPOINT);
+            }
+            try {
+                results[positions.get(i)] = ingestor.ingest(c, events.get(i), relayId, outcome);
+                if (savepoints) {
+                    c.execute(RELEASE);
+                }
+            } catch (RuntimeException e) {
+                if (!savepoints) {
+                    throw e;
+                }
+                log.warn("Could not store event: {}", e.getMessage());
+                c.execute(ROLLBACK_TO);
+                c.execute(RELEASE);
+                while (outcome.stored.size() > stored) {
+                    outcome.stored.removeLast();
+                    outcome.seqs.removeLast();
+                }
+                results[positions.get(i)] = IngestResult.of(Status.FAILED, e.getMessage());
+            }
+        }
+        if (!outcome.seqs.isEmpty()) {
+            dialect.afterStore(c, outcome.seqs);
+        }
+        return outcome;
+    }
+
+    public int deleteByIds(Collection<byte[]> ids) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return connections.write(c -> {
+            int deleted = 0;
+            for (byte[] id : ids) {
+                StoreStatement select = c.prepare(Sql.SEQ_BY_ID).bindBytes(1, id);
+                long seq;
+                try {
+                    seq = select.step() ? select.getLong(1) : -1;
+                } finally {
+                    select.reset();
+                }
+                if (seq >= 0 && ingestor.deleteEvent(c, seq)) {
+                    deleted++;
+                }
+            }
+            return deleted;
+        });
+    }
+
+    public int purgeExpired(int limit) {
+        long now = config.now();
+        return deleteInChunks(limit, (c, chunk) -> c.prepare(Sql.EXPIRED).bindLong(1, now).bindLong(2, chunk));
+    }
+
+    public int deleteCreatedBefore(long createdAt, int limit) {
+        return deleteInChunks(limit, (c, chunk) -> c.prepare(Sql.CREATED_BEFORE).bindLong(1, createdAt).bindLong(2, chunk));
+    }
+
+    private interface SeqSelect {
+        StoreStatement bind(StoreConnection connection, int limit);
+    }
+
+    /**
+     * Deletes the selected events in several transactions, so that none of them is long.
+     */
+    private int deleteInChunks(int limit, SeqSelect select) {
+        int total = 0;
+        while (total < limit) {
+            int chunk = Math.min(config.deleteChunkSize(), limit - total);
+            int deleted = connections.write(c -> {
+                List<Long> seqs = new ArrayList<>();
+                StoreStatement statement = select.bind(c, chunk);
+                try {
+                    while (statement.step()) {
+                        seqs.add(statement.getLong(1));
+                    }
+                } finally {
+                    statement.reset();
+                }
+                int count = 0;
+                for (long seq : seqs) {
+                    count += ingestor.deleteEvent(c, seq) ? 1 : 0;
+                }
+                return count;
+            });
+            total += deleted;
+            if (deleted < chunk) {
+                break;
+            }
+        }
+        return total;
+    }
+
+    public int continueVanish(int limit) {
+        record Vanished(byte[] pubkey, long until) {
+        }
+
+        List<Vanished> vanished = connections.read(c -> {
+            List<Vanished> rows = new ArrayList<>();
+            StoreStatement select = c.prepare(Sql.VANISH_ALL);
+            try {
+                while (select.step()) {
+                    rows.add(new Vanished(select.getBytes(1), select.getLong(2)));
+                }
+            } finally {
+                select.reset();
+            }
+            return rows;
+        });
+
+        int total = 0;
+        for (Vanished it : vanished) {
+            while (total < limit) {
+                int chunk = Math.min(config.deleteChunkSize(), limit - total);
+                int deleted = connections.write(c -> {
+                    dialect.lockAuthors(c, List.of(it.pubkey()));
+                    return ingestor.deleteVanished(c, it.pubkey(), it.until(), chunk);
+                });
+                total += deleted;
+                if (deleted < chunk) {
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
+    public int removeOrphanTagRows(int limit) {
+        return connections.write(c -> {
+            record TagRow(byte[] tagKey, int kind, long createdAt, long seq) {
+            }
+
+            List<TagRow> orphans = new ArrayList<>();
+            StoreStatement select = c.prepare(Sql.ORPHAN_TAGS).bindLong(1, limit);
+            try {
+                while (select.step()) {
+                    orphans.add(new TagRow(select.getBytes(1), (int) select.getLong(2), select.getLong(3), select.getLong(4)));
+                }
+            } finally {
+                select.reset();
+            }
+            for (TagRow orphan : orphans) {
+                dialect.deleteTags(c, List.of(orphan.tagKey()), orphan.kind(), orphan.createdAt(), orphan.seq());
+            }
+            return orphans.size();
+        });
+    }
+
+    /**
+     * Not atomic: tag filters miss events until the rebuild has finished.
+     */
+    public long rebuildTagIndex() {
+        connections.write(c -> {
+            c.execute(Sql.DELETE_ALL_TAGS);
+            return null;
+        });
+
+        long total = 0;
+        long[] cursor = {-1};
+        int processed;
+        do {
+            processed = connections.write(c -> {
+                record Row(long seq, int kind, long createdAt, String tags, byte[] dKey) {
+                }
+
+                List<Row> rows = new ArrayList<>();
+                StoreStatement select = c.prepare(Sql.EVENTS_AFTER_SEQ).bindLong(1, cursor[0]).bindLong(2, REBUILD_BATCH_SIZE);
+                try {
+                    while (select.step()) {
+                        rows.add(new Row(select.getLong(1), (int) select.getLong(2), select.getLong(3), select.getText(4),
+                                select.isNull(5) ? null : select.getBytes(5)));
+                    }
+                } finally {
+                    select.reset();
+                }
+                for (Row row : rows) {
+                    var tags = EventCodec.parseTags(row.tags());
+                    dialect.insertTags(c, EventCodec.tagKeys(tags), row.kind(), row.createdAt(), row.seq());
+                    byte[] dKey = EventCodec.dKey(row.kind(), tags);
+                    if (dKey != null && !Arrays.equals(dKey, row.dKey())) {
+                        StoreStatement update = c.prepare(Sql.UPDATE_D_KEY).bindBytes(1, dKey).bindLong(2, row.seq());
+                        try {
+                            update.execute();
+                        } finally {
+                            update.reset();
+                        }
+                    }
+                    cursor[0] = row.seq();
+                }
+                return rows.size();
+            });
+            total += processed;
+        } while (processed >= REBUILD_BATCH_SIZE);
+        return total;
+    }
+
+    // --- reads
+
+    public List<StoredEvent> query(Collection<Filter> filters) {
+        List<QueryPlan> plans = queries.plan(filters);
+        if (plans.stream().allMatch(it -> it instanceof QueryPlan.Empty)) {
+            return List.of();
+        }
+        return connections.read(c -> queries.query(c, plans));
+    }
+
+    public CountResult count(Collection<Filter> filters) {
+        List<QueryPlan> plans = queries.plan(filters);
+        return connections.read(c -> queries.count(c, plans));
+    }
+
+    public Optional<StoredEvent> findById(byte[] id) {
+        long now = config.now();
+        return connections.read(c -> {
+            StoreStatement select = c.prepare(Sql.EVENT_BY_ID).bindBytes(1, id);
+            try {
+                return select.step() ? Optional.of(Rows.event(select)) : Optional.<StoredEvent>empty();
+            } finally {
+                select.reset();
+            }
+        }).filter(it -> !it.isExpired(now));
+    }
+
+    public boolean isDeleted(Event event) {
+        PreparedEvent prepared = EventCodec.prepare(event, false);
+        long now = config.now();
+        return connections.read(c -> ingestor.isDeleted(c, prepared, now));
+    }
+
+    public List<String> findRelays(byte[] id) {
+        if (!config.clientMode()) {
+            throw new IllegalStateException("Relays are only recorded in client mode");
+        }
+        return connections.read(c -> {
+            List<String> urls = new ArrayList<>();
+            StoreStatement select = c.prepare(Sql.RELAYS_OF_EVENT).bindBytes(1, id);
+            try {
+                while (select.step()) {
+                    urls.add(select.getText(1));
+                }
+            } finally {
+                select.reset();
+            }
+            return urls;
+        });
+    }
+
+    // --- listeners
+
+    public void addListener(StoreListener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(StoreListener listener) {
+        listeners.remove(listener);
+    }
+
+    public void publish(StoredEvent event, boolean local) {
+        for (StoreListener listener : listeners) {
+            try {
+                listener.onEvent(event, local);
+            } catch (RuntimeException e) {
+                log.warn("Listener failed on event: {}", e.getMessage());
+            }
+        }
+    }
+}
