@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Breaking
+- relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
+  enabled)
 NIP-01 compliance (relay behaviour visible to clients):
 - relay: duplicate events are acknowledged with `["OK", <id>, true, "duplicate: ..."]` (was `false`)
 - relay-nip1: replaced versions of replaceable/addressable events are deleted after the new version has been handled
