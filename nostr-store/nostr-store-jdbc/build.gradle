@@ -1,0 +1,9 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr store jdbc package'
+
+dependencies {
+    api project(':nostr-store:nostr-store-core')
+}
