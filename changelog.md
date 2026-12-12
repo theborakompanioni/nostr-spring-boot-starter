@@ -15,9 +15,9 @@ NIP-01 compliance (relay behaviour visible to clients):
   greater id) are acknowledged with `true` and a `duplicate:` prefix (was `false` with an `error:` prefix)
 - relay: `CLOSE` messages are not answered anymore (NIP-01 defines no response, `CLOSED` is only sent when the relay
   refuses or ends a subscription)
-- relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids) are refused with `CLOSED`
-  (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` and `AUTH` messages with a readable id are answered with
-  `["OK", <id>, false, "invalid: Cannot read event."]` instead of `NOTICE`
+- relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids, duplicate keys) are refused with
+  `CLOSED` (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` and `AUTH` messages with a readable id are
+  answered with `["OK", <id>, false, "invalid: <reason>"]` instead of `NOTICE`
 - relay: filters are read from the raw JSON and follow NIP-01 strictly: empty lists (e.g. `"ids": []`, `"#e": []`)
   match nothing, `limit: 0` returns no stored events (but the subscription stays active), `ids`/`authors`/`#e`/`#p`
   must be 64-character lowercase hex strings, kinds must be between 0 and 65535, subscription ids must have
@@ -77,7 +77,7 @@ API:
 - nostr-core: `MoreFilters#matches`: an empty `ids`, `authors` or `kinds` list matches no event (absent ones match all)
 - relay: messages of unknown types (e.g. `NEG-OPEN` of NIP-77) are passed to the `UnknownRequestHandler`, which
   answers with a `NOTICE`; events with empty tags (`[]`) or non-string tag values (e.g. `["t",1]`) are refused with
-  `invalid: Cannot read event.`; the `NOTICE` texts for unreadable messages changed (e.g. `Invalid JSON`)
+  `invalid:` and the reason; the `NOTICE` texts for unreadable messages changed (e.g. `Invalid JSON`)
 - client, template: messages of unknown types (e.g. `NEG-MSG`) are passed on as `UNKNOWN` responses (the client
   skipped them as unreadable, the template failed)
 - relay-core: remove `MaxLimitPerFilterInterceptor` (limits are clamped by `NostrRequestReader`)
@@ -254,7 +254,8 @@ API:
   subscriptions complete
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
   they already have with `duplicate:`); an `AUTH` fails with the new `ConnectionLostException` when its connection
-  is lost before the relay answered, or if issued while not connected (it is never sent on another connection)
+  is lost before the relay answered, or right away if that connection is already lost (it is never sent on another
+  connection)
 
 ## [0.6.0] - 2026-09-09
 ### Changed

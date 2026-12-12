@@ -12,7 +12,7 @@ import org.tbk.nostr.relay.request.InvalidRequestException;
 /**
  * Responds to messages that cannot be read: with a {@code CLOSED} message for {@code REQ} and {@code COUNT} messages
  * with a readable subscription id (NIP-01: "CLOSED messages MUST be sent in response to a REQ when the relay refuses
- * to fulfill it"), with an {@code OK} message for {@code EVENT} messages with a readable event id, with a
+ * to fulfill it"), with an {@code OK} message for {@code EVENT} and {@code AUTH} messages with a readable event id, with a
  * {@code NOTICE} otherwise.
  */
 public class DefaultParseErrorHandler implements ParseErrorHandler {

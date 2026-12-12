@@ -9,6 +9,7 @@ import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.TagFilter;
+import org.tbk.nostr.proto.json.InvalidMessageException;
 import org.tbk.nostr.proto.json.JsonReader;
 import tools.jackson.jr.ob.JSON;
 
@@ -68,6 +69,9 @@ public class NostrRequestReader {
             // read floating point numbers exactly (e.g. `10.0000000000000001` must not be read as `10`)
             .with(JSON.Feature.USE_BIG_DECIMAL_FOR_FLOATS);
 
+    // only to read the subscription id or event id of messages that cannot be read otherwise (e.g. duplicate keys)
+    private static final JSON lenientJson = JSON.std.without(JSON.Feature.FAIL_ON_DUPLICATE_MAP_KEYS);
+
     private final int defaultLimit;
 
     private final int maxLimit;
@@ -101,7 +105,11 @@ public class NostrRequestReader {
             value = json.anyFrom(message);
         } catch (Exception e) {
             // let JsonReader describe the error
-            return JsonReader.fromJson(message, Request.newBuilder());
+            try {
+                return JsonReader.fromJson(message, Request.newBuilder());
+            } catch (InvalidMessageException ime) {
+                throw withRespondableContext(ime, message);
+            }
         }
         List<?> values = value instanceof List<?> list ? list : List.of();
         String type = !values.isEmpty() && values.getFirst() instanceof String it ? it : "";
@@ -176,6 +184,28 @@ public class NostrRequestReader {
         return subscriptionId;
     }
 
+    /**
+     * Lets the error be answered with {@code CLOSED} or {@code OK} (instead of a {@code NOTICE}) if the subscription id
+     * or event id of the message can be sent back, e.g. for duplicate keys.
+     */
+    private static RuntimeException withRespondableContext(InvalidMessageException e, String message) {
+        List<?> values;
+        try {
+            values = lenientJson.anyFrom(message) instanceof List<?> list ? list : List.of();
+        } catch (Exception malformed) {
+            return e;
+        }
+        String type = !values.isEmpty() && values.getFirst() instanceof String it ? it : null;
+        String subscriptionId = ("REQ".equals(type) || "COUNT".equals(type)) && values.size() > 1
+                                && values.get(1) instanceof String it && !it.isEmpty() && it.length() <= MAX_SUBSCRIPTION_ID_LENGTH ? it : null;
+        String eventId = ("EVENT".equals(type) || "AUTH".equals(type)) && values.size() > 1 && values.get(1) instanceof Map<?, ?> event
+                         && event.get("id") instanceof String id && HEX_64_PATTERN.matcher(id).matches() ? id : null;
+        if (subscriptionId == null && eventId == null) {
+            return e;
+        }
+        return new InvalidRequestException("invalid: " + e.getMessage(), type, subscriptionId, eventId, e);
+    }
+
     // TODO: let nostr-proto reject non-canonical ids and expose the id of unreadable events (no second parse)
     private static Request readEvent(String type, List<?> values, String message) {
         // the id is read from the JSON: the bytes of the event do not tell whether it was lowercase
@@ -187,7 +217,8 @@ public class NostrRequestReader {
         } catch (RuntimeException e) {
             if (eventId != null) {
                 // NIP-01 and NIP-42: an OK is possible, as the id can be sent back
-                throw new InvalidRequestException("invalid: Cannot read event.", type, null, eventId, e);
+                String reason = e instanceof InvalidMessageException ? e.getMessage() : "Cannot read event.";
+                throw new InvalidRequestException("invalid: " + reason, type, null, eventId, e);
             }
             throw e;
         }
