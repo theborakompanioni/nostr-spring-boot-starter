@@ -173,7 +173,8 @@ class NostrRelayPostgresQueryPlanTest {
     void itShouldUseIndexForIds() {
         Plan plan = genericQueryPlanOf(Filter.newBuilder().setIds(ids(50)).build());
 
-        assertThat(plan.plan(), containsString("event_pkey"));
+        // depending on statistics: the primary key or the feed index (which contains the id)
+        assertThat(plan.plan(), containsString("Index Cond: (id = ANY (ARRAY[$1, $2"));
         assertThat(plan.plan(), not(containsString("Seq Scan")));
     }
 
@@ -250,7 +251,8 @@ class NostrRelayPostgresQueryPlanTest {
     void itShouldUseTagIndexForSeveralTags() {
         Plan plan = genericQueryPlanOf(Filter.newBuilder().addTags(tag("e", ME)).addTags(tag("p", OTHER)).setLimit(10).build());
 
-        assertThat(plan.plan(), stringContainsInOrder(TAG_INDEX, TAG_INDEX));
+        // depending on statistics, the second tag condition is checked per candidate via the primary key
+        assertThat(plan.plan(), containsString("Index Scan " + TAG_INDEX));
         assertThat(plan.plan(), not(containsString("Seq Scan")));
     }
 }

@@ -15,12 +15,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-// also applies to the default methods: they call other methods on `this`, i.e. bypass the transactional proxy
+// also applies to the default methods: they call other methods on `this`, i.e. bypass the transactional proxy.
+// Read-only transactions use the reader pool on sqlite (see SqliteDataSourceConfig).
 @Transactional
 public interface EventEntityService {
 
     EventEntity createEvent(Event event);
 
+    @Transactional(readOnly = true)
     default Optional<EventEntity> findById(EventId eventId) {
         return findById(EventEntity.EventEntityId.of(eventId.toHex()));
     }

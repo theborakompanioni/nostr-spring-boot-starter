@@ -25,6 +25,11 @@ To change a setting, override the whole url, e.g. via environment variable (keep
 SPRING_DATASOURCE_URL='jdbc:sqlite:nostr_relay_example_application.db?foreign_keys=true&journal_mode=WAL&synchronous=NORMAL&temp_store=MEMORY&page_size=32768&mmap_size=30000000000'
 ```
 
+Writes use a single connection (`spring.datasource.hikari.*`, sqlite allows one writer at a time), reads use a
+separate pool of read-only connections (`spring.datasource.reader.hikari.*`, e.g. `maximum-pool-size`), which are not
+blocked by writes (WAL mode). The WAL file is reset only when no reader uses it: under constant read load it can grow
+large (see [WAL checkpoints](https://sqlite.org/wal.html#avoiding_excessively_large_wal_files)).
+
 Tag filters must be single letters (NIP-01): only single-letter tags are indexed.
 
 ## Resources
