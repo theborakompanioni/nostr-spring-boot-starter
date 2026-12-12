@@ -8,7 +8,10 @@ import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 
 import javax.annotation.Nullable;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 @ConfigurationProperties(
@@ -76,6 +79,31 @@ public class NostrRelayProperties implements Validator {
      */
     @Nullable
     private Duration idleTimeout;
+
+    /**
+     * The (public) host names of this relay (e.g. {@code relay.example.org}), without scheme, port or path. Events
+     * naming a relay are compared with them by host only. They cannot be taken from the host the client connected
+     * to (Host header), as it is controlled by the client.
+     */
+    @Nullable
+    private List<String> hosts;
+
+    public List<String> getHosts() {
+        return hosts == null ? List.of() : List.copyOf(hosts);
+    }
+
+    private static boolean isHost(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        try {
+            URI uri = new URI("wss://" + value);
+            return value.equalsIgnoreCase(uri.getHost()) && uri.getPort() == -1 && uri.getRawPath().isEmpty()
+                   && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
 
     public String getWebsocketPath() {
         return Optional.ofNullable(websocketPath)
@@ -145,6 +173,12 @@ public class NostrRelayProperties implements Validator {
         } else if (properties.isKeepAliveEnabled() && properties.getIdleTimeout().compareTo(properties.getPingInterval()) <= 0) {
             String errorMessage = "'idleTimeout' must be greater than 'pingInterval'";
             errors.rejectValue("idleTimeout", "idleTimeout.invalid", errorMessage);
+        }
+        for (String host : properties.getHosts()) {
+            if (!isHost(host)) {
+                String errorMessage = "'hosts' must contain host names only (e.g. 'relay.example.org' - without scheme, port or path): '%s'".formatted(host);
+                errors.rejectValue("hosts", "hosts.invalid", errorMessage);
+            }
         }
         if (properties.getCreatedAtLowerLimit() != null) {
             if (properties.getCreatedAtLowerLimit() < 0) {

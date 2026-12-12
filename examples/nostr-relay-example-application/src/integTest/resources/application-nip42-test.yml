@@ -2,6 +2,8 @@ spring.application.name: 'tbk-nostr-relay-nip-test'
 
 logging.file.name: application-nip-test.log
 
+org.tbk.nostr.relay:
+  hosts: [localhost]
+
 org.tbk.nostr.nip42:
   enabled: true
-  relay-hosts: [localhost]
