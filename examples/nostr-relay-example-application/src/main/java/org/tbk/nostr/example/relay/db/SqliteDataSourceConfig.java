@@ -20,7 +20,8 @@ import javax.sql.DataSource;
  * ({@code @Transactional(readOnly = true)}) use a separate pool of read-only connections
  * ({@code spring.datasource.reader.hikari.*}).
  *
- * <p>Only applied to sqlite file databases: in-memory databases are not shared between connections.
+ * <p>Only applied to sqlite file databases (in WAL mode, see the datasource url): in-memory databases are not shared
+ * between connections. The readers must keep {@code PRAGMA query_only} as connection init sql.
  */
 @Configuration(proxyBeanMethods = false)
 @Conditional(SqliteDataSourceConfig.OnSqliteFileDatabase.class)
@@ -30,7 +31,8 @@ class SqliteDataSourceConfig {
 
     static final String QUERY_ONLY_ON_CONNECTION_INIT_SQL = "PRAGMA query_only = true";
 
-    private static final int DEFAULT_READER_POOL_SIZE = Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 8);
+    // sqlite-jdbc calls native code, which pins the carrier of a virtual thread: leave a carrier for the writer and I/O
+    private static final int DEFAULT_READER_POOL_SIZE = Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 8);
 
     @Bean
     @ConfigurationProperties("spring.datasource.hikari")
@@ -64,7 +66,9 @@ class SqliteDataSourceConfig {
     }
 
     static boolean isFileDatabase(String url) {
-        return url.startsWith("jdbc:sqlite:") && !url.contains(":memory:") && !url.contains("mode=memory");
+        String name = url.startsWith("jdbc:sqlite:") ? url.substring("jdbc:sqlite:".length()) : "";
+        // an empty name is a private temporary database per connection
+        return !name.isEmpty() && !name.startsWith("?") && !name.contains(":memory:") && !name.contains("mode=memory");
     }
 
     static class OnSqliteFileDatabase implements Condition {

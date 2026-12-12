@@ -156,6 +156,9 @@ public final class EventEntitySpecifications {
         }
 
         // tag filters other than single letters are refused (see NostrRequestReader)
+        if (!tagFilter.getName().matches("[a-zA-Z]")) {
+            throw new IllegalArgumentException("Tag filters must be a single letter (a-z, A-Z), got: '%s'".formatted(tagFilter.getName()));
+        }
         IndexedTag indexedTag = IndexedTag.valueOf(tagFilter.getName());
         List<String> values = distinctSorted(tagFilter.getValuesList());
 
@@ -223,10 +226,13 @@ public final class EventEntitySpecifications {
             Root<TagEntity> tag = subquery.from(TagEntity.class);
             Path<String> tagEventId = tag.get("id").get("eventId");
 
+            // lookup of the exact entry in the tag index (see hasAnyTag)
             subquery.select(tagEventId).where(
-                    cb.equal(tagEventId, root.get("id").get("id")),
                     cb.equal(tag.get("name"), tagName.name()),
-                    firstTagValue == null ? cb.isNull(tag.get("value0")) : cb.equal(tag.get("value0"), firstTagValue)
+                    firstTagValue == null ? cb.isNull(tag.get("value0")) : cb.equal(tag.get("value0"), firstTagValue),
+                    cb.equal(cb.function(TagValuePrefixFunctionContributor.FUNC_TAG_NAME_LENGTH, Integer.class, tag.get("name")), cb.literal(1)),
+                    cb.equal(tag.get("createdAt"), root.get("createdAt")),
+                    cb.equal(tagEventId, root.get("id").get("id"))
             );
             return cb.exists(subquery);
         };

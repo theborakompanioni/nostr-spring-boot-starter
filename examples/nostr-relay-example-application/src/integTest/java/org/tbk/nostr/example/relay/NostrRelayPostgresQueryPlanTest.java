@@ -210,6 +210,8 @@ class NostrRelayPostgresQueryPlanTest {
         assertTagFirst(plan);
         assertTagsNotSorted(plan);
         assertThat(plan.plan(), containsString("(created_at >= $"));
+        // kinds are checked within the index (not after fetching each tag row)
+        assertThat(plan.toString(), plan.plan(), matchesPattern("(?s).*Index Cond: [^\\n]*\\(kind = ANY .*"));
     }
 
     @Test

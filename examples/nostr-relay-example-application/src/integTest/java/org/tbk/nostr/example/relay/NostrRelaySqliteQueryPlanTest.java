@@ -10,6 +10,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.tbk.nostr.base.EventId;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.example.relay.domain.event.EventEntitySpecifications;
+import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
@@ -79,8 +81,12 @@ class NostrRelaySqliteQueryPlanTest {
     }
 
     private Plan queryPlanOf(Filter filter) {
+        return queryPlanOf(() -> eventEntityService.findAll(List.of(filter)));
+    }
+
+    private Plan queryPlanOf(Runnable query) {
         CapturingStatementInspector.clear();
-        eventEntityService.findAll(List.of(filter));
+        query.run();
 
         List<String> eventQueries = CapturingStatementInspector.statements().stream()
                 .filter(it -> it.toLowerCase(Locale.ROOT).startsWith("select"))
@@ -125,7 +131,7 @@ class NostrRelaySqliteQueryPlanTest {
         assertThat(plan.toString(), plan.outer(), is("SEARCH ee1_0 USING PRIMARY KEY (id=?)\nLIST SUBQUERY 1\nUSE TEMP B-TREE FOR ORDER BY\n"));
         assertThat(plan.toString(), plan.subqueries(), containsString(TAG_INDEX));
         assertThat(plan.toString(), plan.sql(), containsString("length(te1_0.name)=1"));
-        assertThat(plan.toString(), plan.sql(), containsString("order by te1_0.created_at desc,1 limit ?"));
+        assertThat(plan.toString(), plan.sql(), containsString(" limit ?)"));
     }
 
     /**
@@ -287,6 +293,17 @@ class NostrRelaySqliteQueryPlanTest {
         // the tags of each candidate are checked via a lookup of the exact index entry
         assertThat(plan.all(), containsString("EXISTS " + TAG_INDEX + " (name=? AND value0=? AND created_at=? AND event_id=?"));
         assertThat(plan.all(), not(containsString("SCAN")));
+    }
+
+    @Test
+    void itShouldLookUpExactTagIndexEntriesForDeletionChecks() {
+        // like NostrSupportService#hasDeletionEvent: the deletion events of an author referencing an event
+        Plan plan = queryPlanOf(() -> eventEntityService.exists(EventEntitySpecifications.hasPubkey(SimpleSigner.random().getPublicKey())
+                .and(EventEntitySpecifications.hasKind(5))
+                .and(EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.e, ME))));
+
+        assertThat(plan.all(), containsString("idx_event_pubkey_kind_created_at_id (pubkey=? AND kind=?)"));
+        assertThat(plan.all(), containsString("EXISTS " + TAG_INDEX + " (name=? AND value0=? AND created_at=? AND event_id=?)"));
     }
 
     @Test

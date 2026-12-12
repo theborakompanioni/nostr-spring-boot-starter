@@ -192,7 +192,7 @@ API:
 - relay-example: migration V4 (postgres and sqlite) copies `kind` and `created_at` of events to their tags and
   replaces the tag index with one of single-letter tags only, ordered like the results (sqlite:
   `(name, value0, created_at DESC, event_id, kind)`, postgres: `(name, substr(value0, 1, 256), created_at DESC,
-  event_id) INCLUDE (kind)`): filters with a single tag filter (and optionally kinds, `since`, `until`) read the newest
+  event_id, kind)`): filters with a single tag filter (and optionally kinds, `since`, `until`) read the newest
   matching tags from the index and look up only these events. Deleted or expired events are excluded afterwards, i.e.
   such filters might return fewer events than their limit
 - relay-example: sqlite file databases use a separate pool of read-only connections for reads

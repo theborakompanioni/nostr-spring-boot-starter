@@ -57,7 +57,7 @@ class PostgresMigrationsTest {
 
         // the tag index contains single-letter tags only (NIP-01), ordered like the results (newest first)
         assertThat(jdbcTemplate.queryForObject("select pg_get_indexdef(to_regclass('idx_event_tag_name_value0_prefix_created_at'))", String.class),
-                endsWith("USING btree (name, substr(value0, 1, 256), created_at DESC, event_id) INCLUDE (kind) WHERE (length(name) = 1)"));
+                endsWith("USING btree (name, substr(value0, 1, 256), created_at DESC, event_id, kind) WHERE (length(name) = 1)"));
     }
 
     @Test
