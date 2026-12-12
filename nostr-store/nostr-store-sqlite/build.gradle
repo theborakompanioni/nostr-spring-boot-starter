@@ -1,0 +1,16 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr store sqlite package'
+
+dependencies {
+    api project(':nostr-store:nostr-store-core')
+    api project(':nostr-store:nostr-store-jdbc')
+
+    implementation 'com.zaxxer:HikariCP'
+    implementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
+
+    testImplementation testFixtures(project(':nostr-store:nostr-store-core'))
+    testImplementation project(':nostr:nostr-core')
+}

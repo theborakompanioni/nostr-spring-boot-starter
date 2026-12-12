@@ -57,6 +57,7 @@ include 'nostr-relay:nostr-relay-utils'
 
 include 'nostr-store:nostr-store-core'
 include 'nostr-store:nostr-store-jdbc'
+include 'nostr-store:nostr-store-sqlite'
 
 include 'nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-core'
 include 'nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-autoconfigure'
