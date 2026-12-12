@@ -41,6 +41,11 @@ class NostrRelayFilterPostgresTest {
     }
 
     @Test
+    void itShouldCombineSeveralTagFiltersWithoutLimit() {
+        NostrRelayFilterTestBase.itShouldCombineSeveralTagFiltersWithoutLimit(nostrTemplate);
+    }
+
+    @Test
     void itShouldFilterByIdsAuthorsAndKinds() {
         NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
     }

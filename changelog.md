@@ -196,7 +196,8 @@ API:
   matching tags from the index and look up only these events. Deleted or expired events are excluded afterwards, i.e.
   such filters might return fewer events than their limit
 - relay-example: sqlite file databases use a separate pool of read-only connections for reads
-  (`spring.datasource.reader.hikari.*`): reads are not blocked by writes anymore, writes still use a single connection
+  (`spring.datasource.reader.hikari.*`): reads are not blocked by writes anymore, writes still use a single connection;
+  requires `journal_mode=WAL` (checked on startup)
 
 ### Fixed
 - relay: `EVENT` and `AUTH` messages whose event id is not a 64-character lowercase hex string (e.g. uppercase or of

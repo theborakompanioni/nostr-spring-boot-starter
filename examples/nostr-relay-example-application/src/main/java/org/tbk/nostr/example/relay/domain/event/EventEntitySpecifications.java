@@ -226,7 +226,7 @@ public final class EventEntitySpecifications {
             Root<TagEntity> tag = subquery.from(TagEntity.class);
             Path<String> tagEventId = tag.get("id").get("eventId");
 
-            // lookup of the exact entry in the tag index (see hasAnyTag)
+            // sqlite: lookup of the exact entry in the tag index (see hasAnyTag), postgres: via primary key
             subquery.select(tagEventId).where(
                     cb.equal(tag.get("name"), tagName.name()),
                     firstTagValue == null ? cb.isNull(tag.get("value0")) : cb.equal(tag.get("value0"), firstTagValue),
