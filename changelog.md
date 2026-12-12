@@ -141,6 +141,10 @@ API:
   the replaced subscription complete
 
 ### Added
+- store: event store for relays and clients on postgres and sqlite (`nostr-store-core`, `nostr-store-postgres`,
+  `nostr-store-sqlite`, `nostr-store-autoconfigure`, `nostr-store-starter`): binary ids, a single tag index,
+  queries bounded by filter size, NIP-09/NIP-40/NIP-62 on ingest, optional record of the relays an event was seen on,
+  live delivery across processes on postgres (`LISTEN`/`NOTIFY`)
 - add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
   `org.tbk.nostr.template.relay-uri` is configured
 - relay-core: `SessionKeepAlive`; `NostrWebSocketHandlerDispatcher` constructor taking the max message length and a

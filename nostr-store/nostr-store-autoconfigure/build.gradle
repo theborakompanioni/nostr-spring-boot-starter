@@ -1,0 +1,28 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr store autoconfigure package'
+
+dependencies {
+    compileOnly project(':nostr-store:nostr-store-core')
+    compileOnly project(':nostr-store:nostr-store-jdbc')
+    compileOnly project(':nostr-store:nostr-store-sqlite')
+    compileOnly project(':nostr-store:nostr-store-postgres')
+
+    compileOnly 'com.zaxxer:HikariCP'
+    compileOnly 'org.flywaydb:flyway-core'
+    compileOnly 'org.springframework.boot:spring-boot-jdbc'
+    compileOnly 'org.springframework.boot:spring-boot-flyway'
+    implementation 'org.springframework.boot:spring-boot-autoconfigure'
+
+    annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation project(':nostr-store:nostr-store-sqlite')
+    testImplementation testFixtures(project(':nostr-store:nostr-store-core'))
+    testImplementation project(':nostr:nostr-core')
+    testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    testImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    testImplementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
+}
