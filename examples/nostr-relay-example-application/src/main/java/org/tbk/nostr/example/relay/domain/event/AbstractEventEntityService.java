@@ -1,6 +1,5 @@
 package org.tbk.nostr.example.relay.domain.event;
 
-import com.google.protobuf.Descriptors;
 import fr.acinq.bitcoin.XonlyPublicKey;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -43,8 +42,6 @@ abstract class AbstractEventEntityService implements EventEntityService {
 
     private final EntityManager entityManager;
 
-    private static final Descriptors.FieldDescriptor limitFieldDescriptor = Filter.getDescriptor().findFieldByNumber(Filter.LIMIT_FIELD_NUMBER);
-
     private final int defaultLimit;
 
     AbstractEventEntityService(EventEntities events,
@@ -62,16 +59,19 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<EventEntity> findById(EventEntityId eventId) {
         return events.findById(eventId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAll(Specification<EventEntity> specs) {
         return events.findAll(specs);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean exists(Specification<EventEntity> specs) {
         return events.exists(specs);
     }
@@ -185,11 +185,13 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAll(Collection<Filter> filters) {
         return query(filters, this::findLatest, EventEntity::getId, EventEntity::getCreatedAt);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntityId> findAllIds(Collection<Filter> filters) {
         return query(filters, this::findLatestIds, IdAndCreatedAt::id, IdAndCreatedAt::createdAt).stream()
                 .map(IdAndCreatedAt::id)
@@ -197,6 +199,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAllByIds(List<EventEntityId> ids) {
         if (ids.isEmpty()) {
             return List.of();
@@ -214,10 +217,11 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public long maxResultCount(Collection<Filter> filters) {
-        boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasField(limitFieldDescriptor));
+        boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasLimit());
         return (hasFilterWithoutLimit ? defaultLimit : 0) + filters.stream()
-                .filter(it -> it.hasField(limitFieldDescriptor))
+                .filter(Filter::hasLimit)
                 .mapToLong(Filter::getLimit)
                 .sum();
     }
@@ -234,7 +238,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
                               Function<T, EventEntityId> idFn,
                               Function<T, Instant> createdAtFn) {
         Map<Boolean, List<Filter>> filtersByHasLimit = filters.stream()
-                .collect(Collectors.partitioningBy(it -> it.hasField(limitFieldDescriptor)));
+                .collect(Collectors.partitioningBy(Filter::hasLimit));
         List<Filter> filtersWithoutLimit = filtersByHasLimit.get(false);
         List<Filter> filtersWithLimit = filtersByHasLimit.get(true);
 
@@ -243,14 +247,18 @@ abstract class AbstractEventEntityService implements EventEntityService {
         // filters without limits can be combined
         if (!filtersWithoutLimit.isEmpty()) {
             Specification<EventEntity> specification = Specification.anyOf(filtersWithoutLimit.stream()
-                    .map(this::fromFilter)
+                    .map(it -> fromFilter(it, defaultLimit))
                     .toList());
             results.add(findLatest.apply(specification, defaultLimit));
         }
 
         // filters with limits must have their own queries (for the custom limit to be applied)
         for (Filter filter : filtersWithLimit) {
-            results.add(findLatest.apply(fromFilter(filter), filter.getLimit()));
+            if (filter.getLimit() == 0) {
+                // no stored events (NIP-01)
+                continue;
+            }
+            results.add(findLatest.apply(fromFilter(filter, filter.getLimit()), filter.getLimit()));
         }
 
         if (results.isEmpty()) {
@@ -308,8 +316,8 @@ abstract class AbstractEventEntityService implements EventEntityService {
                 .toList();
     }
 
-    protected Specification<EventEntity> fromFilter(Filter filter) {
-        return EventEntitySpecifications.fromFilter(filter);
+    protected Specification<EventEntity> fromFilter(Filter filter, int limit) {
+        return EventEntitySpecifications.fromFilter(filter, limit);
     }
 
     @Async

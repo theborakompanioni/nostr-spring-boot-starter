@@ -125,7 +125,7 @@ public class SimpleNostrTemplate implements NostrTemplate {
         return fetchEvents(ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addAllIds(idsAsBytes)
+                        .setIds(IdList.newBuilder().addAllValues(idsAsBytes))
                         .build())
                 .build());
     }
@@ -145,9 +145,9 @@ public class SimpleNostrTemplate implements NostrTemplate {
         return fetchEvents(ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addAllAuthors(publicKeys.stream()
+                        .setAuthors(IdList.newBuilder().addAllValues(publicKeys.stream()
                                 .map(it -> ByteString.copyFrom(it.value.toByteArray()))
-                                .collect(Collectors.toSet()))
+                                .collect(Collectors.toSet())))
                         .build())
                 .build());
     }
@@ -159,8 +159,8 @@ public class SimpleNostrTemplate implements NostrTemplate {
         return fetchEvents(ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addKinds(Kinds.kindProfileMetadata.getValue())
-                        .addAuthors(ByteString.fromHex(publicKey.value.toHex()))
+                        .setKinds(KindList.newBuilder().addValues(Kinds.kindProfileMetadata.getValue()))
+                        .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(publicKey.value.toHex())))
                         .build())
                 .build())
                 .map(it -> JsonReader.fromJson(it.getContent(), ProfileMetadata.newBuilder()))
@@ -174,8 +174,8 @@ public class SimpleNostrTemplate implements NostrTemplate {
         return fetchEvents(ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addKinds(Kinds.kindRelayListMetadata.getValue())
-                        .addAuthors(ByteString.fromHex(publicKey.value.toHex()))
+                        .setKinds(KindList.newBuilder().addValues(Kinds.kindRelayListMetadata.getValue()))
+                        .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(publicKey.value.toHex())))
                         .build())
                 .build())
                 .filter(Nip65::isRelayListEvent)

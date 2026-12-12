@@ -12,6 +12,8 @@ import org.tbk.nostr.nip19.Nip19;
 import org.tbk.nostr.nip19.Npub;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ProfileMetadata;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.json.JsonReader;
@@ -38,8 +40,8 @@ class NostrClientServiceIntegrationE2eTest {
         Event event = sut.subscribeToEvents(ReqRequest.newBuilder()
                         .setId(subscriptionId.getId())
                         .addFilters(Filter.newBuilder()
-                                .addKinds(Kinds.kindProfileMetadata.getValue())
-                                .addAuthors(ByteString.copyFrom(fiatjaf.getPublicKey().value.toByteArray()))
+                                .setKinds(KindList.newBuilder().addValues(Kinds.kindProfileMetadata.getValue()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(fiatjaf.getPublicKey().value.toByteArray())))
                                 .build())
                         .build())
                 .next()

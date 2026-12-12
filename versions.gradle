@@ -15,7 +15,7 @@ ext {
     springdocOpenApiVersion = '3.2.1'
     checkstyleVersion = '14.5.0'
     findsecbugsPluginVersion = '1.14.0'
-    nostrProtoVersion = '0.5.0'
+    nostrProtoVersion = '0.6.0'
     springBootGradlePluginVersion = '4.2.0'
     springBootVersion = springBootGradlePluginVersion
     springShellVersion = '4.0.4'

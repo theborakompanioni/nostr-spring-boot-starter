@@ -17,6 +17,8 @@ import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.nips.Nip40;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ProfileMetadata;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.template.NostrTemplate;
@@ -80,8 +82,8 @@ class NostrTemplateApplicationE2eTest {
         ReqRequest reqRequest = ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addKinds(Kinds.kindTextNote.getValue())
-                        .addAuthors(ByteString.fromHex(signer.getPublicKey().value.toHex()))
+                        .setKinds(KindList.newBuilder().addValues(Kinds.kindTextNote.getValue()))
+                        .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(signer.getPublicKey().value.toHex())))
                         .build())
                 .build();
 

@@ -213,7 +213,7 @@ class NostrClientServiceRelayIntegrationTest {
         return ReqRequest.newBuilder()
                 .setId(id.getId())
                 .addFilters(Filter.newBuilder()
-                        .addAuthors(ByteString.fromHex(signer.getPublicKey().value.toHex()))
+                        .setAuthors(IdList.newBuilder().addValues(ByteString.fromHex(signer.getPublicKey().value.toHex())))
                         .build())
                 .build();
     }

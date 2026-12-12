@@ -15,14 +15,16 @@ NIP-01 compliance (relay behaviour visible to clients):
   greater id) are acknowledged with `true` and a `duplicate:` prefix (was `false` with an `error:` prefix)
 - relay: `CLOSE` messages are not answered anymore (NIP-01 defines no response, `CLOSED` is only sent when the relay
   refuses or ends a subscription)
-- relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids) are refused with `CLOSED`
-  (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` messages with a readable id are answered with
-  `["OK", <id>, false, "invalid: Cannot read event."]` instead of `NOTICE`
+- relay: invalid `REQ`/`COUNT` messages (malformed filters, invalid subscription ids, duplicate keys) are refused with
+  `CLOSED` (`invalid:` prefix) instead of `NOTICE`; unreadable `EVENT` and `AUTH` messages with a readable id are
+  answered with `["OK", <id>, false, "invalid: <reason>"]` instead of `NOTICE`
 - relay: filters are read from the raw JSON and follow NIP-01 strictly: empty lists (e.g. `"ids": []`, `"#e": []`)
   match nothing, `limit: 0` returns no stored events (but the subscription stays active), `ids`/`authors`/`#e`/`#p`
   must be 64-character lowercase hex strings, kinds must be between 0 and 65535, subscription ids must have
-  1 to 64 characters; `null` values of `since`/`until`/`limit` are treated as absent and integral floating point
-  numbers (e.g. `1.0`) are accepted (read exactly: `10.0000000000000001` is refused)
+  1 to 64 characters; `null` values of `since`/`until`/`limit` and tag filters are treated as absent and integral
+  floating point numbers (e.g. `1.0`) are accepted (read exactly: `10.0000000000000001` is refused); tag filters
+  other than single letters (e.g. `#alt`) are refused with `CLOSED` and an `unsupported:` prefix (they were ignored,
+  i.e. the filter matched more events than requested)
 - relay: limits above `max-limit-per-filter` are clamped instead of refused, filters without `limit` get the new
   `default-limit` (defaults to `min(100, max-limit-per-filter)`), or the number of their `ids` if greater (i.e. a
   filter with more `ids` than the advertised NIP-11 `default_limit` returns all of them, up to `max_limit`)
@@ -69,6 +71,15 @@ NIP-01 compliance (relay behaviour visible to clients):
   protected event are rejected
 
 API:
+- update nostr-proto to 0.6.0 (see its changelog): `ids`, `authors` and `kinds` of `Filter` are `IdList`/`KindList`
+  messages (e.g. `setKinds(KindList.newBuilder().addValues(1))` instead of `addKinds(1)`), `since`, `until` and
+  `limit` have presence (e.g. `hasLimit()`), messages of unknown types are read as `UNKNOWN`
+- nostr-core: `MoreFilters#matches`: an empty `ids`, `authors` or `kinds` list matches no event (absent ones match all)
+- relay: messages of unknown types (e.g. `NEG-OPEN` of NIP-77) are passed to the `UnknownRequestHandler`, which
+  answers with a `NOTICE`; events with empty tags (`[]`) or non-string tag values (e.g. `["t",1]`) are refused with
+  `invalid:` and the reason; the `NOTICE` texts for unreadable messages changed (e.g. `Invalid JSON`)
+- client, template: messages of unknown types (e.g. `NEG-MSG`) are passed on as `UNKNOWN` responses (the client
+  skipped them as unreadable, the template failed)
 - relay-core: remove `MaxLimitPerFilterInterceptor` (limits are clamped by `NostrRequestReader`)
 - relay-nip1: remove `EphemeralEventInterceptor` (handled by `DefaultEventRequestHandler`)
 - relay-core: `NostrWebSocketHandlerDispatcher` requires a `NostrRequestReader` (bean provided by the
@@ -178,8 +189,19 @@ API:
   `(kind, created_at DESC, id)` and `(pubkey, kind, created_at DESC, id)`, adds `event.purged_at` with partial indexes
   for purging, and drops the full-text search table `event_nip50_meta_info`. The tables are rewritten:
   the relay cannot serve requests while the migration runs, which takes a while for large databases
+- relay-example: migration V4 (postgres and sqlite) copies `kind` and `created_at` of events to their tags and
+  replaces the tag index with one of single-letter tags only, ordered like the results (sqlite:
+  `(name, value0, created_at DESC, event_id, kind)`, postgres: `(name, substr(value0, 1, 256), created_at DESC,
+  event_id, kind)`): filters with a single tag filter (and optionally kinds, `since`, `until`) read the newest
+  matching tags from the index and look up only these events. Deleted or expired events are excluded afterwards, i.e.
+  such filters might return fewer events than their limit
+- relay-example: sqlite file databases use a separate pool of read-only connections for reads
+  (`spring.datasource.reader.hikari.*`): reads are not blocked by writes anymore, writes still use a single connection;
+  requires `journal_mode=WAL` (checked on startup)
 
 ### Fixed
+- relay: `EVENT` and `AUTH` messages whose event id is not a 64-character lowercase hex string (e.g. uppercase or of
+  another length) are refused with a `NOTICE` (uppercase ids were accepted, ids of other lengths sent back in `OK`)
 - client: a slow consumer no longer stalls the connection: responses are routed to per-consumer bounded buffers, the
   thread reading from the websocket never blocks
 - client: unreadable messages of the relay are skipped (they terminated all consumers of `attach()`) and logged at WARN
@@ -233,7 +255,8 @@ API:
   subscriptions complete
 - client: `EVENT` and `COUNT` requests without an answer are sent again after a reconnect (relays answer an event
   they already have with `duplicate:`); an `AUTH` fails with the new `ConnectionLostException` when its connection
-  is lost before the relay answered, or if issued while not connected (it is never sent on another connection)
+  is lost before the relay answered, or right away if that connection is already lost (it is never sent on another
+  connection)
 
 ## [0.6.0] - 2026-09-09
 ### Changed

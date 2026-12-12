@@ -3,6 +3,7 @@ package org.tbk.nostr.relay.handler;
 import org.junit.jupiter.api.Test;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
@@ -66,7 +67,7 @@ class DefaultReqRequestHandlerTest {
 
         ReqRequest req = ReqRequest.newBuilder()
                 .setId("sub0")
-                .addFilters(Filter.newBuilder().addKinds(1).setLimit(0).build())
+                .addFilters(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setLimit(0).build())
                 .build();
         new DefaultReqRequestHandler(support).handleReqMessage(context, req);
 
@@ -81,13 +82,28 @@ class DefaultReqRequestHandlerTest {
         when(support.findAll(any())).thenReturn(Flux.empty());
 
         NostrRequestContext context = mock(NostrRequestContext.class);
-        Filter limitZero = Filter.newBuilder().addKinds(1).setLimit(0).build();
-        Filter limitOne = Filter.newBuilder().addKinds(2).setLimit(1).build();
+        Filter limitZero = Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).setLimit(0).build();
+        Filter limitOne = Filter.newBuilder().setKinds(KindList.newBuilder().addValues(2)).setLimit(1).build();
         ReqRequest req = ReqRequest.newBuilder().setId("sub0").addFilters(limitZero).addFilters(limitOne).build();
 
         new DefaultReqRequestHandler(support).handleReqMessage(context, req);
 
         verify(support).findAll(List.of(limitOne));
+    }
+
+    @Test
+    void itShouldQueryFiltersWithoutLimit() {
+        NostrSupport support = mock(NostrSupport.class);
+        when(support.findAll(any())).thenReturn(Flux.empty());
+
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        // e.g. a REQ that has not been read with NostrRequestReader, which sets a limit on every filter
+        Filter withoutLimit = Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build();
+        ReqRequest req = ReqRequest.newBuilder().setId("sub0").addFilters(withoutLimit).build();
+
+        new DefaultReqRequestHandler(support).handleReqMessage(context, req);
+
+        verify(support).findAll(List.of(withoutLimit));
     }
 
     @Test
