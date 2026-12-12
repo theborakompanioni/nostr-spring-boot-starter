@@ -57,7 +57,6 @@ org.tbk.nostr.store:
   max-ranges: 100000 # filters needing more index ranges (authors or tag values, times kinds) are refused
   vanish-enabled: false # kind 62 is stored like any other event
   deletion-requests-expire: false # a deletion request keeps refusing its targets after it expired
-  strict-tie-order: true # a limit keeps the lowest ids of events with the same timestamp (NIP-01)
 
 org.tbk.nostr.nip11:
   enabled: true

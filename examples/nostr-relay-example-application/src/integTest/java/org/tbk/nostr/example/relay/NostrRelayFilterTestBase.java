@@ -150,11 +150,28 @@ final class NostrRelayFilterTestBase {
 
                 assertThat(filter.toString(), fetch(nostrTemplate, filter), is(expected));
                 for (int limit : new int[]{1, 2, 3, 10}) {
-                    assertThat(filter + " limit " + limit, fetch(nostrTemplate, filter.toBuilder().setLimit(limit).build()),
-                            is(expected.subList(0, Math.min(limit, expected.size()))));
+                    assertNewestOf(filter + " limit " + limit, fetch(nostrTemplate, filter.toBuilder().setLimit(limit).build()),
+                            expected, limit);
                 }
             }
         }
+    }
+
+    /**
+     * The newest events in NIP-01 order. Which events of the oldest returned timestamp are included is not defined,
+     * if the limit does not cover all of them.
+     *
+     * @param expected all matching events in NIP-01 order
+     */
+    static void assertNewestOf(String reason, List<Event> actual, List<Event> expected, int limit) {
+        assertThat(reason, actual, hasSize(Math.min(limit, expected.size())));
+        if (actual.isEmpty()) {
+            return;
+        }
+        long oldest = actual.getLast().getCreatedAt();
+        List<Event> newer = expected.stream().filter(it -> it.getCreatedAt() > oldest).toList();
+        assertThat(reason, actual.subList(0, newer.size()), is(newer));
+        assertThat(reason, actual, is(expected.stream().filter(actual::contains).toList()));
     }
 
     /**
