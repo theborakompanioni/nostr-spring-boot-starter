@@ -22,8 +22,19 @@ public class TagValuePrefixFunctionContributor implements FunctionContributor {
      */
     public static final int TAG_VALUE_PREFIX_LENGTH = 256;
 
+    /**
+     * The length of a tag name, compared with the literal {@code 1} by tag queries: the partial tag index
+     * ({@code where length(name) = 1}) is only used if the query contains the very same condition.
+     */
+    public static final String FUNC_TAG_NAME_LENGTH = "tag_name_length";
+
     @Override
     public void contributeFunctions(FunctionContributions functionContributions) {
+        functionContributions.getFunctionRegistry().registerPattern(
+                FUNC_TAG_NAME_LENGTH,
+                "length(?1)",
+                functionContributions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.INTEGER)
+        );
         functionContributions.getFunctionRegistry().registerPattern(
                 FUNC_TAG_VALUE_PREFIX,
                 "substr(?1,1,%d)".formatted(TAG_VALUE_PREFIX_LENGTH),

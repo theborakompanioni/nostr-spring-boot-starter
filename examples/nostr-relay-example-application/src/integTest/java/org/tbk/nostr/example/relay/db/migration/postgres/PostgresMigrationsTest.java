@@ -42,7 +42,7 @@ class PostgresMigrationsTest {
     @Test
     void itShouldCreateValidIndexes() {
         List.of(
-                "idx_event_tag_name_value0_prefix",
+                "idx_event_tag_name_value0_prefix_created_at",
                 "idx_event_created_at_id",
                 "idx_event_kind_created_at_id",
                 "idx_event_pubkey_kind_created_at_id",
@@ -53,6 +53,11 @@ class PostgresMigrationsTest {
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_lower_e"), is(nullValue()));
         assertThat("single letter tag indexes are dropped", isValid("idx_event_tag_upper_z"), is(nullValue()));
         assertThat("feed indexes without tie order are dropped", isValid("idx_event_pubkey_kind_created_at"), is(nullValue()));
+        assertThat("the former tag index is dropped", isValid("idx_event_tag_name_value0_prefix"), is(nullValue()));
+
+        // the tag index contains single-letter tags only (NIP-01), ordered like the results (newest first)
+        assertThat(jdbcTemplate.queryForObject("select pg_get_indexdef(to_regclass('idx_event_tag_name_value0_prefix_created_at'))", String.class),
+                endsWith("USING btree (name, substr(value0, 1, 256), created_at DESC, event_id) INCLUDE (kind) WHERE (length(name) = 1)"));
     }
 
     @Test
@@ -100,7 +105,7 @@ class PostgresMigrationsTest {
 
         List<String> versions = jdbcTemplate.queryForList(
                 "select version from flyway_schema_history where version is not null order by installed_rank", String.class);
-        assertThat(versions, contains("1", "2", "3"));
+        assertThat(versions, contains("1", "2", "3", "4"));
     }
 
     /**
@@ -135,7 +140,8 @@ class PostgresMigrationsTest {
             });
             JdbcTemplate template = jdbcTemplate;
 
-            flyway(schema, "latest", new V1__postgresql_init(), new V2__postgresql_nip50_search(), new V3__postgresql_binary_ids_and_query_indexes()).migrate();
+            flyway(schema, "latest", new V1__postgresql_init(), new V2__postgresql_nip50_search(), new V3__postgresql_binary_ids_and_query_indexes(),
+                    new V4__postgresql_tag_query_index()).migrate();
 
             Map<String, Object> event = template.queryForMap("select * from %s.event".formatted(schema));
             assertThat(HexFormat.of().formatHex((byte[]) event.get("id")), is(EVENT_ID));
@@ -144,8 +150,11 @@ class PostgresMigrationsTest {
             assertThat(event.get("expires_at"), is(1000L));
             assertThat(event.get("purged_at"), is(nullValue()));
 
-            byte[] tagEventId = template.queryForObject("select event_id from %s.event_tag where value0 = ?".formatted(schema), byte[].class, PUBKEY);
-            assertThat(HexFormat.of().formatHex(tagEventId), is(EVENT_ID));
+            Map<String, Object> tag = template.queryForMap("select * from %s.event_tag where value0 = ?".formatted(schema), PUBKEY);
+            assertThat(HexFormat.of().formatHex((byte[]) tag.get("event_id")), is(EVENT_ID));
+            // kind and created_at of the event are copied to its tags
+            assertThat(tag.get("kind"), is(1));
+            assertThat(tag.get("created_at"), is(21L));
 
             // full-text search (NIP-50) is not supported anymore
             assertThat(template.queryForObject("select to_regclass(?)::text", String.class, schema + ".event_nip50_meta_info"), is(nullValue()));

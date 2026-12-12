@@ -26,6 +26,16 @@ class NostrRelayFilterSqliteTest {
     }
 
     @Test
+    void itShouldApplyKindsAndTimeToTagFilters() {
+        NostrRelayFilterTestBase.itShouldApplyKindsAndTimeToTagFilters(nostrTemplate);
+    }
+
+    @Test
+    void itShouldMatchNoEventsWithEmptyListsAndTagFilters() {
+        NostrRelayFilterTestBase.itShouldMatchNoEventsWithEmptyListsAndTagFilters(nostrTemplate);
+    }
+
+    @Test
     void itShouldFilterByIdsAuthorsAndKinds() {
         NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
     }

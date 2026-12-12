@@ -15,6 +15,7 @@ import java.sql.Statement;
 import java.util.HexFormat;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalToIgnoringCase;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,7 +61,7 @@ class SqliteMigrationsTest {
                     """, EVENT_ID);
         }
 
-        flyway("latest", new V1__sqlite_init(), new V2__sqlite_nip50_search(), new V3__sqlite_binary_ids_and_query_indexes()).migrate();
+        flyway("latest", allMigrations()).migrate();
 
         try (Connection connection = DriverManager.getConnection(url());
              Statement statement = connection.createStatement()) {
@@ -94,6 +95,63 @@ class SqliteMigrationsTest {
             try (ResultSet strict = statement.executeQuery("select count(*) from pragma_table_list where name in ('event', 'event_tag') and strict = 1")) {
                 strict.next();
                 assertThat(strict.getLong(1), is(2L));
+            }
+        }
+    }
+
+    private static JavaMigration[] allMigrations() {
+        return new JavaMigration[]{new V1__sqlite_init(), new V2__sqlite_nip50_search(), new V3__sqlite_binary_ids_and_query_indexes(),
+                new V4__sqlite_tag_query_index()};
+    }
+
+    @Test
+    void itShouldCopyKindAndCreatedAtOfEventsToTheirTags() throws SQLException {
+        flyway("3", new V1__sqlite_init(), new V2__sqlite_nip50_search(), new V3__sqlite_binary_ids_and_query_indexes()).migrate();
+
+        try (Connection connection = DriverManager.getConnection(url());
+             Statement statement = connection.createStatement()) {
+            statement.execute("""
+                    insert into event (id, pubkey, kind, created_at, content, sig, first_seen_at)
+                    values (unhex('%s'), unhex('%s'), 30023, 21, 'GM', zeroblob(64), 42)""".formatted(EVENT_ID, PUBKEY));
+            statement.execute("""
+                    insert into event (id, pubkey, kind, created_at, content, sig, first_seen_at)
+                    values (unhex('%s'), unhex('%s'), 1, 22, 'GN', zeroblob(64), 43)""".formatted("ef".repeat(32), PUBKEY));
+            // tags of any name, also multi-letter ones and tags without a value
+            statement.execute("""
+                    insert into event_tag (event_id, position, name, value0, value1) values
+                    (unhex('%1$s'), 0, 'd', 'article', null),
+                    (unhex('%1$s'), 1, 'alt', 'an article', null),
+                    (unhex('%1$s'), 2, '-', null, null),
+                    (unhex('%2$s'), 0, 'p', '%3$s', 'wss://relay.example')""".formatted(EVENT_ID, "ef".repeat(32), PUBKEY));
+        }
+
+        flyway("latest", allMigrations()).migrate();
+
+        try (Connection connection = DriverManager.getConnection(url());
+             Statement statement = connection.createStatement()) {
+            try (ResultSet tags = statement.executeQuery("""
+                    select t.name, t.value0, t.value1, t.kind, t.created_at, e.kind as event_kind, e.created_at as event_created_at
+                    from event_tag t join event e on e.id = t.event_id order by t.event_id, t.position""")) {
+                int count = 0;
+                while (tags.next()) {
+                    count++;
+                    assertThat(tags.getString("name"), tags.getInt("kind"), is(tags.getInt("event_kind")));
+                    assertThat(tags.getString("name"), tags.getLong("created_at"), is(tags.getLong("event_created_at")));
+                }
+                assertThat(count, is(4));
+            }
+            try (ResultSet tag = statement.executeQuery("select value0, value1 from event_tag where name = 'p'")) {
+                assertThat(tag.next(), is(true));
+                assertThat(tag.getString("value0"), is(PUBKEY));
+                assertThat(tag.getString("value1"), is("wss://relay.example"));
+            }
+
+            // the tag index contains single-letter tags only (NIP-01), ordered like the results (newest first)
+            try (ResultSet index = statement.executeQuery("select sql from sqlite_master where type = 'index' and tbl_name = 'event_tag' and sql is not null")) {
+                assertThat(index.next(), is(true));
+                assertThat(index.getString("sql"), equalToIgnoringCase("create index idx_event_tag_name_value0_created_at"
+                                                      + " on event_tag (name, value0, created_at desc, event_id, kind) where length(name) = 1"));
+                assertThat("the former tag index is dropped", index.next(), is(false));
             }
         }
     }

@@ -240,7 +240,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
         // filters without limits can be combined
         if (!filtersWithoutLimit.isEmpty()) {
             Specification<EventEntity> specification = Specification.anyOf(filtersWithoutLimit.stream()
-                    .map(this::fromFilter)
+                    .map(it -> fromFilter(it, defaultLimit))
                     .toList());
             results.add(findLatest.apply(specification, defaultLimit));
         }
@@ -251,7 +251,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
                 // no stored events (NIP-01)
                 continue;
             }
-            results.add(findLatest.apply(fromFilter(filter), filter.getLimit()));
+            results.add(findLatest.apply(fromFilter(filter, filter.getLimit()), filter.getLimit()));
         }
 
         if (results.isEmpty()) {
@@ -309,8 +309,8 @@ abstract class AbstractEventEntityService implements EventEntityService {
                 .toList();
     }
 
-    protected Specification<EventEntity> fromFilter(Filter filter) {
-        return EventEntitySpecifications.fromFilter(filter);
+    protected Specification<EventEntity> fromFilter(Filter filter, int limit) {
+        return EventEntitySpecifications.fromFilter(filter, limit);
     }
 
     @Async

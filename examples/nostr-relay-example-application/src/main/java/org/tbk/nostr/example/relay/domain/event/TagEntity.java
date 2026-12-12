@@ -14,6 +14,7 @@ import org.tbk.nostr.proto.TagValue;
 import tools.jackson.jr.ob.JSON;
 
 import javax.annotation.Nullable;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -46,14 +47,25 @@ public class TagEntity implements Entity<EventEntity, TagEntity.TagEntityId> {
     @Column(name = "other_values", updatable = false)
     private final String otherValues;
 
+    // copied from the event (immutable): tag queries find the newest matching events from the tag index alone
+    @Column(name = "kind", nullable = false, updatable = false)
+    private final int kind;
+
+    @NonNull
+    @Column(name = "created_at", nullable = false, updatable = false)
+    @Convert(converter = MoreConverter.InstantToSecondsConverter.class)
+    private final Instant createdAt;
+
     /**
      * Creates a new {@link TagEntity} for the given {@link TagValue}.
      *
      * @param tag must not be {@literal null}.
      */
-    TagEntity(TagValue tag, EventEntity.EventEntityId eventId, int position) {
+    TagEntity(TagValue tag, EventEntity.EventEntityId eventId, int position, int kind, Instant createdAt) {
         this.id = TagEntityId.create(eventId.getId(), position);
         this.name = tag.getName();
+        this.kind = kind;
+        this.createdAt = createdAt;
 
         ProtocolStringList values = tag.getValuesList();
         this.value0 = values.stream().skip(0).findFirst().orElse(null);
