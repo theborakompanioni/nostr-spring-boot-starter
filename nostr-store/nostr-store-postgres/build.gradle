@@ -1,0 +1,22 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr store postgres package'
+
+dependencies {
+    api project(':nostr-store:nostr-store-core')
+    api project(':nostr-store:nostr-store-jdbc')
+
+    implementation 'com.zaxxer:HikariCP'
+    implementation "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
+
+    integTestImplementation testFixtures(project(':nostr-store:nostr-store-core'))
+    integTestImplementation project(':nostr:nostr-core')
+    integTestImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+configurations.matching { it.name.startsWith('integTest') }.configureEach {
+    // testcontainers and kotlin-stdlib (via nostr-core) ask for different versions
+    resolutionStrategy.force 'org.jetbrains:annotations:17.0.0'
+}
