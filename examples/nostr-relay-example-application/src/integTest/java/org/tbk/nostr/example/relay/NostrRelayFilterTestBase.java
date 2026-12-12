@@ -198,6 +198,33 @@ final class NostrRelayFilterTestBase {
     }
 
     /**
+     * Filters without limit are combined into one query (sharing the default limit): each must find its events.
+     */
+    static void itShouldCombineSeveralTagFiltersWithoutLimit(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String value0 = randomHex();
+        String value1 = randomHex();
+        Event event0 = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM0")
+                .setCreatedAt(1_000L)
+                .addTags(MoreTags.named("z", value0)));
+        Event event1 = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM1")
+                .setCreatedAt(1_001L)
+                .addTags(MoreTags.named("y", value1)));
+        sendAll(nostrTemplate, List.of(event0, event1));
+
+        List<Event> events = nostrTemplate.fetchEvents(ReqRequest.newBuilder()
+                        .setId(MoreSubscriptionIds.random().getId())
+                        .addFilters(Filter.newBuilder().addTags(tagFilter("z", value0)))
+                        .addFilters(Filter.newBuilder().addTags(tagFilter("y", value1)).setKinds(KindList.newBuilder().addValues(1)))
+                        .build())
+                .collectList()
+                .blockOptional(Duration.ofSeconds(10))
+                .orElseThrow();
+
+        assertThat(events, contains(event1, event0));
+    }
+
+    /**
      * Events matching more than one value of a tag filter (or having the same tag multiple times)
      * must be returned exactly once - with and without a limit.
      */

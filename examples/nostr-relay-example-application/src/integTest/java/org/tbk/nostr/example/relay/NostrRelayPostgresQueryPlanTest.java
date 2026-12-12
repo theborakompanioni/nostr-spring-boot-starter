@@ -9,7 +9,10 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.example.relay.domain.event.EventEntitySpecifications;
+import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
 import org.tbk.nostr.proto.KindList;
@@ -60,8 +63,12 @@ class NostrRelayPostgresQueryPlanTest {
     }
 
     private Plan genericQueryPlanOf(Filter filter) {
+        return genericQueryPlanOf(() -> eventEntityService.findAll(List.of(filter)));
+    }
+
+    private Plan genericQueryPlanOf(Runnable query) {
         CapturingStatementInspector.clear();
-        eventEntityService.findAll(List.of(filter));
+        query.run();
 
         List<String> eventQueries = CapturingStatementInspector.statements().stream()
                 .filter(it -> it.toLowerCase(Locale.ROOT).matches("(?s)^select [^()]*? from event .*"))
@@ -247,6 +254,19 @@ class NostrRelayPostgresQueryPlanTest {
         assertThat(plan.toString(), plan.plan(), containsString("Index Scan " + TAG_INDEX));
         assertThat(plan.toString(), plan.plan(), containsString("Index Cond: ((name = $3) AND (substr(value0, 1, 256) = substr($"));
         assertThat(plan.plan(), not(containsString("Seq Scan")));
+    }
+
+    // like NostrSupportService: the versions of an addressable event, NIP-09 deletion checks
+    @Test
+    void itShouldUseIndexesForTagLookupsOfAnAuthor() {
+        Plan plan = genericQueryPlanOf(() -> eventEntityService.exists(EventEntitySpecifications.hasPubkey(SimpleSigner.random().getPublicKey())
+                .and(EventEntitySpecifications.hasKind(30023))
+                .and(EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.d, "article"))));
+
+        assertThat(plan.toString(), plan.plan(), containsString("idx_event_pubkey_kind_created_at_id"));
+        // depending on statistics: the tags of each candidate via the primary key, or the exact tag index entry
+        assertThat(plan.toString(), plan.plan(), anyOf(containsString("using event_tag_pkey on event_tag"), containsString(TAG_INDEX)));
+        assertThat(plan.toString(), plan.plan(), not(containsString("Seq Scan")));
     }
 
     @Test

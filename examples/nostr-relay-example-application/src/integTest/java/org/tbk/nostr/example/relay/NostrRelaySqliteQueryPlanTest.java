@@ -296,11 +296,11 @@ class NostrRelaySqliteQueryPlanTest {
     }
 
     @Test
-    void itShouldLookUpExactTagIndexEntriesForDeletionChecks() {
-        // like NostrSupportService#hasDeletionEvent: the deletion events of an author referencing an event
+    void itShouldLookUpExactTagIndexEntriesForAddressableEvents() {
+        // like NostrSupportService#findAll(author, kind, d-tag): the versions of an addressable event
         Plan plan = queryPlanOf(() -> eventEntityService.exists(EventEntitySpecifications.hasPubkey(SimpleSigner.random().getPublicKey())
-                .and(EventEntitySpecifications.hasKind(5))
-                .and(EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.e, ME))));
+                .and(EventEntitySpecifications.hasKind(30023))
+                .and(EventEntitySpecifications.hasTagWithFirstValue(IndexedTag.d, "article"))));
 
         assertThat(plan.all(), containsString("idx_event_pubkey_kind_created_at_id (pubkey=? AND kind=?)"));
         assertThat(plan.all(), containsString("EXISTS " + TAG_INDEX + " (name=? AND value0=? AND created_at=? AND event_id=?)"));

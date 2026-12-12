@@ -13,6 +13,10 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
  * Sqlite allows a single writer at a time, but (in WAL mode) any number of concurrent readers, which are not blocked
@@ -31,8 +35,8 @@ class SqliteDataSourceConfig {
 
     static final String QUERY_ONLY_ON_CONNECTION_INIT_SQL = "PRAGMA query_only = true";
 
-    // sqlite-jdbc calls native code, which pins the carrier of a virtual thread: leave a carrier for the writer and I/O
-    private static final int DEFAULT_READER_POOL_SIZE = Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 8);
+    // sqlite-jdbc calls native code, which pins the carrier of a virtual thread: leave carriers for the writer and I/O
+    private static final int DEFAULT_READER_POOL_SIZE = Math.clamp(Runtime.getRuntime().availableProcessors() - 2, 1, 8);
 
     @Bean
     @ConfigurationProperties("spring.datasource.hikari")
@@ -60,9 +64,27 @@ class SqliteDataSourceConfig {
     @Bean
     @Primary
     DataSource dataSource(HikariDataSource sqliteWriterDataSource, HikariDataSource sqliteReaderDataSource) {
+        requireWalMode(sqliteWriterDataSource);
         LazyConnectionDataSourceProxy dataSource = new LazyConnectionDataSourceProxy(sqliteWriterDataSource);
         dataSource.setReadOnlyDataSource(sqliteReaderDataSource);
         return dataSource;
+    }
+
+    /**
+     * In other journal modes, readers and the writer block each other (and fail with {@code SQLITE_BUSY}).
+     */
+    static void requireWalMode(DataSource dataSource) {
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery("PRAGMA journal_mode")) {
+            String journalMode = resultSet.next() ? resultSet.getString(1) : null;
+            if (!"wal".equalsIgnoreCase(journalMode)) {
+                throw new IllegalStateException("Sqlite file databases must use WAL mode (journal mode is '%s'): add journal_mode=WAL to spring.datasource.url"
+                        .formatted(journalMode));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read the journal mode of the sqlite database", e);
+        }
     }
 
     static boolean isFileDatabase(String url) {
