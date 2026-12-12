@@ -9,6 +9,24 @@ A simple Nostr relay example application. Still WIP.
 ./gradlew -p examples/nostr-relay-example-application bootRun --args="--server.port=7000 --debug"
 ```
 
+## Database
+
+SQLite is used by default (`nostr_relay_example_application.db` in the working directory). The connection settings
+are part of the datasource url (`application.yml`):
+
+- `foreign_keys=true`: required (tags are deleted together with their events)
+- `synchronous=FULL`: every commit is flushed to disk before the event is acknowledged (`OK true`), i.e. acknowledged
+  events survive a power loss or OS crash. `synchronous=NORMAL` is faster (no flush per commit) and still safe against
+  crashes of the application, but the last acknowledged events may be lost on a power loss or OS crash.
+
+To change a setting, override the whole url, e.g. via environment variable (keep all other settings):
+
+```shell
+SPRING_DATASOURCE_URL='jdbc:sqlite:nostr_relay_example_application.db?foreign_keys=true&journal_mode=WAL&synchronous=NORMAL&temp_store=MEMORY&page_size=32768&mmap_size=30000000000'
+```
+
+Tag filters must be single letters (NIP-01): only single-letter tags are indexed.
+
 ## Resources
 
 ### Database Schemas of other relays
