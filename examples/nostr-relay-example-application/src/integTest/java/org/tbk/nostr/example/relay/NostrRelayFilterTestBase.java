@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
+import org.tbk.nostr.nips.Nip9;
 import org.tbk.nostr.proto.*;
 import org.tbk.nostr.template.NostrTemplate;
 import org.tbk.nostr.util.MoreEvents;
@@ -174,6 +175,26 @@ final class NostrRelayFilterTestBase {
         assertThat(fetch(nostrTemplate, filter.toBuilder().addTags(tagFilter("y")).build()), is(empty()));
         assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("z")).setLimit(10).build()), is(empty()));
         assertThat(fetch(nostrTemplate, Filter.newBuilder().addTags(tagFilter("z")).setAuthors(IdList.newBuilder().addValues(event.getPubkey())).build()), is(empty()));
+    }
+
+    /**
+     * Deleted events are never returned. Single tag filters might return fewer events than their limit then.
+     */
+    static void itShouldNotReturnDeletedEventsForTagFilters(NostrTemplate nostrTemplate) {
+        Signer signer = SimpleSigner.random();
+        String value = randomHex();
+        Event older = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "older")
+                .setCreatedAt(1_000L)
+                .addTags(MoreTags.named("z", value)));
+        Event newer = MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "newer")
+                .setCreatedAt(1_001L)
+                .addTags(MoreTags.named("z", value)));
+        sendAll(nostrTemplate, List.of(older, newer, MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(newer))));
+
+        Filter filter = Filter.newBuilder().addTags(tagFilter("z", value)).build();
+        assertThat(fetch(nostrTemplate, filter), contains(older));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(10).build()), contains(older));
+        assertThat(fetch(nostrTemplate, filter.toBuilder().setLimit(1).build()), not(hasItem(newer)));
     }
 
     /**

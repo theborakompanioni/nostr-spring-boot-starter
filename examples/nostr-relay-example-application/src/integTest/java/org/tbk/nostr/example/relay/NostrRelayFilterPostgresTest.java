@@ -36,6 +36,11 @@ class NostrRelayFilterPostgresTest {
     }
 
     @Test
+    void itShouldNotReturnDeletedEventsForTagFilters() {
+        NostrRelayFilterTestBase.itShouldNotReturnDeletedEventsForTagFilters(nostrTemplate);
+    }
+
+    @Test
     void itShouldFilterByIdsAuthorsAndKinds() {
         NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
     }

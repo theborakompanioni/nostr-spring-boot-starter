@@ -12,8 +12,8 @@ import java.util.List;
  *
  * <ul>
  *     <li>{@code event_tag} gets the {@code kind} and {@code created_at} of its event (both immutable).</li>
- *     <li>The tag index is ordered like the results ({@code created_at desc, event_id}) and includes {@code kind}: the
- *     newest matching tags are read from the index, only these events are looked up.</li>
+ *     <li>The tag index is ordered like the results ({@code created_at desc, event_id}) and contains {@code kind} (a key column:
+ *     tags of other kinds are skipped within the index): the newest matching tags are read from the index, only these events are looked up.</li>
  *     <li>Only single-letter tags are indexed (NIP-01): filters on other tags are refused.</li>
  * </ul>
  */
@@ -38,7 +38,7 @@ public class V4__postgresql_tag_query_index extends BaseJavaMigration {
                 // must match the expressions rendered by `TagValuePrefixFunctionContributor` and the tag queries
                 // (`length(name) = 1`, see EventEntitySpecifications)
                 "create index idx_event_tag_name_value0_prefix_created_at"
-                + " on event_tag (name, substr(value0, 1, 256), created_at desc, event_id) include (kind) where length(name) = 1"
+                + " on event_tag (name, substr(value0, 1, 256), created_at desc, event_id, kind) where length(name) = 1"
         );
     }
 }

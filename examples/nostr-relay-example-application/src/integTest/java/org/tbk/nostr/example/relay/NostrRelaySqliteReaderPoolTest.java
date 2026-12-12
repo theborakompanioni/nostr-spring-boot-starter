@@ -65,8 +65,9 @@ class NostrRelaySqliteReaderPoolTest {
 
     @Test
     void itShouldRefuseWritesInReadOnlyTransactions() {
-        assertThrows(Exception.class, () -> transaction(true).executeWithoutResult(status ->
+        Exception e = assertThrows(Exception.class, () -> transaction(true).executeWithoutResult(status ->
                 jdbcTemplate.update("update event set deleted_at = 1 where 1 = 0")));
+        assertThat(e.getMessage(), containsString("SQLITE_READONLY"));
     }
 
     @Test

@@ -14,6 +14,8 @@ class SqliteDataSourceConfigTest {
 
         // in-memory databases are not shared between connections
         assertThat(SqliteDataSourceConfig.isFileDatabase("jdbc:sqlite::memory:"), is(false));
+        assertThat(SqliteDataSourceConfig.isFileDatabase("jdbc:sqlite:"), is(false));
+        assertThat(SqliteDataSourceConfig.isFileDatabase("jdbc:sqlite:?foreign_keys=true"), is(false));
         assertThat(SqliteDataSourceConfig.isFileDatabase("jdbc:sqlite:file:test?mode=memory&foreign_keys=true"), is(false));
 
         assertThat(SqliteDataSourceConfig.isFileDatabase("jdbc:postgresql://localhost:5432/relay"), is(false));
