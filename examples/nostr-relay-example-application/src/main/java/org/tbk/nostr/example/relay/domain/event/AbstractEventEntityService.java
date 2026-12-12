@@ -59,16 +59,19 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<EventEntity> findById(EventEntityId eventId) {
         return events.findById(eventId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAll(Specification<EventEntity> specs) {
         return events.findAll(specs);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean exists(Specification<EventEntity> specs) {
         return events.exists(specs);
     }
@@ -182,11 +185,13 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAll(Collection<Filter> filters) {
         return query(filters, this::findLatest, EventEntity::getId, EventEntity::getCreatedAt);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntityId> findAllIds(Collection<Filter> filters) {
         return query(filters, this::findLatestIds, IdAndCreatedAt::id, IdAndCreatedAt::createdAt).stream()
                 .map(IdAndCreatedAt::id)
@@ -194,6 +199,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventEntity> findAllByIds(List<EventEntityId> ids) {
         if (ids.isEmpty()) {
             return List.of();
@@ -211,6 +217,7 @@ abstract class AbstractEventEntityService implements EventEntityService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public long maxResultCount(Collection<Filter> filters) {
         boolean hasFilterWithoutLimit = filters.stream().anyMatch(it -> !it.hasLimit());
         return (hasFilterWithoutLimit ? defaultLimit : 0) + filters.stream()
