@@ -6,29 +6,30 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
+import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
-import org.tbk.nostr.proto.Event;
+import org.tbk.nostr.relay.NostrSupport;
 import org.tbk.nostr.util.MoreEvents;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Sqlite: writes use a single connection, reads use a separate pool of read-only connections (WAL mode), i.e. reads
- * are not blocked by a running write.
+ * Sqlite: writes use the single connection of the datasource, reads use the store's pool of read-only connections
+ * (WAL mode), i.e. reads are not blocked by a running write.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)
@@ -36,105 +37,77 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class NostrRelaySqliteReaderPoolTest {
 
     @Autowired
-    private EventEntityService eventEntityService;
+    private NostrSupport nostrSupport;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private PlatformTransactionManager transactionManager;
-
-    private TransactionTemplate transaction(boolean readOnly) {
-        TransactionTemplate template = new TransactionTemplate(transactionManager);
-        template.setReadOnly(readOnly);
-        return template;
-    }
 
     private static Event randomEvent() {
         Signer signer = SimpleSigner.random();
         return MoreEvents.finalize(signer, Nip1.createTextNote(signer.getPublicKey(), "GM"));
     }
 
-    @Test
-    void itShouldUseReadOnlyConnectionsForReadOnlyTransactions() {
-        assertThat(transaction(true).execute(status -> jdbcTemplate.queryForObject("PRAGMA query_only", Integer.class)), is(1));
-        assertThat(transaction(false).execute(status -> jdbcTemplate.queryForObject("PRAGMA query_only", Integer.class)), is(0));
-        // outside of transactions (e.g. migrations)
-        assertThat(jdbcTemplate.queryForObject("PRAGMA query_only", Integer.class), is(0));
+    private List<Event> find(Event... events) {
+        IdList.Builder ids = IdList.newBuilder();
+        for (Event event : events) {
+            ids.addValues(event.getId());
+        }
+        return nostrSupport.findAll(List.of(Filter.newBuilder().setIds(ids).build())).collectList().block();
     }
 
     @Test
-    void itShouldRefuseWritesInReadOnlyTransactions() {
-        Exception e = assertThrows(Exception.class, () -> transaction(true).executeWithoutResult(status ->
-                jdbcTemplate.update("update event set deleted_at = 1 where 1 = 0")));
-        assertThat(e.getMessage(), containsString("SQLITE_READONLY"));
+    void itShouldCreateTheSchemaWithASingleMigration() {
+        List<Map<String, Object>> migrations = jdbcTemplate.queryForList(
+                "select version, success from flyway_schema_history where version is not null order by installed_rank");
+        assertThat(migrations, hasSize(1));
+        assertThat(migrations.getFirst().get("version"), is("1"));
+        assertThat(jdbcTemplate.queryForObject("PRAGMA journal_mode", String.class), is("wal"));
+        // the datasource is the writer
+        assertThat(jdbcTemplate.queryForObject("PRAGMA query_only", Integer.class), is(0));
     }
 
     @Test
     void itShouldReadWhileWriting() throws Exception {
         Event stored = randomEvent();
-        eventEntityService.createEvent(stored);
+        assertThat(nostrSupport.createEvent(stored).block().getSuccess(), is(true));
 
+        CompletableFuture<?> pendingWrite;
         Event pending = randomEvent();
-        CountDownLatch written = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        CompletableFuture<Void> write = CompletableFuture.runAsync(() -> transaction(false).executeWithoutResult(status -> {
-            eventEntityService.createEvent(pending);
-            // the write lock of sqlite is held from the first write until commit
-            status.flush();
-            written.countDown();
-            try {
-                assertThat(release.await(30, TimeUnit.SECONDS), is(true));
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
+        // the single writer connection is in use and holds the write lock of sqlite: reads must not wait for it
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("create table reader_pool_test (x)");
+                assertThat(CompletableFuture.supplyAsync(() -> find(stored)).get(5, TimeUnit.SECONDS), contains(stored));
+
+                // a write waits for the connection, and is not visible before it is committed
+                pendingWrite = CompletableFuture.supplyAsync(() -> nostrSupport.createEvent(pending).block());
+                assertThat(CompletableFuture.supplyAsync(() -> find(stored, pending)).get(5, TimeUnit.SECONDS), contains(stored));
+            } finally {
+                connection.rollback();
+                connection.setAutoCommit(true);
             }
-        }));
-        try {
-            assertThat(written.await(30, TimeUnit.SECONDS), is(true));
-
-            // the single writer connection is in use: reads must not wait for it
-            Filter filter = Filter.newBuilder().setIds(IdList.newBuilder()
-                    .addValues(stored.getId())
-                    .addValues(pending.getId())).build();
-            List<?> found = CompletableFuture.supplyAsync(() -> eventEntityService.findAll(List.of(filter)))
-                    .get(5, TimeUnit.SECONDS);
-
-            // uncommitted writes are not visible
-            assertThat(found, hasSize(1));
-        } finally {
-            release.countDown();
         }
-        write.get(30, TimeUnit.SECONDS);
-
-        assertThat(eventEntityService.findAll(List.of(Filter.newBuilder().setIds(IdList.newBuilder()
-                .addValues(pending.getId())).build())), hasSize(1));
+        pendingWrite.get(30, TimeUnit.SECONDS);
+        assertThat(find(pending), contains(pending));
     }
 
     @Test
     void itShouldReadInParallel() throws Exception {
         Event stored = randomEvent();
-        eventEntityService.createEvent(stored);
-        Filter filter = Filter.newBuilder().setIds(IdList.newBuilder().addValues(stored.getId())).build();
+        assertThat(nostrSupport.createEvent(stored).block().getSuccess(), is(true));
 
-        CountDownLatch reading = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        CompletableFuture<Void> read = CompletableFuture.runAsync(() -> transaction(true).executeWithoutResult(status -> {
-            assertThat(eventEntityService.findAll(List.of(filter)), hasSize(1));
-            reading.countDown();
-            try {
-                assertThat(release.await(30, TimeUnit.SECONDS), is(true));
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-        }));
-        try {
-            assertThat(reading.await(30, TimeUnit.SECONDS), is(true));
-            // another read and a write while a read transaction is open
-            assertThat(CompletableFuture.supplyAsync(() -> eventEntityService.findAll(List.of(filter))).get(5, TimeUnit.SECONDS), hasSize(1));
-            CompletableFuture.runAsync(() -> eventEntityService.createEvent(randomEvent())).get(5, TimeUnit.SECONDS);
-        } finally {
-            release.countDown();
+        List<CompletableFuture<List<Event>>> reads = IntStream.range(0, 16)
+                .mapToObj(i -> CompletableFuture.supplyAsync(() -> find(stored)))
+                .toList();
+        CompletableFuture<?> write = CompletableFuture.runAsync(() -> nostrSupport.createEvent(randomEvent()).block());
+
+        for (CompletableFuture<List<Event>> read : reads) {
+            assertThat(read.get(10, TimeUnit.SECONDS), contains(stored));
         }
-        read.get(30, TimeUnit.SECONDS);
+        write.get(10, TimeUnit.SECONDS);
     }
 }

@@ -61,7 +61,7 @@ class NostrRelayExampleApplicationTest {
                 .<Class<?>>map(Object::getClass)
                 .toList();
 
-        int eventStream = interceptors.indexOf(org.tbk.nostr.relay.support.SimpleEventStreamSupport.class);
+        int eventStream = interceptors.indexOf(org.tbk.nostr.example.relay.impl.StoreEventStreamSupport.class);
         int deletion = interceptors.indexOf(org.tbk.nostr.relay.nip9.interceptor.DeletionEventHandlerInterceptor.class);
         int replaceable = interceptors.indexOf(org.tbk.nostr.relay.nip1.interceptor.ReplaceableEventInterceptor.class);
         int subscription = interceptors.indexOf(org.tbk.nostr.relay.interceptor.SubscriptionInterceptor.class);

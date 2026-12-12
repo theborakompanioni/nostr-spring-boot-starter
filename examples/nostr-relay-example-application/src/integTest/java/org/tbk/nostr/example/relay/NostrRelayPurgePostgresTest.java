@@ -6,7 +6,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.store.EventStore;
 import org.tbk.nostr.template.NostrTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -18,58 +18,48 @@ class NostrRelayPurgePostgresTest {
     private NostrTemplate nostrTemplate;
 
     @Autowired
-    private EventEntityService eventEntityService;
+    private EventStore eventStore;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void itShouldPurgeDeletedEventsKeepingTombstones() {
-        NostrRelayPurgeTestBase.itShouldPurgeDeletedEventsKeepingTombstones(eventEntityService, jdbcTemplate);
+    void itShouldRemoveDeletedEventsKeepingDeletionRequests() {
+        NostrRelayPurgeTestBase.itShouldRemoveDeletedEventsKeepingDeletionRequests(nostrTemplate, eventStore, jdbcTemplate);
     }
 
     @Test
     void itShouldPurgeExpiredEvents() {
-        NostrRelayPurgeTestBase.itShouldPurgeExpiredEvents(eventEntityService);
+        NostrRelayPurgeTestBase.itShouldPurgeExpiredEvents(eventStore, jdbcTemplate);
     }
 
     @Test
     void itShouldNeverPurgeDeletionEvents() {
-        NostrRelayPurgeTestBase.itShouldNeverPurgeDeletionEvents(eventEntityService);
+        NostrRelayPurgeTestBase.itShouldNeverPurgeDeletionEvents(nostrTemplate, eventStore, jdbcTemplate);
     }
 
     @Test
     void itShouldPurgeInBatches() {
-        NostrRelayPurgeTestBase.itShouldPurgeInBatches(eventEntityService);
-    }
-
-    @Test
-    void itShouldPurgeFullBatchesOfEventsBothDeletedAndExpired() {
-        NostrRelayPurgeTestBase.itShouldPurgeFullBatchesOfEventsBothDeletedAndExpired(eventEntityService);
-    }
-
-    @Test
-    void itShouldMarkEventsWithHugeExpiration() {
-        NostrRelayPurgeTestBase.itShouldMarkEventsWithHugeExpiration(eventEntityService);
+        NostrRelayPurgeTestBase.itShouldPurgeInBatches(eventStore, jdbcTemplate);
     }
 
     @Test
     void itShouldNotAcceptPurgedEventsAgain() {
-        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedEventsAgain(nostrTemplate, eventEntityService);
+        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedEventsAgain(nostrTemplate, eventStore, jdbcTemplate);
     }
 
     @Test
     void itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain() {
-        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain(nostrTemplate, eventEntityService);
+        NostrRelayPurgeTestBase.itShouldNotAcceptPurgedOlderVersionOfReplaceableEventAgain(nostrTemplate, jdbcTemplate);
     }
 
     @Test
     void itShouldKeepCurrentReplaceableEventWhenSentAgain() {
-        NostrRelayPurgeTestBase.itShouldKeepCurrentReplaceableEventWhenSentAgain(nostrTemplate, eventEntityService);
+        NostrRelayPurgeTestBase.itShouldKeepCurrentReplaceableEventWhenSentAgain(nostrTemplate, jdbcTemplate);
     }
 
     @Test
     void itShouldAcceptNewerVersionAfterDeletionByCoordinates() {
-        NostrRelayPurgeTestBase.itShouldAcceptNewerVersionAfterDeletionByCoordinates(nostrTemplate, eventEntityService);
+        NostrRelayPurgeTestBase.itShouldAcceptNewerVersionAfterDeletionByCoordinates(nostrTemplate, jdbcTemplate);
     }
 }
