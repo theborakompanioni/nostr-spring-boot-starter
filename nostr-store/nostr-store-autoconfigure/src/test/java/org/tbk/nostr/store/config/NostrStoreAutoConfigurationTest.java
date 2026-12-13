@@ -33,10 +33,12 @@ class NostrStoreAutoConfigurationTest {
 
     @Test
     void itShouldCreateTheStoreAndItsSchema() {
-        runner("plain.db").withPropertyValues("org.tbk.nostr.store.max-limit=7", "org.tbk.nostr.store.sqlite.reader-pool-size=2")
+        runner("plain.db").withPropertyValues("org.tbk.nostr.store.max-limit=7", "org.tbk.nostr.store.sqlite.reader-pool-size=2",
+                        "org.tbk.nostr.store.delete-chunk-size=5")
                 .run(context -> {
                     assertThat(context).hasSingleBean(EventStore.class);
                     assertThat(context.getBean(StoreConfig.class).maxLimit()).isEqualTo(7);
+                    assertThat(context.getBean(StoreConfig.class).deleteChunkSize()).isEqualTo(5);
 
                     EventStore store = context.getBean(EventStore.class);
                     Event event = TestEvents.event(TestEvents.pubkey(), 1, 100, "x");

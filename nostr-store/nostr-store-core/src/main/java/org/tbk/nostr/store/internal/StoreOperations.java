@@ -40,6 +40,7 @@ public final class StoreOperations {
     private static final String RELEASE = "RELEASE SAVEPOINT nostr_event";
     private static final String ROLLBACK_TO = "ROLLBACK TO SAVEPOINT nostr_event";
     private static final int REBUILD_BATCH_SIZE = 1_000;
+    private static final long MAX_VANISH_PAUSE_MS = 1_000;
 
     private final StoreDialect dialect;
     private final ConnectionSource connections;
@@ -238,11 +239,24 @@ public final class StoreOperations {
         for (byte[] pubkey : pending) {
             boolean done = false;
             while (!done && !stop.getAsBoolean()) {
+                long start = System.nanoTime();
                 done = connections.write(c -> {
                     dialect.lockAuthors(c, List.of(pubkey));
                     return ingestor.continueVanish(c, pubkey);
                 });
+                if (!done) {
+                    // other writers get as much time as the chunk took: back to back, the chunks starve them on sqlite
+                    pause(Math.min((System.nanoTime() - start) / 1_000_000, MAX_VANISH_PAUSE_MS));
+                }
             }
+        }
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

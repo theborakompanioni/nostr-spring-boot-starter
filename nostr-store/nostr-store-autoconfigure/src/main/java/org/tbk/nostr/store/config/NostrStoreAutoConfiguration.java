@@ -54,6 +54,9 @@ public class NostrStoreAutoConfiguration {
                 .verifyId(properties.verifyId())
                 .deletionRequestsExpire(properties.deletionRequestsExpire())
                 .strictTieOrder(properties.strictTieOrder());
+        if (properties.deleteChunkSize() != null) {
+            config.deleteChunkSize(properties.deleteChunkSize());
+        }
         if (properties.maxLimit() != null) {
             config.maxLimit(properties.maxLimit());
         }

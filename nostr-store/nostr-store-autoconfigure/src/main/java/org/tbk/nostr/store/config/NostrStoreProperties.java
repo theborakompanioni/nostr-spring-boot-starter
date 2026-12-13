@@ -19,6 +19,9 @@ import java.time.Duration;
  * @param defaultLimit     the events a filter without limit returns ({@code maxLimit} if not set)
  * @param maxRanges        the most index ranges a filter may need: broader filters are refused
  * @param queryTimeout     the time a query may take
+ * @param deleteChunkSize  the number of events deleted per transaction by large deletes, e.g. a request to vanish
+ *                         of an author with many events (default 1,000). Other writes wait for a chunk on sqlite:
+ *                         smaller chunks shorten that wait and make the delete take longer overall
  * @param sqlite           settings on sqlite
  * @param postgres         settings on postgres
  */
@@ -35,6 +38,7 @@ public record NostrStoreProperties(Boolean enabled,
                                    Integer defaultLimit,
                                    Integer maxRanges,
                                    Duration queryTimeout,
+                                   Integer deleteChunkSize,
                                    Sqlite sqlite,
                                    Postgres postgres) {
 
