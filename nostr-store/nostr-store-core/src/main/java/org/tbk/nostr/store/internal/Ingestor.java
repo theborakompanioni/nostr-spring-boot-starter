@@ -37,13 +37,13 @@ final class Ingestor {
         this.config = config;
     }
 
-    /**
-     * What a transaction did, for what follows its commit.
-     */
     // how far a request to vanish may be dated ahead of the store's clock (wrong clocks): beyond that it would
     // refuse the events the author publishes in the meantime
     static final long VANISH_MAX_SECONDS_AHEAD = 600;
 
+    /**
+     * What a transaction did, for what follows its commit.
+     */
     static final class Outcome {
         final List<StoredEvent> stored = new ArrayList<>();
         final List<Long> seqs = new ArrayList<>();
@@ -200,6 +200,7 @@ final class Ingestor {
         }
         int chunk = config.deleteChunkSize();
         if (deleteVanished(c, pubkey, until, chunk) >= chunk) {
+            // a full chunk was found: there may be more
             return false;
         }
         StoreStatement done = c.prepare(Sql.VANISH_DONE).bindBytes(1, pubkey);
@@ -213,6 +214,8 @@ final class Ingestor {
 
     /**
      * Deletes at most {@code limit} events of a vanished pubkey and gift wraps addressed to it, up to the given time.
+     *
+     * @return the number of events found: some may have been deleted by someone else in the meantime
      */
     private int deleteVanished(StoreConnection c, byte[] pubkey, long until, int limit) {
         List<Long> seqs = new ArrayList<>();
@@ -224,17 +227,16 @@ final class Ingestor {
         } finally {
             events.reset();
         }
-        int deleted = 0;
         for (long seq : seqs) {
-            deleted += deleteEvent(c, seq) ? 1 : 0;
+            deleteEvent(c, seq);
         }
-        if (deleted >= limit) {
-            return deleted;
+        if (seqs.size() >= limit) {
+            return seqs.size();
         }
 
         byte[] wrapKey = TagKeys.tagKey('p', Hex.encode(pubkey));
         List<long[]> wraps = new ArrayList<>();
-        StoreStatement select = c.prepare(Sql.VANISH_GIFT_WRAPS).bindBytes(1, wrapKey).bindLong(2, until).bindLong(3, limit - deleted);
+        StoreStatement select = c.prepare(Sql.VANISH_GIFT_WRAPS).bindBytes(1, wrapKey).bindLong(2, until).bindLong(3, limit - seqs.size());
         try {
             while (select.step()) {
                 wraps.add(new long[]{select.getLong(1), select.getLong(2)});
@@ -247,9 +249,8 @@ final class Ingestor {
                 // an index entry without event: remove it, or it would be found again and again
                 dialect.deleteTags(c, List.of(wrapKey), Kinds.GIFT_WRAP, wrap[0], wrap[1]);
             }
-            deleted++;
         }
-        return deleted;
+        return seqs.size() + wraps.size();
     }
 
     // --- NIP-09
@@ -439,7 +440,7 @@ final class Ingestor {
         }
     }
 
-    private static List<byte[]> recipients(PreparedEvent e) {
+    static List<byte[]> recipients(PreparedEvent e) {
         List<byte[]> recipients = new ArrayList<>();
         for (TagValue tag : e.event().getTagsList()) {
             if ("p".equals(tag.getName()) && tag.getValuesCount() > 0) {

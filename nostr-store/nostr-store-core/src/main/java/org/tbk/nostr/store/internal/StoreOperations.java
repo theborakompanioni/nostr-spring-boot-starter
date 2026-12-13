@@ -13,6 +13,7 @@ import org.tbk.nostr.store.StoredEvent;
 import org.tbk.nostr.store.codec.EventCodec;
 import org.tbk.nostr.store.codec.TagKeys;
 import org.tbk.nostr.store.codec.InvalidEventException;
+import org.tbk.nostr.store.codec.Hex;
 import org.tbk.nostr.store.codec.Kinds;
 import org.tbk.nostr.store.codec.PreparedEvent;
 import org.tbk.nostr.store.query.QueryPlan;
@@ -114,7 +115,13 @@ public final class StoreOperations {
 
         // all authors of a batch are locked in sorted order
         TreeSet<byte[]> authors = new TreeSet<>(Arrays::compareUnsigned);
-        events.forEach(it -> authors.add(it.pubkey()));
+        for (PreparedEvent event : events) {
+            authors.add(event.pubkey());
+            if (event.kind() == Kinds.GIFT_WRAP) {
+                // also the recipients: they may delete the wrap, or vanish, at the same time
+                authors.addAll(Ingestor.recipients(event));
+            }
+        }
         dialect.lockAuthors(c, List.copyOf(authors));
 
         Long relayId = relay == null ? null : ingestor.relayId(c, relay);
@@ -237,17 +244,26 @@ public final class StoreOperations {
             return rows;
         });
         for (byte[] pubkey : pending) {
-            boolean done = false;
-            while (!done && !stop.getAsBoolean()) {
-                long start = System.nanoTime();
-                done = connections.write(c -> {
-                    dialect.lockAuthors(c, List.of(pubkey));
-                    return ingestor.continueVanish(c, pubkey);
-                });
-                if (!done) {
-                    // other writers get as much time as the chunk took: back to back, the chunks starve them on sqlite
-                    pause(Math.min((System.nanoTime() - start) / 1_000_000, MAX_VANISH_PAUSE_MS));
-                }
+            try {
+                continueVanish(pubkey, stop);
+            } catch (RuntimeException e) {
+                // stays pending and is tried again: the others must not wait for it
+                log.warn("Could not finish the request to vanish of {}", Hex.encode(pubkey), e);
+            }
+        }
+    }
+
+    private void continueVanish(byte[] pubkey, BooleanSupplier stop) {
+        boolean done = false;
+        while (!done && !stop.getAsBoolean()) {
+            long start = System.nanoTime();
+            done = connections.write(c -> {
+                dialect.lockAuthors(c, List.of(pubkey));
+                return ingestor.continueVanish(c, pubkey);
+            });
+            if (!done) {
+                // other writers get as much time as the chunk took: back to back, the chunks starve them on sqlite
+                pause(Math.min((System.nanoTime() - start) / 1_000_000, MAX_VANISH_PAUSE_MS));
             }
         }
     }

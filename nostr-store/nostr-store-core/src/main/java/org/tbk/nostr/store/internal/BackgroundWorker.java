@@ -45,8 +45,9 @@ public final class BackgroundWorker implements AutoCloseable {
         while (!closed) {
             try {
                 task.run();
-            } catch (RuntimeException e) {
-                log.warn("Background task {} failed: {}", thread.getName(), e.getMessage());
+            } catch (Throwable e) {
+                // never ends the thread: the task is tried again
+                log.warn("Background task {} failed", thread.getName(), e);
             }
             try {
                 if (!closed) {

@@ -75,6 +75,18 @@ class BackgroundWorkerTest {
     }
 
     @Test
+    void itShouldKeepRunningAfterAnError() throws InterruptedException {
+        Semaphore runs = new Semaphore(0);
+        try (BackgroundWorker worker = new BackgroundWorker("test", 20, () -> {
+            runs.release();
+            throw new StackOverflowError("test");
+        })) {
+            worker.start();
+            assertThat(runs.tryAcquire(3, 5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
     void itShouldStopWhenClosed() throws InterruptedException {
         Semaphore runs = new Semaphore(0);
         BackgroundWorker worker = new BackgroundWorker("test", 20, runs::release);

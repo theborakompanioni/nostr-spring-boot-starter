@@ -448,7 +448,7 @@ public abstract class AbstractEventStoreContractTest {
         Event vanish = event(author, 62, NOW - 10, "bye", tag("relay", "ALL_RELAYS"));
         assertThat(store.ingest(vanish).status()).isEqualTo(Status.STORED);
 
-        // the first chunk has been deleted with the request, the others follow in the background
+        // at least the first chunk has been deleted with the request, the others follow in the background
         assertThat(store.query(filter().setLimit(100).build())).hasSizeLessThanOrEqualTo(events.size() - 7);
         awaitVanished();
         assertThat(queryIds(store, filter().setLimit(100)))
@@ -474,21 +474,65 @@ public abstract class AbstractEventStoreContractTest {
         assertThat(support().countRows("vanish")).isEqualTo(1);
     }
 
+    // many times: a delete that is merely quick in the background would not always be done in time
     @Test
     void itShouldHaveDeletedSmallAuthorsWhenARequestToVanishReturns() {
         EventStore store = open(config().vanishCheckIntervalMs(HOUR_MS).build());
+        for (int round = 0; round < 50; round++) {
+            byte[] author = pubkey();
+            List<Event> events = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                events.add(event(author, 1, NOW - 100 + i, "note " + i, tag("t", "x")));
+            }
+            store.ingestAll(events);
+
+            assertThat(store.ingest(event(author, 62, NOW, "bye")).status()).isEqualTo(Status.STORED);
+
+            assertThat(eventRows()).isZero();
+            assertThat(tagRows()).isZero();
+            assertThat(support().countRows("vanish WHERE pending = 1")).isZero();
+        }
+    }
+
+    @Test
+    void itShouldApplyANewerRequestToVanishWhileAnOlderOneIsUnfinished() {
+        EventStore store = open(config().deleteChunkSize(3).vanishCheckIntervalMs(HOUR_MS).build());
+        byte[] author = leaveVanishUnfinished(store);
+        Event between = event(author, 1, NOW + 5, "between the requests");
+        Event after = event(author, 1, NOW + 20, "after the requests");
+        assertThat(store.ingestAll(List.of(between, after))).allMatch(it -> it.status() == Status.STORED);
+
+        assertThat(store.ingest(event(author, 62, NOW - 10, "older")).status()).isEqualTo(Status.DUPLICATE);
+        assertThat(store.ingest(event(author, 62, NOW + 10, "newer")).status()).isEqualTo(Status.STORED);
+
+        awaitVanished();
+        assertThat(queryIds(store, filter().setAuthors(ids(author)))).containsExactly(idHex(after));
+        assertThat(store.ingest(between).status()).isEqualTo(Status.VANISHED);
+        assertThat(support().countRows("vanish")).isEqualTo(1);
+    }
+
+    @Test
+    void itShouldFinishARequestToVanishInterruptedByClosing() {
+        EventStore first = open(config().deleteChunkSize(1).vanishCheckIntervalMs(HOUR_MS).build());
         byte[] author = pubkey();
         List<Event> events = new ArrayList<>();
-        for (int i = 0; i < 20; i++) {
-            events.add(event(author, 1, NOW - 100 + i, "note " + i, tag("t", "x")));
+        for (int i = 0; i < 1_000; i++) {
+            events.add(event(author, 1, NOW - 2_000 + i, "note " + i));
         }
-        store.ingestAll(events);
+        first.ingestAll(events);
+        assertThat(first.ingest(event(author, 62, NOW, "bye")).status()).isEqualTo(Status.STORED);
 
-        assertThat(store.ingest(event(author, 62, NOW, "bye")).status()).isEqualTo(Status.STORED);
+        long start = System.nanoTime();
+        first.close();
+        assertThat(System.nanoTime() - start).as("closing does not wait for the delete").isLessThan(5_000_000_000L);
 
-        assertThat(eventRows()).isZero();
-        assertThat(tagRows()).isZero();
-        assertThat(support().countRows("vanish WHERE pending = 1")).isZero();
+        EventStore store = support().reopen(config().vanishCheckIntervalMs(HOUR_MS).build());
+        try {
+            awaitVanished();
+            assertThat(eventRows()).isZero();
+        } finally {
+            store.close();
+        }
     }
 
     @Test
