@@ -16,6 +16,8 @@ dependencies {
     compileOnly project(':nostr-relay:nostr-relay-nip62')
     compileOnly project(':nostr-relay:nostr-relay-nip70')
 
+    compileOnly project(':nostr-store:nostr-store-core')
+
     compileOnly 'org.springframework:spring-websocket'
     implementation 'org.springframework.boot:spring-boot-autoconfigure'
 
@@ -24,4 +26,5 @@ dependencies {
 
     testImplementation project(':nostr-relay:nostr-relay-nip42')
     testImplementation project(':nostr-relay:nostr-relay-nip62')
+    testImplementation project(':nostr-store:nostr-store-core')
 }

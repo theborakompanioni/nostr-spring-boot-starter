@@ -150,7 +150,8 @@ API:
 
 ### Added
 - relay-nip62: requests to vanish must be addressed to the relay (`org.tbk.nostr.relay.hosts`) or to all relays;
-  enable with `org.tbk.nostr.nip62.enabled`. Deleting is up to the storage, e.g. `nostr-store`
+  enable with `org.tbk.nostr.nip62.enabled`. Deleting is up to the storage, e.g. `nostr-store`: the relay warns on
+  startup if the store applies requests the relay does not check
 - store: event store for relays and clients on postgres and sqlite (`nostr-store-core`, `nostr-store-postgres`,
   `nostr-store-sqlite`, `nostr-store-autoconfigure`, `nostr-store-starter`): binary ids, a single tag index,
   queries bounded by filter size, NIP-09/NIP-40/NIP-62 on ingest, optional record of the relays an event was seen on,
