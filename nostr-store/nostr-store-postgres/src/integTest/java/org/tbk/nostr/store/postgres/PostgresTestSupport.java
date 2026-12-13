@@ -55,6 +55,21 @@ final class PostgresTestSupport implements StoreTestSupport {
     }
 
     @Override
+    public EventStore reopen(StoreConfig config) {
+        return openSameDatabase(config, PostgresStoreSettings.defaults());
+    }
+
+    @Override
+    public void execute(String sql) {
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Override
     public long countRows(String table) {
         try (Connection connection = connect();
              Statement statement = connection.createStatement();

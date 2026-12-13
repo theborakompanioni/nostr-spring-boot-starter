@@ -2,6 +2,7 @@ package org.tbk.nostr.store;
 
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.store.internal.BackgroundWorker;
 import org.tbk.nostr.store.spi.ConnectionSource;
 import org.tbk.nostr.store.spi.StoreDialect;
 
@@ -15,10 +16,22 @@ import java.util.Optional;
 public class DefaultEventStore implements EventStore {
     private final org.tbk.nostr.store.internal.StoreOperations operations;
     private final ConnectionSource connections;
+    private final BackgroundWorker vanishWorker;
 
     public DefaultEventStore(StoreDialect dialect, ConnectionSource connections, StoreConfig config) {
         this.connections = connections;
         this.operations = new org.tbk.nostr.store.internal.StoreOperations(dialect, connections, config);
+        if (config.vanishEnabled()) {
+            // finishes large requests to vanish, also those another process or a crash left behind
+            BackgroundWorker[] worker = new BackgroundWorker[1];
+            worker[0] = new BackgroundWorker("nostr-store-vanish", config.vanishCheckIntervalMs(),
+                    () -> operations.continuePendingVanishes(() -> worker[0].isClosed()));
+            this.vanishWorker = worker[0];
+            operations.onVanishPending(vanishWorker::wake);
+            vanishWorker.start();
+        } else {
+            this.vanishWorker = null;
+        }
     }
 
     @Override
@@ -92,11 +105,6 @@ public class DefaultEventStore implements EventStore {
     }
 
     @Override
-    public int continueVanish(int limit) {
-        return operations.continueVanish(limit);
-    }
-
-    @Override
     public int removeOrphanTagRows(int limit) {
         return operations.removeOrphanTagRows(limit);
     }
@@ -125,6 +133,9 @@ public class DefaultEventStore implements EventStore {
 
     @Override
     public void close() {
+        if (vanishWorker != null) {
+            vanishWorker.close();
+        }
         connections.close();
     }
 }

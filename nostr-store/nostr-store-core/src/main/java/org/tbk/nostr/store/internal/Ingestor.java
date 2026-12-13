@@ -1,7 +1,6 @@
 package org.tbk.nostr.store.internal;
 
 import org.tbk.nostr.proto.TagValue;
-import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.store.IngestResult;
 import org.tbk.nostr.store.IngestResult.Status;
 import org.tbk.nostr.store.StoreConfig;
@@ -41,6 +40,10 @@ final class Ingestor {
     /**
      * What a transaction did, for what follows its commit.
      */
+    // how far a request to vanish may be dated ahead of the store's clock (wrong clocks): beyond that it would
+    // refuse the events the author publishes in the meantime
+    static final long VANISH_MAX_SECONDS_AHEAD = 600;
+
     static final class Outcome {
         final List<StoredEvent> stored = new ArrayList<>();
         final List<Long> seqs = new ArrayList<>();
@@ -148,7 +151,8 @@ final class Ingestor {
         if (e.kind() == Kinds.GIFT_WRAP) {
             // the vanish removed the deletion requests of the recipient: only this keeps deleted wraps out
             for (byte[] recipient : recipients(e)) {
-                if (vanishUntil(c, recipient) != null) {
+                Long recipientUntil = vanishUntil(c, recipient);
+                if (recipientUntil != null && e.createdAt() <= recipientUntil) {
                     return true;
                 }
             }
@@ -166,29 +170,51 @@ final class Ingestor {
     }
 
     private IngestResult applyVanish(StoreConnection c, PreparedEvent e, Outcome outcome) {
+        if (e.createdAt() > config.now() + VANISH_MAX_SECONDS_AHEAD) {
+            return IngestResult.of(Status.INVALID, "created_at is in the future.");
+        }
         Long until = vanishUntil(c, e.pubkey());
         if (until != null && until >= e.createdAt()) {
             return IngestResult.of(Status.DUPLICATE);
         }
-        StoreStatement upsert = c.prepare(Sql.VANISH_UPSERT)
-                .bindBytes(1, e.pubkey())
-                .bindLong(2, e.createdAt())
-                .bindText(3, JsonWriter.toJson(e.event()));
+        StoreStatement upsert = c.prepare(Sql.VANISH_UPSERT).bindBytes(1, e.pubkey()).bindLong(2, e.createdAt());
         try {
             upsert.execute();
         } finally {
             upsert.reset();
         }
         // the row above already blocks re-broadcast: what is left is deleted in further transactions
-        int chunk = config.deleteChunkSize();
-        outcome.vanishPending = deleteVanished(c, e.pubkey(), e.createdAt(), chunk) >= chunk;
+        outcome.vanishPending |= !continueVanish(c, e.pubkey());
         return IngestResult.stored(-1);
     }
 
     /**
-     * Deletes at most {@code limit} events of a vanished pubkey and gift wraps addressed to it.
+     * Deletes the next chunk of events of a vanished pubkey.
+     *
+     * @return whether nothing is left to delete
      */
-    int deleteVanished(StoreConnection c, byte[] pubkey, long until, int limit) {
+    boolean continueVanish(StoreConnection c, byte[] pubkey) {
+        Long until = vanishUntil(c, pubkey);
+        if (until == null) {
+            return true;
+        }
+        int chunk = config.deleteChunkSize();
+        if (deleteVanished(c, pubkey, until, chunk) >= chunk) {
+            return false;
+        }
+        StoreStatement done = c.prepare(Sql.VANISH_DONE).bindBytes(1, pubkey);
+        try {
+            done.execute();
+        } finally {
+            done.reset();
+        }
+        return true;
+    }
+
+    /**
+     * Deletes at most {@code limit} events of a vanished pubkey and gift wraps addressed to it, up to the given time.
+     */
+    private int deleteVanished(StoreConnection c, byte[] pubkey, long until, int limit) {
         List<Long> seqs = new ArrayList<>();
         StoreStatement events = c.prepare(Sql.VANISH_AUTHOR_EVENTS).bindBytes(1, pubkey).bindLong(2, until).bindLong(3, limit);
         try {
@@ -208,7 +234,7 @@ final class Ingestor {
 
         byte[] wrapKey = TagKeys.tagKey('p', Hex.encode(pubkey));
         List<long[]> wraps = new ArrayList<>();
-        StoreStatement select = c.prepare(Sql.VANISH_GIFT_WRAPS).bindBytes(1, wrapKey).bindLong(2, limit - deleted);
+        StoreStatement select = c.prepare(Sql.VANISH_GIFT_WRAPS).bindBytes(1, wrapKey).bindLong(2, until).bindLong(3, limit - deleted);
         try {
             while (select.step()) {
                 wraps.add(new long[]{select.getLong(1), select.getLong(2)});

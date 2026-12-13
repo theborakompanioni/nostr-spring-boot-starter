@@ -16,6 +16,7 @@ import java.util.function.LongSupplier;
  * @param vanishEnabled   whether kind 62 events are applied as requests to vanish (NIP-62)
  * @param verifyId        whether the id of an event is checked against its content
  * @param deleteChunkSize the number of events deleted per transaction by large deletes
+ * @param vanishCheckIntervalMs how often unfinished requests to vanish are looked for
  * @param clock           the current time in unix seconds
  */
 public record StoreConfig(int maxLimit,
@@ -28,13 +29,14 @@ public record StoreConfig(int maxLimit,
                           boolean deletionRequestsExpire,
                           boolean strictTieOrder,
                           int deleteChunkSize,
+                          long vanishCheckIntervalMs,
                           LongSupplier clock) {
 
     public StoreConfig {
         if (maxLimit <= 0 || defaultLimit <= 0 || defaultLimit > maxLimit) {
             throw new IllegalArgumentException("Limits must be positive and 'defaultLimit' at most 'maxLimit'");
         }
-        if (maxRanges <= 0 || deleteChunkSize <= 0 || queryTimeoutMs < 0) {
+        if (maxRanges <= 0 || deleteChunkSize <= 0 || queryTimeoutMs < 0 || vanishCheckIntervalMs <= 0) {
             throw new IllegalArgumentException("Invalid store settings");
         }
     }
@@ -52,7 +54,7 @@ public record StoreConfig(int maxLimit,
                 .maxLimit(maxLimit).defaultLimit(defaultLimit).maxRanges(maxRanges).queryTimeoutMs(queryTimeoutMs)
                 .clientMode(clientMode).vanishEnabled(vanishEnabled).verifyId(verifyId)
                 .deletionRequestsExpire(deletionRequestsExpire).strictTieOrder(strictTieOrder)
-                .deleteChunkSize(deleteChunkSize).clock(clock);
+                .deleteChunkSize(deleteChunkSize).vanishCheckIntervalMs(vanishCheckIntervalMs).clock(clock);
     }
 
     public long now() {
@@ -71,6 +73,7 @@ public record StoreConfig(int maxLimit,
         private boolean deletionRequestsExpire = true;
         private boolean strictTieOrder;
         private int deleteChunkSize = 1_000;
+        private long vanishCheckIntervalMs = 60_000;
         private LongSupplier clock = () -> System.currentTimeMillis() / 1_000;
 
         private Builder() {
@@ -116,6 +119,11 @@ public record StoreConfig(int maxLimit,
             return this;
         }
 
+        public Builder vanishCheckIntervalMs(long vanishCheckIntervalMs) {
+            this.vanishCheckIntervalMs = vanishCheckIntervalMs;
+            return this;
+        }
+
         public Builder clock(LongSupplier clock) {
             this.clock = clock;
             return this;
@@ -137,7 +145,8 @@ public record StoreConfig(int maxLimit,
 
         public StoreConfig build() {
             return new StoreConfig(maxLimit, defaultLimit != null ? defaultLimit : maxLimit, maxRanges, queryTimeoutMs,
-                    clientMode, vanishEnabled, verifyId, deletionRequestsExpire, strictTieOrder, deleteChunkSize, clock);
+                    clientMode, vanishEnabled, verifyId, deletionRequestsExpire, strictTieOrder, deleteChunkSize,
+                    vanishCheckIntervalMs, clock);
         }
     }
 }

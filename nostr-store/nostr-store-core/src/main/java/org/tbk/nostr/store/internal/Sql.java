@@ -8,16 +8,19 @@ public final class Sql {
 
     public static final String VANISH_UNTIL = "SELECT until FROM vanish WHERE pubkey = ?";
 
+    // pending until the last event has been deleted
     public static final String VANISH_UPSERT = """
-            INSERT INTO vanish (pubkey, until, request) VALUES (?, ?, ?)
-            ON CONFLICT (pubkey) DO UPDATE SET until = excluded.until, request = excluded.request
+            INSERT INTO vanish (pubkey, until, pending) VALUES (?, ?, 1)
+            ON CONFLICT (pubkey) DO UPDATE SET until = excluded.until, pending = 1
             WHERE excluded.until > vanish.until""";
 
-    public static final String VANISH_ALL = "SELECT pubkey, until FROM vanish";
+    public static final String VANISH_DONE = "UPDATE vanish SET pending = 0 WHERE pubkey = ?";
+
+    public static final String VANISH_PENDING = "SELECT pubkey FROM vanish WHERE pending = 1";
 
     public static final String VANISH_AUTHOR_EVENTS = "SELECT seq FROM event WHERE pubkey = ? AND created_at <= ? LIMIT ?";
 
-    public static final String VANISH_GIFT_WRAPS = "SELECT created_at, seq FROM event_tag WHERE tag_key = ? AND kind = 1059 LIMIT ?";
+    public static final String VANISH_GIFT_WRAPS = "SELECT created_at, seq FROM event_tag WHERE tag_key = ? AND kind = 1059 AND created_at <= ? LIMIT ?";
 
     // a deletion request of the author referencing the event by id
     public static final String TOMBSTONE_BY_ID = """

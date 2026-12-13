@@ -98,13 +98,6 @@ public interface EventStore extends AutoCloseable {
     int deleteCreatedBefore(long createdAt, int limit);
 
     /**
-     * Continues deleting the events of vanished pubkeys (NIP-62), e.g. after a restart.
-     *
-     * @return the number of deleted events
-     */
-    int continueVanish(int limit);
-
-    /**
      * Removes at most {@code limit} index entries of events that do not exist anymore.
      *
      * @return the number of removed entries

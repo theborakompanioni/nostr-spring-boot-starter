@@ -38,8 +38,9 @@ public final class PostgresSchema {
             CREATE TABLE vanish (
                 pubkey  bytea  PRIMARY KEY CHECK (octet_length(pubkey) = 32),
                 until   bigint NOT NULL,
-                request text   NOT NULL
-            )""");
+                pending integer NOT NULL
+            )""",
+            "CREATE INDEX vanish_pending ON vanish (pubkey) WHERE pending = 1");
 
     private static final List<String> CLIENT = List.of("""
             CREATE TABLE relay (

@@ -35,6 +35,7 @@ import static org.tbk.nostr.store.testing.TestEvents.tagFilter;
  */
 public abstract class AbstractEventStoreContractTest {
     private static final long NOW = 1_700_000_000L;
+    private static final long HOUR_MS = 3_600_000;
 
     protected final AtomicLong clock = new AtomicLong(NOW);
 
@@ -429,7 +430,7 @@ public abstract class AbstractEventStoreContractTest {
 
     @Test
     void itShouldApplyRequestsToVanish() {
-        EventStore store = open(config().deleteChunkSize(7).build());
+        EventStore store = open(config().deleteChunkSize(7).vanishCheckIntervalMs(HOUR_MS).build());
         byte[] author = pubkey();
         List<Event> events = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
@@ -438,30 +439,132 @@ public abstract class AbstractEventStoreContractTest {
         Event profile = event(author, 0, NOW - 50, "profile");
         Event deletion = event(author, 5, NOW - 40, "", tag("e", "a".repeat(64)));
         Event wrap = event(pubkey(), 1059, NOW - 50, "wrapped", tag("p", hex(author)));
+        Event laterWrap = event(pubkey(), 1059, NOW - 5, "wrapped later", tag("p", hex(author)));
         Event foreign = event(pubkey(), 1, NOW - 50, "foreign", tag("p", hex(author)));
         Event newer = event(author, 1, NOW, "newer");
-        events.addAll(List.of(profile, deletion, wrap, foreign, newer));
+        events.addAll(List.of(profile, deletion, wrap, laterWrap, foreign, newer));
         store.ingestAll(events);
 
         Event vanish = event(author, 62, NOW - 10, "bye", tag("relay", "ALL_RELAYS"));
         assertThat(store.ingest(vanish).status()).isEqualTo(Status.STORED);
 
-        // more than one chunk has been deleted before the call returned
-        assertThat(queryIds(store, filter().setLimit(100))).containsExactlyInAnyOrder(idHex(foreign), idHex(newer));
+        // the first chunk has been deleted with the request, the others follow in the background
+        assertThat(store.query(filter().setLimit(100).build())).hasSizeLessThanOrEqualTo(events.size() - 7);
+        awaitVanished();
+        assertThat(queryIds(store, filter().setLimit(100)))
+                .containsExactlyInAnyOrder(idHex(foreign), idHex(newer), idHex(laterWrap));
         assertThat(support().countRows("vanish")).isEqualTo(1);
         assertThat(queryIds(store, filter().setKinds(kinds(62)))).isEmpty();
-        assertThat(tagRows()).isEqualTo(1);
+        assertThat(tagRows()).isEqualTo(2);
 
         assertThat(store.ingest(events.getFirst()).status()).isEqualTo(Status.VANISHED);
         assertThat(store.ingest(event(author, 1, NOW - 10, "same second")).status()).isEqualTo(Status.VANISHED);
-        assertThat(store.ingest(wrap).status()).isEqualTo(Status.VANISHED);
         assertThat(store.ingest(event(author, 1, NOW - 9, "after")).status()).isEqualTo(Status.STORED);
+
+        // gift wraps to the author are refused up to the time of the request only
+        assertThat(store.ingest(wrap).status()).isEqualTo(Status.VANISHED);
+        assertThat(store.ingest(event(pubkey(), 1059, NOW - 10, "same second", tag("p", hex(author)))).status()).isEqualTo(Status.VANISHED);
+        assertThat(store.ingest(event(pubkey(), 1059, NOW - 9, "after", tag("p", hex(author)))).status()).isEqualTo(Status.STORED);
 
         // an older request changes nothing, a newer one extends the range
         assertThat(store.ingest(event(author, 62, NOW - 20, "older")).status()).isEqualTo(Status.DUPLICATE);
         assertThat(store.ingest(event(author, 62, NOW, "newer")).status()).isEqualTo(Status.STORED);
+        awaitVanished();
         assertThat(queryIds(store, filter().setLimit(100))).containsExactly(idHex(foreign));
-        assertThat(store.continueVanish(100)).isZero();
+        assertThat(support().countRows("vanish")).isEqualTo(1);
+    }
+
+    @Test
+    void itShouldHaveDeletedSmallAuthorsWhenARequestToVanishReturns() {
+        EventStore store = open(config().vanishCheckIntervalMs(HOUR_MS).build());
+        byte[] author = pubkey();
+        List<Event> events = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            events.add(event(author, 1, NOW - 100 + i, "note " + i, tag("t", "x")));
+        }
+        store.ingestAll(events);
+
+        assertThat(store.ingest(event(author, 62, NOW, "bye")).status()).isEqualTo(Status.STORED);
+
+        assertThat(eventRows()).isZero();
+        assertThat(tagRows()).isZero();
+        assertThat(support().countRows("vanish WHERE pending = 1")).isZero();
+    }
+
+    @Test
+    void itShouldRefuseRequestsToVanishFromTheFuture() {
+        EventStore store = open();
+        byte[] author = pubkey();
+        Event note = event(author, 1, NOW, "note");
+        store.ingest(note);
+
+        IngestResult refused = store.ingest(event(author, 62, NOW + 601, "bye"));
+        assertThat(refused.status()).isEqualTo(Status.INVALID);
+        assertThat(refused.message()).isEqualTo("created_at is in the future.");
+        assertThat(support().countRows("vanish")).isZero();
+        assertThat(queryIds(store, filter().setLimit(100))).containsExactly(idHex(note));
+
+        // clocks may be a little off
+        assertThat(store.ingest(event(author, 62, NOW + 600, "bye")).status()).isEqualTo(Status.STORED);
+        assertThat(eventRows()).isZero();
+    }
+
+    // what a crash leaves behind: the request is recorded, but events are left
+    @Test
+    void itShouldFinishRequestsToVanishWhenOpened() {
+        EventStore first = open(config().vanishCheckIntervalMs(HOUR_MS).build());
+        byte[] author = leaveVanishUnfinished(first);
+        first.close();
+        assertThat(eventRows()).isEqualTo(11);
+
+        EventStore store = support().reopen(config().deleteChunkSize(3).vanishCheckIntervalMs(HOUR_MS).build());
+        try {
+            awaitVanished();
+            assertThat(queryIds(store, filter().setAuthors(ids(author)))).isEmpty();
+            assertThat(eventRows()).isEqualTo(1);
+        } finally {
+            store.close();
+        }
+    }
+
+    // what another process leaves behind
+    @Test
+    void itShouldLookForUnfinishedRequestsToVanishRegularly() {
+        EventStore store = open(config().deleteChunkSize(3).vanishCheckIntervalMs(100).build());
+        byte[] author = leaveVanishUnfinished(store);
+
+        awaitVanished();
+        assertThat(queryIds(store, filter().setAuthors(ids(author)))).isEmpty();
+        assertThat(eventRows()).isEqualTo(1);
+    }
+
+    /**
+     * Leaves ten events of a vanished author and one of another author.
+     */
+    private byte[] leaveVanishUnfinished(EventStore store) {
+        byte[] author = pubkey();
+        assertThat(store.ingest(event(author, 62, NOW - 50, "bye")).status()).isEqualTo(Status.STORED);
+        List<Event> events = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            events.add(event(author, 1, NOW - 40 + i, "note " + i, tag("t", "x")));
+        }
+        events.add(event(pubkey(), 1, NOW - 40, "foreign"));
+        assertThat(store.ingestAll(events)).allMatch(it -> it.status() == Status.STORED);
+        support().execute("UPDATE vanish SET until = " + NOW + ", pending = 1");
+        return author;
+    }
+
+    private void awaitVanished() {
+        long deadline = System.nanoTime() + 20_000_000_000L;
+        while (support().countRows("vanish WHERE pending = 1") > 0) {
+            assertThat(System.nanoTime()).as("requests to vanish are still pending").isLessThan(deadline);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     @Test

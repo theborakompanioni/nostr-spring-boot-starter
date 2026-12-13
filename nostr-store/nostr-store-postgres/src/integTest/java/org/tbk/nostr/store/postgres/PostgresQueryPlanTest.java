@@ -231,7 +231,8 @@ class PostgresQueryPlanTest {
         assertThat(explain(Sql.EXPIRED_EXCEPT_DELETIONS, NOW, 1_000)).contains("using event_expiry on event");
         assertThat(explain(Sql.CREATED_BEFORE, NOW - 100_000, 1_000)).contains("Index Scan using event_time on event").doesNotContain("Sort");
         assertThat(explain(Sql.VANISH_AUTHOR_EVENTS, AUTHORS.getFirst(), NOW, 1_000)).contains("using event_author on event");
-        assertThat(explain(Sql.VANISH_GIFT_WRAPS, TagKeys.tagKey('p', TestEvents.hex(AUTHORS.getFirst())), 1_000))
-                .contains("using event_tag_pkey on event_tag").contains("(kind = 1059)");
+        assertThat(explain(Sql.VANISH_GIFT_WRAPS, TagKeys.tagKey('p', TestEvents.hex(AUTHORS.getFirst())), NOW, 1_000))
+                .contains("using event_tag_pkey on event_tag").contains("(kind = 1059)").contains("(created_at <= ");
+        assertThat(explainSmall(Sql.VANISH_PENDING)).contains("vanish_pending");
     }
 }

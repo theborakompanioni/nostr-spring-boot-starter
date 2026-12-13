@@ -38,8 +38,9 @@ public final class SqliteSchema {
             CREATE TABLE vanish (
                 pubkey  BLOB    PRIMARY KEY CHECK (length(pubkey) = 32),
                 until   INTEGER NOT NULL,
-                request TEXT    NOT NULL
-            ) STRICT, WITHOUT ROWID""");
+                pending INTEGER NOT NULL
+            ) STRICT, WITHOUT ROWID""",
+            "CREATE INDEX vanish_pending ON vanish (pubkey) WHERE pending = 1");
 
     private static final List<String> CLIENT = List.of("""
             CREATE TABLE relay (

@@ -39,6 +39,21 @@ final class SqliteTestSupport implements StoreTestSupport {
     }
 
     @Override
+    public EventStore reopen(StoreConfig config) {
+        return SqliteEventStores.open(url, config);
+    }
+
+    @Override
+    public void execute(String sql) {
+        try (Connection connection = DriverManager.getConnection(url);
+             Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Override
     public long countRows(String table) {
         try (Connection connection = DriverManager.getConnection(url);
              Statement statement = connection.createStatement();

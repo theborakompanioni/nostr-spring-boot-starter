@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 
 /**
  * The engine-independent implementation of the store.
@@ -46,6 +47,8 @@ public final class StoreOperations {
     private final Ingestor ingestor;
     private final QueryExecutor queries;
     private final List<StoreListener> listeners = new CopyOnWriteArrayList<>();
+    private volatile Runnable onVanishPending = () -> {
+    };
 
     public StoreOperations(StoreDialect dialect, ConnectionSource connections, StoreConfig config) {
         this.dialect = dialect;
@@ -53,6 +56,13 @@ public final class StoreOperations {
         this.config = config;
         this.ingestor = new Ingestor(dialect, config);
         this.queries = new QueryExecutor(dialect, config);
+    }
+
+    /**
+     * @param onVanishPending run after a request to vanish left events to delete
+     */
+    public void onVanishPending(Runnable onVanishPending) {
+        this.onVanishPending = onVanishPending;
     }
 
     // --- writes
@@ -90,7 +100,7 @@ public final class StoreOperations {
             // never before the commit
             outcome.stored.forEach(it -> publish(it, true));
             if (outcome.vanishPending) {
-                continueVanish(Integer.MAX_VALUE);
+                onVanishPending.run();
             }
         }
         ephemeral.forEach(it -> publish(it, true));
@@ -207,38 +217,33 @@ public final class StoreOperations {
         return total;
     }
 
-    public int continueVanish(int limit) {
-        record Vanished(byte[] pubkey, long until) {
-        }
-
-        List<Vanished> vanished = connections.read(c -> {
-            List<Vanished> rows = new ArrayList<>();
-            StoreStatement select = c.prepare(Sql.VANISH_ALL);
+    /**
+     * Deletes what is left of vanished pubkeys, one chunk per transaction.
+     *
+     * @param stop asked between the chunks
+     */
+    public void continuePendingVanishes(BooleanSupplier stop) {
+        List<byte[]> pending = connections.read(c -> {
+            List<byte[]> rows = new ArrayList<>();
+            StoreStatement select = c.prepare(Sql.VANISH_PENDING);
             try {
                 while (select.step()) {
-                    rows.add(new Vanished(select.getBytes(1), select.getLong(2)));
+                    rows.add(select.getBytes(1));
                 }
             } finally {
                 select.reset();
             }
             return rows;
         });
-
-        int total = 0;
-        for (Vanished it : vanished) {
-            while (total < limit) {
-                int chunk = Math.min(config.deleteChunkSize(), limit - total);
-                int deleted = connections.write(c -> {
-                    dialect.lockAuthors(c, List.of(it.pubkey()));
-                    return ingestor.deleteVanished(c, it.pubkey(), it.until(), chunk);
+        for (byte[] pubkey : pending) {
+            boolean done = false;
+            while (!done && !stop.getAsBoolean()) {
+                done = connections.write(c -> {
+                    dialect.lockAuthors(c, List.of(pubkey));
+                    return ingestor.continueVanish(c, pubkey);
                 });
-                total += deleted;
-                if (deleted < chunk) {
-                    break;
-                }
             }
         }
-        return total;
     }
 
     public int removeOrphanTagRows(int limit) {
