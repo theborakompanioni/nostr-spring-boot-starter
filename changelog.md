@@ -143,6 +143,7 @@ API:
   the replaced subscription complete
 
 ### Added
+- relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
 - relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
 - add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
   `org.tbk.nostr.template.relay-uri` is configured

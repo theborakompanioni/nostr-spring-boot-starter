@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
@@ -31,17 +32,16 @@ class Nip11AutoConfiguration {
     private final Nip11Properties properties;
 
     @Bean
-    RelayInfoWriterFilter relayInfoWriterFilter() {
-        return new RelayInfoWriterFilter(relayProperties.getWebsocketPath(), properties.getRelayInfo()
-                .toRelayInfoDocument()
-                .limitation(RelayInfoDocument.Limitation.newBuilder()
-                        .maxLimit(relayProperties.getMaxLimitPerFilter())
-                        .defaultLimit(relayProperties.getDefaultLimit())
-                        .maxSubidLength(NostrRequestReader.MAX_SUBSCRIPTION_ID_LENGTH)
-                        // characters, not bytes: a message of n bytes never has more than n characters, i.e. clients
-                        // respecting the advertised length are never refused
-                        .maxMessageLength(relayProperties.getMaxMessageLength())
-                        .build())
-                .build());
+    RelayInfoWriterFilter relayInfoWriterFilter(ObjectProvider<RelayInfoDocumentCustomizer> customizers) {
+        RelayInfoDocument.Builder document = properties.getRelayInfo().toRelayInfoDocument();
+        RelayInfoDocument.Limitation.Builder limitation = RelayInfoDocument.Limitation.newBuilder()
+                .maxLimit(relayProperties.getMaxLimitPerFilter())
+                .defaultLimit(relayProperties.getDefaultLimit())
+                .maxSubidLength(NostrRequestReader.MAX_SUBSCRIPTION_ID_LENGTH)
+                // characters, not bytes: a message of n bytes never has more than n characters, i.e. clients
+                // respecting the advertised length are never refused
+                .maxMessageLength(relayProperties.getMaxMessageLength());
+        customizers.orderedStream().forEach(it -> it.customize(document, limitation));
+        return new RelayInfoWriterFilter(relayProperties.getWebsocketPath(), document.limitation(limitation.build()).build());
     }
 }
