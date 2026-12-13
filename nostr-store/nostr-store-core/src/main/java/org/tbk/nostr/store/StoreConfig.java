@@ -129,15 +129,15 @@ public record StoreConfig(int maxLimit,
             return this;
         }
 
-        /**
-         * Whether a deletion request (kind 5) with an expiration stops refusing its targets once it has expired,
-         * and is purged like other events.
-         */
         public Builder strictTieOrder(boolean strictTieOrder) {
             this.strictTieOrder = strictTieOrder;
             return this;
         }
 
+        /**
+         * Whether a deletion request (kind 5) with an expiration stops refusing its targets once it has expired,
+         * and is purged like other events.
+         */
         public Builder deletionRequestsExpire(boolean deletionRequestsExpire) {
             this.deletionRequestsExpire = deletionRequestsExpire;
             return this;
