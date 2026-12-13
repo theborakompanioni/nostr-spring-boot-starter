@@ -21,5 +21,7 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
+    testImplementation project(':nostr-relay:nostr-relay-nip11')
+    testImplementation 'jakarta.servlet:jakarta.servlet-api'
     testImplementation project(':nostr-relay:nostr-relay-nip42')
 }
