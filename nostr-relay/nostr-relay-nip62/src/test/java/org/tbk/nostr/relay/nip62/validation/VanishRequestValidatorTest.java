@@ -38,9 +38,37 @@ class VanishRequestValidatorTest {
     @Test
     void itShouldAcceptRequestsNamingThisRelay() {
         for (String relay : List.of("wss://relay.example.org", "wss://relay.example.org/", "ws://relay.example.org",
-                "wss://RELAY.example.org", "wss://relay.example.org:8443/path", "wss://other.example.org")) {
+                "wss://RELAY.example.org", "wss://relay.example.org:8443/path", "wss://other.example.org",
+                "wss://relay.example.org.", "wss://relay.example.org.:8443", "wss://user@relay.example.org")) {
             assertThat(relay, validate(sut, event(62, relay)), is(empty()));
         }
+    }
+
+    @Test
+    void itShouldAcceptHostsWithATrailingDot() {
+        VanishRequestValidator validator = new VanishRequestValidator(List.of("relay.example.org."));
+
+        assertThat(validate(validator, event(62, "wss://relay.example.org")), is(empty()));
+        assertThat(validate(validator, event(62, "wss://relay.example.org.")), is(empty()));
+    }
+
+    @Test
+    void itShouldCompareIpAddressesAsWritten() {
+        VanishRequestValidator validator = new VanishRequestValidator(List.of("127.0.0.1", "[::1]"));
+
+        assertThat(validate(validator, event(62, "ws://127.0.0.1:7000")), is(empty()));
+        assertThat(validate(validator, event(62, "ws://[::1]:7000")), is(empty()));
+        assertThat(validate(validator, event(62, "ws://[0:0:0:0:0:0:0:1]:7000")), contains(MISMATCH));
+    }
+
+    // only the first value of a tag counts
+    @Test
+    void itShouldIgnoreFurtherValuesOfATag() {
+        Event event = Event.newBuilder().setKind(62)
+                .addTags(TagValue.newBuilder().setName("relay").addValues("wss://elsewhere.example.com").addValues("wss://relay.example.org"))
+                .build();
+
+        assertThat(validate(sut, event), contains(MISMATCH));
     }
 
     @Test

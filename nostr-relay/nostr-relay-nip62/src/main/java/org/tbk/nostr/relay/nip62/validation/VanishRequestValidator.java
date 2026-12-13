@@ -34,8 +34,14 @@ public class VanishRequestValidator implements EventValidator {
      */
     public VanishRequestValidator(Collection<String> relayHosts) {
         this.relayHosts = relayHosts.stream()
-                .map(it -> it.toLowerCase(Locale.ROOT))
+                .map(VanishRequestValidator::normalize)
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    // lowercase, without the trailing dot of a fully qualified name
+    private static String normalize(String host) {
+        String lowercase = host.toLowerCase(Locale.ROOT);
+        return lowercase.endsWith(".") ? lowercase.substring(0, lowercase.length() - 1) : lowercase;
     }
 
     @Override
@@ -58,7 +64,7 @@ public class VanishRequestValidator implements EventValidator {
                 Optional<String> host = RelayUri.tryParse(value).map(it -> it.getUri().getHost());
                 if (host.isPresent()) {
                     addressed = true;
-                    addressedToThisRelay |= relayHosts.contains(host.get().toLowerCase(Locale.ROOT));
+                    addressedToThisRelay |= relayHosts.contains(normalize(host.get()));
                 }
             }
         }
