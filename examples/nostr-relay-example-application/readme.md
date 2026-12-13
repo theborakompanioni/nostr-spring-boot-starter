@@ -50,13 +50,16 @@ The request is not served to clients: the relay keeps the public key and the tim
   - not set (the default of this example): **every** request with a `relay` tag, also those addressed to other
     relays, and also when sent by someone else than the author. The relay logs a warning on startup.
 - Requests without `relay` tag, and requests dated more than 10 minutes in the future, are refused.
+- Gift wraps are usually dated up to two days in the past (NIP-59): new messages to an author who keeps using
+  the key are therefore refused for about two days after the request.
 - The request is answered once the first events are deleted. Authors with more events than
   `org.tbk.nostr.store.delete-chunk-size` are deleted in the background: until that is done, queries may still
   return some of their events.
 - With the allowlist plugin, requests of authors that are not on the list are refused. NIP-62 asks relays to follow
   them regardless.
 - Switch it off with `org.tbk.nostr.nip62.enabled: false` and `org.tbk.nostr.store.vanish-enabled: false`: kind 62
-  is then stored like any other event.
+  is then stored like any other event. Switching off only the first leaves the requests unchecked: all are
+  applied, also those without `relay` tag (the relay logs a warning on startup).
 
 `org.tbk.nostr.store.delete-chunk-size` (default 1,000) is the number of events deleted per transaction. It matters
 on SQLite, which has a single writer: other writes wait while a chunk is deleted, and the store pauses after every
