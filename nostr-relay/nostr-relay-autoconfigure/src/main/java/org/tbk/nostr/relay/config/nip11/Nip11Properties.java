@@ -27,8 +27,12 @@ public class Nip11Properties implements Validator {
 
     private boolean enabled;
 
+    @Nullable
     private RelayInfoProperties relayInfo;
 
+    public RelayInfoProperties getRelayInfo() {
+        return relayInfo == null ? new RelayInfoProperties() : relayInfo;
+    }
 
     @Override
     public boolean supports(Class<?> clazz) {
@@ -40,7 +44,7 @@ public class Nip11Properties implements Validator {
         Nip11Properties properties = (Nip11Properties) target;
 
         errors.pushNestedPath("relayInfo");
-        ValidationUtils.invokeValidator(properties.relayInfo, properties.relayInfo, errors);
+        ValidationUtils.invokeValidator(properties.getRelayInfo(), properties.getRelayInfo(), errors);
         errors.popNestedPath();
     }
 

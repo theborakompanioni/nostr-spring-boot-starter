@@ -55,4 +55,13 @@ class Nip11AutoConfigurationTest {
         runner.run(context ->
                 assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), not(containsString("restricted_writes"))));
     }
+
+    @Test
+    void itShouldStartWithoutRelayInfo() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(RelayPropertiesConfig.class)
+                .withConfiguration(AutoConfigurations.of(Nip11AutoConfiguration.class))
+                .withPropertyValues("org.tbk.nostr.nip11.enabled=true")
+                .run(context -> assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), containsString("\"limitation\"")));
+    }
 }

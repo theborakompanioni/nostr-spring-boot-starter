@@ -204,6 +204,7 @@ API:
   requires `journal_mode=WAL` (checked on startup)
 
 ### Fixed
+- relay-nip11: `org.tbk.nostr.nip11.enabled` without `relay-info` no longer fails startup
 - relay: `EVENT` and `AUTH` messages whose event id is not a 64-character lowercase hex string (e.g. uppercase or of
   another length) are refused with a `NOTICE` (uppercase ids were accepted, ids of other lengths sent back in `OK`)
 - client: a slow consumer no longer stalls the connection: responses are routed to per-consumer bounded buffers, the
