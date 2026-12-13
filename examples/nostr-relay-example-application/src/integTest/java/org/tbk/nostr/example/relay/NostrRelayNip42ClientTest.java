@@ -116,7 +116,7 @@ class NostrRelayNip42ClientTest {
         return ReqRequest.newBuilder()
                 .setId(MoreSubscriptionIds.random().getId())
                 .addFilters(Filter.newBuilder()
-                        .addAuthors(com.google.protobuf.ByteString.fromHex(signer.getPublicKey().value.toHex()))
+                        .setAuthors(IdList.newBuilder().addValues(com.google.protobuf.ByteString.fromHex(signer.getPublicKey().value.toHex())))
                         .build())
                 .build();
     }

@@ -26,6 +26,26 @@ class NostrRelayFilterPostgresTest {
     }
 
     @Test
+    void itShouldApplyKindsAndTimeToTagFilters() {
+        NostrRelayFilterTestBase.itShouldApplyKindsAndTimeToTagFilters(nostrTemplate);
+    }
+
+    @Test
+    void itShouldMatchNoEventsWithEmptyListsAndTagFilters() {
+        NostrRelayFilterTestBase.itShouldMatchNoEventsWithEmptyListsAndTagFilters(nostrTemplate);
+    }
+
+    @Test
+    void itShouldNotReturnDeletedEventsForTagFilters() {
+        NostrRelayFilterTestBase.itShouldNotReturnDeletedEventsForTagFilters(nostrTemplate);
+    }
+
+    @Test
+    void itShouldCombineSeveralTagFiltersWithoutLimit() {
+        NostrRelayFilterTestBase.itShouldCombineSeveralTagFiltersWithoutLimit(nostrTemplate);
+    }
+
+    @Test
     void itShouldFilterByIdsAuthorsAndKinds() {
         NostrRelayFilterTestBase.itShouldFilterByIdsAuthorsAndKinds(nostrTemplate);
     }

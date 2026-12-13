@@ -1,0 +1,24 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+description = 'nostr store benchmark harness: a relay client speaking NIP-01 over websocket'
+
+application {
+    mainClass = 'org.tbk.nostr.store.benchmark.BenchmarkMain'
+    applicationDefaultJvmArgs = ['-Xms1g', '-Xmx4g', '-XX:+UseParallelGC']
+}
+
+dependencies {
+    implementation "fr.acinq.secp256k1:secp256k1-kmp-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
+    runtimeOnly "fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
+    implementation 'org.hdrhistogram:HdrHistogram:2.2.2'
+    implementation "tools.jackson.jr:jackson-jr-all:${rootProject.ext.jacksonJrVersion}"
+
+    runtimeOnly "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
+    runtimeOnly "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
+    runtimeOnly 'org.slf4j:slf4j-nop'
+
+    testImplementation project(':nostr:nostr-core')
+}

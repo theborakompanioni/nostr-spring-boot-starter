@@ -13,6 +13,7 @@ import org.tbk.nostr.client.NostrClientService;
 import org.tbk.nostr.client.SubscriptionClosedException;
 import org.tbk.nostr.nip19.Nip19;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.util.MorePublicKeys;
 import org.tbk.nostr.util.MoreSubscriptionIds;
@@ -38,7 +39,7 @@ class MainApplicationRunner implements ApplicationRunner, DisposableBean {
         ReqRequest reqRequest = ReqRequest.newBuilder()
                 .setId(subscriptionId.getId())
                 .addFilters(Filter.newBuilder()
-                        .addKinds(Kinds.kindTextNote.getValue())
+                        .setKinds(KindList.newBuilder().addValues(Kinds.kindTextNote.getValue()))
                         .setSince(Instant.now().minusSeconds(21).getEpochSecond())
                         .build())
                 .build();

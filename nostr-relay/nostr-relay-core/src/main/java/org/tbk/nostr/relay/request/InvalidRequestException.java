@@ -59,7 +59,7 @@ public class InvalidRequestException extends IllegalArgumentException {
     }
 
     /**
-     * @return the (hex encoded) id of the event of an {@code EVENT} message, if it could be read
+     * @return the (hex encoded) id of the event of an {@code EVENT} or {@code AUTH} message, if it could be read
      */
     public Optional<String> getEventId() {
         return Optional.ofNullable(eventId);

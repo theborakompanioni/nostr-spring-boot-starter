@@ -1,0 +1,19 @@
+plugins {
+    id 'java'
+    id 'java-test-fixtures'
+}
+
+description = 'nostr store core package'
+
+dependencies {
+    api "io.github.theborakompanioni:nostr-proto:${rootProject.ext.nostrProtoVersion}"
+    api "io.github.theborakompanioni:nostr-proto-json:${rootProject.ext.nostrProtoVersion}"
+
+    testImplementation project(':nostr:nostr-core')
+
+    testFixturesApi project(':nostr:nostr-core')
+    testFixturesApi 'org.junit.jupiter:junit-jupiter-api'
+    testFixturesApi 'org.assertj:assertj-core'
+    testFixturesImplementation "fr.acinq.bitcoin:bitcoin-kmp-jvm:${rootProject.ext.acinqBitcoinKmpVersion}"
+    testFixturesImplementation "fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
+}

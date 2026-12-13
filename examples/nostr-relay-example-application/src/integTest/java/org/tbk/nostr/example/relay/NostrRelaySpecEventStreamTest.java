@@ -12,6 +12,7 @@ import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
 import org.tbk.nostr.proto.ReqRequest;
 import org.tbk.nostr.util.MoreEvents;
 import org.tbk.nostr.util.MoreSubscriptionIds;
@@ -48,8 +49,7 @@ class NostrRelaySpecEventStreamTest {
         Disposable subscription = nostrClient.subscribeToEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addIds(event1.getId())
-                                .addIds(event2.getId())
+                                .setIds(IdList.newBuilder().addValues(event1.getId()).addValues(event2.getId()))
                                 .build())
                         .build(), NostrClientService.SubscribeOptions.defaultOptions().toBuilder()
                         .closeOnEndOfStream(false)
@@ -88,7 +88,7 @@ class NostrRelaySpecEventStreamTest {
         Disposable subscription = nostrClient.subscribe(ReqRequest.newBuilder()
                         .setId(subscriptionId.getId())
                         .addFilters(Filter.newBuilder()
-                                .addAuthors(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(SimpleSigner.random().getPublicKey().value.toByteArray())))
                                 .build())
                         .build(), NostrClientService.SubscribeOptions.defaultOptions().toBuilder()
                         .closeOnEndOfStream(false)
@@ -126,7 +126,7 @@ class NostrRelaySpecEventStreamTest {
         Disposable subscription = nostrClient.subscribeToEvents(ReqRequest.newBuilder()
                         .setId(MoreSubscriptionIds.random().getId())
                         .addFilters(Filter.newBuilder()
-                                .addAuthors(ByteString.copyFrom(signer.getPublicKey().value.toByteArray()))
+                                .setAuthors(IdList.newBuilder().addValues(ByteString.copyFrom(signer.getPublicKey().value.toByteArray())))
                                 .build())
                         .build(), NostrClientService.SubscribeOptions.defaultOptions().toBuilder()
                         .closeOnEndOfStream(false)

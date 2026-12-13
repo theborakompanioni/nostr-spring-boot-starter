@@ -17,7 +17,7 @@ logging.config: classpath:logback.xml
 logging.level.org.springframework: INFO
 #logging.level.web: DEBUG
 
-spring.datasource.url: 'jdbc:sqlite:nostr_relay_example_application.db?foreign_keys=true&journal_mode=WAL&synchronous=FULL&temp_store=MEMORY&page_size=32768&mmap_size=30000000000'
+spring.datasource.url: 'jdbc:sqlite:nostr_relay_example_application.db?journal_mode=WAL&synchronous=FULL&temp_store=MEMORY&page_size=32768&mmap_size=30000000000'
 spring.datasource.driver-class-name: org.sqlite.JDBC
 spring.datasource.hikari.pool-name: SQLitePool
 spring.datasource.hikari.connection-timeout: 30000 #maximum number of milliseconds that a client will wait for a connection
@@ -42,8 +42,8 @@ org.tbk.nostr.example.relay:
   initial-query-limit: 100
   purge:
     enabled: true
-    interval: 1h # how often to look for deleted or expired events
-    retention: 1d # how long deleted or expired events are kept before their content is removed (a tombstone is kept)
+    interval: 1h # how often to look for expired events
+    retention: 1d # how long expired events are kept before they are removed
     batch-size: 1000
 
 org.tbk.nostr.relay:
@@ -51,11 +51,21 @@ org.tbk.nostr.relay:
   max-limit-per-filter: 1000
   max-filter-count: 21
 
+org.tbk.nostr.store:
+  max-limit: ${org.tbk.nostr.relay.max-limit-per-filter}
+  default-limit: ${org.tbk.nostr.example.relay.initial-query-limit}
+  max-ranges: 100000 # filters needing more index ranges (authors or tag values, times kinds) are refused
+  deletion-requests-expire: false # a deletion request keeps refusing its targets after it expired
+
+# requests to vanish: without `org.tbk.nostr.relay.hosts` also those addressed to other relays are applied
+org.tbk.nostr.nip62:
+  enabled: true
+
 org.tbk.nostr.nip11:
   enabled: true
   relay-info:
     name: ${spring.application.name}
     description: A spring boot nostr relay example application
-    supported-nips: [1, 9, 11, 40, 70]
+    supported-nips: [1, 9, 11, 40, 62, 70]
     software: https://github.com/theborakompanioni/nostr-spring-boot-starter
     version: nostr-spring-boot-starter-relay-example

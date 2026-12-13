@@ -1,7 +1,5 @@
 package org.tbk.nostr.relay.config.nip42;
 
-import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -12,6 +10,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
+import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.handler.AuthRequestHandler;
 import org.tbk.nostr.relay.nip42.Nip42Support;
 import org.tbk.nostr.relay.nip42.handler.AuthConnectionEstablishedHandler;
@@ -25,14 +24,24 @@ import java.time.Clock;
 
 @AutoConfiguration
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
-@EnableConfigurationProperties(Nip42Properties.class)
+@EnableConfigurationProperties({Nip42Properties.class, NostrRelayProperties.class})
 @ConditionalOnClass(Nip42Support.class)
 @ConditionalOnProperty(value = "org.tbk.nostr.nip42.enabled")
-@RequiredArgsConstructor
 class Nip42AutoConfiguration {
 
-    @NonNull
     private final Nip42Properties properties;
+
+    private final NostrRelayProperties relayProperties;
+
+    // also with a custom AuthRequestHandler: the hosts of auth events must be compared with something
+    Nip42AutoConfiguration(Nip42Properties properties, NostrRelayProperties relayProperties) {
+        if (relayProperties.getHosts().isEmpty()) {
+            throw new IllegalStateException("'org.tbk.nostr.relay.hosts' must not be empty if NIP-42 is enabled: "
+                                            + "configure the public hosts of this relay");
+        }
+        this.properties = properties;
+        this.relayProperties = relayProperties;
+    }
 
     @Bean
     @ConditionalOnMissingBean(Nip42Support.class)
@@ -57,7 +66,7 @@ class Nip42AutoConfiguration {
                 nip42Support,
                 eventPublisher,
                 properties.getMaxChallengeTimestampOffsetInterval(),
-                properties.getRelayHosts(),
+                relayProperties.getHosts(),
                 Clock.systemUTC()
         );
     }

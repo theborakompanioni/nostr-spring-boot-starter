@@ -28,7 +28,7 @@ class MaxFilterCountInterceptorTest {
                 .setReq(ReqRequest.newBuilder()
                         .setId("sub0")
                         .addAllFilters(IntStream.range(0, filterCount)
-                                .mapToObj(i -> Filter.newBuilder().addKinds(i).build())
+                                .mapToObj(i -> Filter.newBuilder().setKinds(KindList.newBuilder().addValues(i)).build())
                                 .toList())
                         .build())
                 .build();

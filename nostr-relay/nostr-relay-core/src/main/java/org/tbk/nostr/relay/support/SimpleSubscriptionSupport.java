@@ -229,11 +229,11 @@ public class SimpleSubscriptionSupport implements SubscriptionSupport {
     }
 
     private static List<IndexKey> indexKeys(Filter filter) {
-        if (filter.getIdsCount() > 0) {
-            return filter.getIdsList().stream().<IndexKey>map(IndexKey.Id::new).toList();
+        if (filter.getIds().getValuesCount() > 0) {
+            return filter.getIds().getValuesList().stream().<IndexKey>map(IndexKey.Id::new).toList();
         }
-        if (filter.getAuthorsCount() > 0) {
-            return filter.getAuthorsList().stream().<IndexKey>map(IndexKey.Author::new).toList();
+        if (filter.getAuthors().getValuesCount() > 0) {
+            return filter.getAuthors().getValuesList().stream().<IndexKey>map(IndexKey.Author::new).toList();
         }
         for (TagFilter tagFilter : filter.getTagsList()) {
             if (tagFilter.getValuesCount() > 0) {
@@ -242,8 +242,8 @@ public class SimpleSubscriptionSupport implements SubscriptionSupport {
                         .toList();
             }
         }
-        if (filter.getKindsCount() > 0) {
-            return filter.getKindsList().stream().<IndexKey>map(IndexKey.Kind::new).toList();
+        if (filter.getKinds().getValuesCount() > 0) {
+            return filter.getKinds().getValuesList().stream().<IndexKey>map(IndexKey.Kind::new).toList();
         }
         return List.of(IndexKey.ALL);
     }

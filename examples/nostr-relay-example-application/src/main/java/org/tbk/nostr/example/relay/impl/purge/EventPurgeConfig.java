@@ -8,7 +8,7 @@ import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.tbk.nostr.example.relay.NostrRelayExampleApplicationProperties;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.store.EventStore;
 
 import java.time.Clock;
 
@@ -18,9 +18,9 @@ import java.time.Clock;
 class EventPurgeConfig {
 
     @Bean
-    EventPurgeJob eventPurgeJob(EventEntityService eventEntityService, NostrRelayExampleApplicationProperties properties) {
+    EventPurgeJob eventPurgeJob(EventStore eventStore, NostrRelayExampleApplicationProperties properties) {
         NostrRelayExampleApplicationProperties.PurgeProperties purge = properties.getPurge();
-        return new EventPurgeJob(eventEntityService, purge.getRetention(), purge.getBatchSize(), Clock.systemUTC());
+        return new EventPurgeJob(eventStore, purge.getRetention(), purge.getBatchSize(), Clock.systemUTC());
     }
 
     @Bean

@@ -218,7 +218,7 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
                           || context.hasCountResponse(request.getCount().getId())
                     ? Optional.empty()
                     : Optional.of(closedResponse(request.getCount().getId(), message));
-            case CLOSE, KIND_NOT_SET -> Optional.of(Response.newBuilder()
+            case CLOSE, UNKNOWN, KIND_NOT_SET -> Optional.of(Response.newBuilder()
                     .setNotice(NoticeResponse.newBuilder().setMessage(message).build())
                     .build());
         };

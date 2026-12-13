@@ -8,6 +8,7 @@ import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.base.RelayUri;
 import org.tbk.nostr.base.SubscriptionId;
 import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.KindList;
 import org.tbk.nostr.proto.ReqRequest;
 import reactor.core.Disposable;
 
@@ -65,7 +66,7 @@ class NostrClientServiceIntegrationTest {
         Disposable subscriptionDisposable = sut.subscribeToEvents(ReqRequest.newBuilder()
                         .setId("test")
                         .addFilters(Filter.newBuilder()
-                                .addKinds(Kinds.kindTextNote.getValue())
+                                .setKinds(KindList.newBuilder().addValues(Kinds.kindTextNote.getValue()))
                                 .build())
                         .build())
                 .doOnSubscribe(it -> latch.countDown())

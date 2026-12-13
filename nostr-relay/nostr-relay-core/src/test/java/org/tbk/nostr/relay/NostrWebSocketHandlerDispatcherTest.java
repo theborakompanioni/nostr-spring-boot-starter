@@ -231,7 +231,7 @@ class NostrWebSocketHandlerDispatcherTest {
         RequestHandlerInterceptor refusingInterceptor = new RequestHandlerInterceptor() {
             @Override
             public boolean preHandle(NostrRequestContext context, Request request) {
-                if (request.getReq().getFilters(0).getKindsList().contains(2)) {
+                if (request.getReq().getFilters(0).getKinds().getValuesList().contains(2)) {
                     context.add(closed(request.getReq().getId(), "restricted: Test"));
                     return false;
                 }
@@ -274,7 +274,7 @@ class NostrWebSocketHandlerDispatcherTest {
 
         assertThat(requests, hasSize(1));
         assertThat(requests.getFirst().getId(), is("sub0"));
-        assertThat(requests.getFirst().getFilters(0).getKinds(0), is(1));
+        assertThat(requests.getFirst().getFilters(0).getKinds().getValues(0), is(1));
     }
 
     @Test
@@ -307,5 +307,21 @@ class NostrWebSocketHandlerDispatcherTest {
         // the session is still usable
         sut.handleMessage(session, new TextMessage("[\"REQ\",\"sub0\",{}]"));
         verify(handler).handleReqMessage(any(), any());
+    }
+
+    // messages of types that are not supported (e.g. NIP-77) must be answered, e.g. with a NOTICE
+    @Test
+    void itShouldPassMessagesOfUnknownTypeToTheHandler() throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        captureSentMessages(session);
+
+        NostrWebSocketHandler handler = mock(NostrWebSocketHandler.class);
+        NostrWebSocketHandlerDispatcher sut = new NostrWebSocketHandlerDispatcher(new NostrRequestReader(100, 1000),
+                new NostrRequestHandlerExecutionChain(List.of()), handler, List.of(), List.of(), List.of());
+
+        sut.handleMessage(session, new TextMessage("[\"NEG-OPEN\",\"sub0\",{},\"6100\"]"));
+
+        verify(handler).handleUnknownMessage(any(), argThat(it -> "NEG-OPEN".equals(it.getUnknown().getType())));
+        verify(handler, never()).handleParseError(any(), any(), any());
     }
 }

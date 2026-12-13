@@ -152,6 +152,7 @@ class NostrRelayComplianceTest {
     // NIP-01: "When limit: n is present it is assumed that the events returned in the initial query will be the last
     // n events ordered by the created_at. Newer events should appear first, and in the case of ties the event with the
     // lowest id (first in lexical order) should be first."
+    // Which events of the oldest returned timestamp are included is not defined, if the limit does not cover all of them.
     @Test
     void itShouldReturnNewestEventsFirstAndOrderTiesByLowestId() {
         Signer signer = SimpleSigner.random();
@@ -170,10 +171,12 @@ class NostrRelayComplianceTest {
                     .toList();
 
             assertThat(query(client, "all", "{\"authors\":[\"%s\"]}".formatted(pubkey(signer))), is(expected));
-            assertThat(query(client, "limited", "{\"authors\":[\"%s\"],\"limit\":2}".formatted(pubkey(signer))), is(expected.subList(0, 2)));
+            NostrRelayFilterTestBase.assertNewestOf("limited",
+                    query(client, "limited", "{\"authors\":[\"%s\"],\"limit\":2}".formatted(pubkey(signer))), expected, 2);
             // multiple filters are merged in the same order
-            assertThat(query(client, "multiple", "{\"authors\":[\"%s\"],\"limit\":1},{\"authors\":[\"%s\"],\"limit\":4}"
-                    .formatted(pubkey(signer), pubkey(signer))), is(expected.subList(0, 4)));
+            NostrRelayFilterTestBase.assertNewestOf("multiple",
+                    query(client, "multiple", "{\"authors\":[\"%s\"],\"limit\":1},{\"authors\":[\"%s\"],\"limit\":4}"
+                            .formatted(pubkey(signer), pubkey(signer))), expected, 4);
         }
     }
 
@@ -276,21 +279,17 @@ class NostrRelayComplianceTest {
         }
     }
 
-    // NIP-01: "duplicate:" must only be used for events that are already stored - a client will not send the event
-    // again. Events that cannot be stored (postgres cannot store strings containing NUL characters) must be answered
-    // with "false" (and must not be passed on to subscribers).
+    // NUL characters are valid in JSON strings (escaped): such events are stored and returned unchanged
     @Test
-    void itShouldNotAcknowledgeEventsThatCannotBeStoredAsDuplicates() {
+    void itShouldStoreEventsWithNulCharacters() {
         Signer signer = SimpleSigner.random();
         Event event = MoreEvents.createFinalizedTextNote(signer, "NUL\u0000character");
-        try (RawNostrClient client = connect(); RawNostrClient subscriber = connect()) {
-            query(subscriber, "sub", "{\"ids\":[\"%s\"],\"limit\":0}".formatted(hex(event)));
-
+        try (RawNostrClient client = connect()) {
             OkResponse ok = publish(client, event);
-            assertThat(ok.getMessage(), ok.getSuccess(), is(false));
-            assertThat(ok.getMessage(), startsWith("error: "));
+            assertThat(ok.getMessage(), ok.getSuccess(), is(true));
+            assertThat(ok.getMessage(), is(""));
 
-            assertNoMessage(subscriber);
+            assertThat(query(client, "sub", "{\"ids\":[\"%s\"]}".formatted(hex(event))), contains(event));
         }
     }
 
@@ -500,9 +499,9 @@ class NostrRelayComplianceTest {
             assertThat(query(client, "deleted", "{\"kinds\":[%d],\"authors\":[\"%s\"]}".formatted(kind, pubkey(signer))),
                     contains(otherIdentifier));
 
-            // a version created after the deletion request is accepted (and the older version cannot be republished)
+            // a version created after the deletion request is accepted (and the older version is not stored again)
             assertThat(publish(client, newer).getSuccess(), is(true));
-            assertThat(publish(client, older).getSuccess(), is(false));
+            assertThat(publish(client, older).getMessage(), startsWith("duplicate:"));
             assertThat(query(client, "newer", "{\"kinds\":[%d],\"authors\":[\"%s\"]}".formatted(kind, pubkey(signer))),
                     contains(newer, otherIdentifier));
         }

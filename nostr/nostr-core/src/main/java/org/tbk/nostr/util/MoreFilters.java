@@ -1,6 +1,5 @@
 package org.tbk.nostr.util;
 
-import com.google.protobuf.Descriptors;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.EventOrBuilder;
 import org.tbk.nostr.proto.Filter;
@@ -15,10 +14,8 @@ import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
 public final class MoreFilters {
-    private static final Descriptors.FieldDescriptor SINCE_FIELD = Filter.getDescriptor().findFieldByNumber(Filter.SINCE_FIELD_NUMBER);
     // NIP-50 extensions (`key:value`) - other tokens containing a colon (e.g. urls or `nostr:` uris) are search terms
     private static final Pattern SEARCH_EXTENSION_PATTERN = Pattern.compile("^(include|domain|language|sentiment|nsfw):\\S+$");
-    private static final Descriptors.FieldDescriptor UNTIL_FIELD = Filter.getDescriptor().findFieldByNumber(Filter.UNTIL_FIELD_NUMBER);
     private static final BiPredicate<Event, String> IGNORE_SEARCH = (event, search) -> true;
 
     private MoreFilters() {
@@ -71,19 +68,20 @@ public final class MoreFilters {
      * @return {@code true} if the event matches the filter
      */
     public static boolean matches(Event event, Filter filter, BiPredicate<? super Event, String> searchMatcher) {
-        if (filter.getKindsCount() > 0 && !filter.getKindsList().contains(event.getKind())) {
+        // a present but empty list matches no event
+        if (filter.hasKinds() && !filter.getKinds().getValuesList().contains(event.getKind())) {
             return false;
         }
-        if (filter.hasField(SINCE_FIELD) && event.getCreatedAt() < filter.getSince()) {
+        if (filter.hasSince() && event.getCreatedAt() < filter.getSince()) {
             return false;
         }
-        if (filter.hasField(UNTIL_FIELD) && event.getCreatedAt() > filter.getUntil()) {
+        if (filter.hasUntil() && event.getCreatedAt() > filter.getUntil()) {
             return false;
         }
-        if (filter.getIdsCount() > 0 && !filter.getIdsList().contains(event.getId())) {
+        if (filter.hasIds() && !filter.getIds().getValuesList().contains(event.getId())) {
             return false;
         }
-        if (filter.getAuthorsCount() > 0 && !filter.getAuthorsList().contains(event.getPubkey())) {
+        if (filter.hasAuthors() && !filter.getAuthors().getValuesList().contains(event.getPubkey())) {
             return false;
         }
         if (filter.getTagsCount() > 0) {

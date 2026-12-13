@@ -1,35 +1,32 @@
 package org.tbk.nostr.example.relay.impl.purge;
 
 import lombok.extern.slf4j.Slf4j;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.store.EventStore;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 
 import static java.util.Objects.requireNonNull;
 
 /**
- * Purges events that have been deleted or expired longer than the retention period ago: their content and tags
- * are removed permanently, only a tombstone is kept (see {@link EventEntityService#purge}).
- * Runs in batches (each in its own transaction), so that the database is not locked for long periods of time.
+ * Deletes events that expired longer than the retention period ago (expired events are not served in the meantime).
+ * Runs in batches, each in its own transaction, so that the database is not locked for long periods of time.
+ *
+ * <p>Deleted events need no purging: the store removes them when it stores the deletion request.
  */
 @Slf4j
 public class EventPurgeJob implements Runnable {
 
-    private final EventEntityService eventEntityService;
-
+    private final EventStore store;
     private final Duration retention;
-
     private final int batchSize;
-
     private final Clock clock;
 
-    public EventPurgeJob(EventEntityService eventEntityService, Duration retention, int batchSize, Clock clock) {
+    public EventPurgeJob(EventStore store, Duration retention, int batchSize, Clock clock) {
         if (batchSize <= 0) {
             throw new IllegalArgumentException("'batchSize' must be greater than zero");
         }
-        this.eventEntityService = requireNonNull(eventEntityService);
+        this.store = requireNonNull(store);
         this.retention = requireNonNull(retention);
         this.batchSize = batchSize;
         this.clock = requireNonNull(clock);
@@ -40,10 +37,10 @@ public class EventPurgeJob implements Runnable {
         try {
             long purged = purge();
             if (purged > 0) {
-                log.info("Purged {} deleted or expired events.", purged);
+                log.info("Purged {} expired events.", purged);
             }
         } catch (Exception e) {
-            log.warn("Error while purging deleted or expired events: {}", e.getMessage());
+            log.warn("Error while purging expired events: {}", e.getMessage());
         }
     }
 
@@ -51,15 +48,13 @@ public class EventPurgeJob implements Runnable {
      * @return the number of purged events
      */
     public long purge() {
-        Instant cutoff = clock.instant().minus(retention);
-
+        long cutoff = clock.instant().minus(retention).getEpochSecond();
         long total = 0;
         int purged;
         do {
-            purged = eventEntityService.purge(cutoff, cutoff, batchSize);
+            purged = store.purgeExpired(cutoff, batchSize);
             total += purged;
         } while (purged >= batchSize);
-
         return total;
     }
 }

@@ -42,7 +42,7 @@ class SubscriptionInterceptorTest {
     void itShouldAddSubscriptionOnReqBeforeHandling() throws Exception {
         ReqRequest req = ReqRequest.newBuilder()
                 .setId("sub0")
-                .addFilters(Filter.newBuilder().addKinds(1).build())
+                .addFilters(Filter.newBuilder().setKinds(KindList.newBuilder().addValues(1)).build())
                 .build();
 
         assertThat(sut.preHandle(context(), Request.newBuilder().setReq(req).build()), is(true));
