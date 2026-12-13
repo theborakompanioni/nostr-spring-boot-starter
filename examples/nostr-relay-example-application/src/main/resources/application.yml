@@ -55,14 +55,17 @@ org.tbk.nostr.store:
   max-limit: ${org.tbk.nostr.relay.max-limit-per-filter}
   default-limit: ${org.tbk.nostr.example.relay.initial-query-limit}
   max-ranges: 100000 # filters needing more index ranges (authors or tag values, times kinds) are refused
-  vanish-enabled: false # kind 62 is stored like any other event
   deletion-requests-expire: false # a deletion request keeps refusing its targets after it expired
+
+# requests to vanish: without `org.tbk.nostr.relay.hosts` also those addressed to other relays are applied
+org.tbk.nostr.nip62:
+  enabled: true
 
 org.tbk.nostr.nip11:
   enabled: true
   relay-info:
     name: ${spring.application.name}
     description: A spring boot nostr relay example application
-    supported-nips: [1, 9, 11, 40, 70]
+    supported-nips: [1, 9, 11, 40, 62, 70]
     software: https://github.com/theborakompanioni/nostr-spring-boot-starter
     version: nostr-spring-boot-starter-relay-example

@@ -37,6 +37,41 @@ with a new database.
 
 Tag filters must be single letters (NIP-01): only single-letter tags are indexed.
 
+## Requests to vanish (NIP-62)
+
+A request to vanish (kind 62) deletes everything its author published up to the `created_at` of the request,
+and the gift wraps (kind 1059) addressed to the author up to that time. These events are refused when sent again.
+The request is not served to clients: the relay keeps the public key and the time only.
+
+- **Which requests are applied** depends on `org.tbk.nostr.relay.hosts`, the public host names of the relay (e.g.
+  `relay.example.org`, without scheme, port or path):
+  - set: requests with a `relay` tag naming one of the hosts, or `ALL_RELAYS`. Only the host is compared:
+    `wss://relay.example.org` and `ws://relay.example.org:8080/path` are the same relay. Other requests are refused.
+  - not set (the default of this example): **every** request with a `relay` tag, also those addressed to other
+    relays, and also when sent by someone else than the author. The relay logs a warning on startup.
+- Requests without `relay` tag, and requests dated more than 10 minutes in the future, are refused.
+- The request is answered once the first events are deleted. Authors with more events than
+  `org.tbk.nostr.store.delete-chunk-size` are deleted in the background: until that is done, queries may still
+  return some of their events.
+- With the allowlist plugin, requests of authors that are not on the list are refused. NIP-62 asks relays to follow
+  them regardless.
+- Switch it off with `org.tbk.nostr.nip62.enabled: false` and `org.tbk.nostr.store.vanish-enabled: false`: kind 62
+  is then stored like any other event.
+
+`org.tbk.nostr.store.delete-chunk-size` (default 1,000) is the number of events deleted per transaction. It matters
+on SQLite, which has a single writer: other writes wait while a chunk is deleted, and the store pauses after every
+chunk for as long as the chunk took. Measured on a desktop with an author of 50,000 events, while four clients kept
+writing (about 700 events/s without the delete):
+
+| `delete-chunk-size` | the author is gone after | other writes meanwhile | their latency (p50 / p99) |
+|---------------------|--------------------------|------------------------|---------------------------|
+| 200                 | 26 s                     | about 400/s            | 5 ms / 74 ms              |
+| 500                 | 15 s                     | about 400/s            | 5 ms / 98 ms              |
+| 1,000 (default)     | 12 s                     | about 400/s            | 5 ms / 137 ms             |
+
+Lower it if writes must not wait longer than a few ten milliseconds, raise it to get large deletes done sooner.
+On Postgres other writes are not held up; the value only decides how long the transactions are.
+
 ## Resources
 
 ### Database Schemas of other relays

@@ -1,0 +1,9 @@
+spring.application.name: 'tbk-nostr-relay-nip62-test'
+
+logging.file.name: application-nip62-test.log
+
+org.tbk.nostr.relay:
+  hosts: [localhost]
+
+org.tbk.nostr.store:
+  delete-chunk-size: 5
