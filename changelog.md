@@ -143,6 +143,7 @@ API:
   the replaced subscription complete
 
 ### Added
+- relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
 - add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
   `org.tbk.nostr.template.relay-uri` is configured
 - relay-core: `SessionKeepAlive`; `NostrWebSocketHandlerDispatcher` constructor taking the max message length and a

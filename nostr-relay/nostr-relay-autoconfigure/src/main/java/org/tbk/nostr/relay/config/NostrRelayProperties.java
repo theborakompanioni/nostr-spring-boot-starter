@@ -12,6 +12,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @ConfigurationProperties(
@@ -87,6 +88,12 @@ public class NostrRelayProperties implements Validator {
      */
     @Nullable
     private List<String> hosts;
+
+    /**
+     * Reserved for relay plugins ({@code org.tbk.nostr.relay.plugin.<name>}), which bind their own properties.
+     */
+    @Nullable
+    private Map<String, String> plugin;
 
     public List<String> getHosts() {
         return hosts == null ? List.of() : List.copyOf(hosts);
