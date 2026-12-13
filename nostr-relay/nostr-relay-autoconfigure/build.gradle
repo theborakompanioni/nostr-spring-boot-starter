@@ -13,6 +13,7 @@ dependencies {
     compileOnly project(':nostr-relay:nostr-relay-nip18')
     compileOnly project(':nostr-relay:nostr-relay-nip40')
     compileOnly project(':nostr-relay:nostr-relay-nip42')
+    compileOnly project(':nostr-relay:nostr-relay-nip62')
     compileOnly project(':nostr-relay:nostr-relay-nip70')
 
     compileOnly 'org.springframework:spring-websocket'
@@ -22,4 +23,5 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation project(':nostr-relay:nostr-relay-nip42')
+    testImplementation project(':nostr-relay:nostr-relay-nip62')
 }

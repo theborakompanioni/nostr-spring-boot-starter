@@ -26,6 +26,7 @@ class ConfigurationMetadataTest {
                 "org.tbk.nostr.nip11.relay-info.name",
                 "org.tbk.nostr.nip13.min-pow-difficulty",
                 "org.tbk.nostr.nip42.enabled",
+                "org.tbk.nostr.nip62.enabled",
                 "org.tbk.nostr.nip42.max-challenge-timestamp-offset-interval"
         )) {
             assertThat(metadata, containsString("\"name\": \"%s\"".formatted(property)));
