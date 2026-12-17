@@ -90,7 +90,7 @@ allprojects {
             // fail eagerly on version conflict (includes transitive dependencies)
             // e.g. multiple different versions of the same dependency (group and name are equal)
             failOnVersionConflict()
-            force 'com.google.errorprone:error_prone_annotations:2.53.0'
+            force 'com.google.errorprone:error_prone_annotations:2.54.0'
             force 'io.swagger.core.v3:swagger-annotations-jakarta:2.2.56'
             force "org.springdoc:springdoc-openapi-starter-webmvc-api:${rootProject.ext.springdocOpenApiVersion}"
         }
