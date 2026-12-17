@@ -245,6 +245,8 @@ API:
   resolving the host name of the relay)
 
 ### Changed
+- nostr-core: `MoreEvents#verifySignature` rejects an invalid public key with `Invalid signature.` (or `Invalid id.`),
+  not `Invalid public key.`
 - relay-nip42: the challenge is sent before the `auth-required:` refusal, so that clients can authenticate right away
 - client: stopping `SimpleNostrClientService` takes at most `shutdownTimeout`, which defaults to 10 seconds (it took up
   to 2 minutes)
