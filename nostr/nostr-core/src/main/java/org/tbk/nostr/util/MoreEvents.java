@@ -53,16 +53,14 @@ public final class MoreEvents {
 
     public static Event verifySignature(Event event) throws IllegalArgumentException {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);
-        if (!publicKey.getPublicKey().isValid()) {
-            throw new IllegalArgumentException("Invalid public key.");
-        }
 
         byte[] calculatedEventId = calculateEventId(event);
         if (!Arrays.equals(calculatedEventId, event.getId().toByteArray())) {
             throw new IllegalArgumentException("Invalid id.");
         }
 
-        ByteVector signature = ByteVector.fromHex(HexFormat.of().formatHex(event.getSig().toByteArray()));
+        // an invalid public key fails the verification
+        ByteVector signature = new ByteVector(event.getSig().toByteArray());
         boolean isValidSignature = Crypto.verifySignatureSchnorr(new ByteVector32(calculatedEventId), signature, publicKey);
         if (!isValidSignature) {
             throw new IllegalArgumentException("Invalid signature.");

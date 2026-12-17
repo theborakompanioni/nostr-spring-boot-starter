@@ -254,9 +254,9 @@ class MoreEventsTest {
         Event verifiedEvent = MoreEvents.verifySignature(MoreEvents.createFinalizedTextNote(testSigner, "GM"));
         assertThat("sanity check", MoreEvents.hasValidSignature(verifiedEvent), is(true));
 
-        Event invalidEvent = verifiedEvent.toBuilder()
-                .setPubkey(ByteString.fromHex("00".repeat(32)))
-                .build();
+        // not a point on the curve, with a matching id
+        Event invalidEvent = MoreEvents.withEventId(verifiedEvent.toBuilder()
+                .setPubkey(ByteString.fromHex("00".repeat(32)))).build();
 
         assertThat(MoreEvents.hasValidSignature(invalidEvent), is(false));
 
@@ -264,7 +264,7 @@ class MoreEventsTest {
             MoreEvents.verifySignature(invalidEvent);
             Assertions.fail("Should have thrown exception");
         } catch (IllegalArgumentException e) {
-            assertThat(e.getMessage(), is("Invalid public key."));
+            assertThat(e.getMessage(), is("Invalid signature."));
         }
     }
 
