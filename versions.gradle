@@ -1,5 +1,5 @@
 ext {
-    jacksonJrVersion = '3.3.0'
+    jacksonJrVersion = '3.3.1'
     guavaVersion = '33.8.0-jre'
     grpcVersion = '1.86.0'
     protobufVersion = '4.36.2'
