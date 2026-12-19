@@ -19,7 +19,7 @@ ext {
     springBootGradlePluginVersion = '4.2.0'
     springBootVersion = springBootGradlePluginVersion
     springShellVersion = '4.0.4'
-    springAiVersion = '2.1.0'
+    springAiVersion = '2.1.1'
     protobufGradleVersion = '0.10.1'
 }
 
