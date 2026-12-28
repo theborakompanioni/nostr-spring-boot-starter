@@ -57,6 +57,8 @@ The request is not served to clients: the relay keeps the public key and the tim
 - The request is answered once the first events are deleted. Authors with more events than
   `org.tbk.nostr.store.delete-chunk-size` are deleted in the background: until that is done, queries may still
   return some of their events.
+- With the allowlist plugin, a request passes if its author has events here, also after being removed from the list.
+  Gift wraps are signed with one-time keys and are refused by the allowlist.
 - Switch it off with `org.tbk.nostr.nip62.enabled: false`: kind 62 is then refused. While it is on, the relay does
   not start with `org.tbk.nostr.store.apply-vanish-requests: false`.
 

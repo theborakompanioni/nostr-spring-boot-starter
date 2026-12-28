@@ -2,15 +2,18 @@ package org.tbk.nostr.relay.plugin.allowlist;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
 
-import java.util.Collections;
-import java.util.List;
+import java.util.Collection;
+import java.util.Set;
 
+/**
+ * A fixed list of public keys. An empty list allows nobody.
+ */
 public class StaticAllowlist implements Allowlist {
 
-    private final List<XonlyPublicKey> allowed;
+    private final Set<XonlyPublicKey> allowed;
 
-    public StaticAllowlist(List<XonlyPublicKey> allowed) {
-        this.allowed = Collections.unmodifiableList(allowed);
+    public StaticAllowlist(Collection<XonlyPublicKey> allowed) {
+        this.allowed = Set.copyOf(allowed);
     }
 
     @Override
