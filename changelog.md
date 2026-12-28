@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabled)
 - relay: requests to vanish (NIP-62, kind 62) are refused unless `org.tbk.nostr.nip62.enabled` (they were stored
   like other events)
+- relay-example: requests to vanish (NIP-62, kind 62) are applied: without `org.tbk.nostr.relay.hosts` only those
+  addressed to all relays (see the readme of the example)
 - relay-example: events are stored with `nostr-store` instead of JPA. Tables of earlier versions are left alone and not
   read: start with a new database. Deleted and replaced events are removed at once (the deletion request is kept), events with NUL
   characters are stored on postgres too, and the sqlite reader pool is sized with
