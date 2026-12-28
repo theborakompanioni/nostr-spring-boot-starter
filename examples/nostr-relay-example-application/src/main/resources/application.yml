@@ -54,11 +54,15 @@ org.tbk.nostr.store:
   max-ranges: 100000 # filters naming more index ranges (authors or tag values, times kinds) are refused
   deletion-requests-expire: false # a deletion request keeps refusing its targets after it expired
 
+# requests to vanish: without `org.tbk.nostr.relay.hosts` only those addressed to all relays are applied
+org.tbk.nostr.nip62:
+  enabled: true
+
 org.tbk.nostr.nip11:
   enabled: true
   relay-info:
     name: ${spring.application.name}
     description: A spring boot nostr relay example application
-    supported-nips: [1, 9, 11, 40, 70]
+    supported-nips: [1, 9, 11, 40, 62, 70]
     software: https://github.com/theborakompanioni/nostr-spring-boot-starter
     version: nostr-spring-boot-starter-relay-example
