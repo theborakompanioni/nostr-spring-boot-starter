@@ -11,7 +11,7 @@ import org.springframework.boot.web.server.context.WebServerPortFileWriter;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.tbk.nostr.base.EventId;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.relay.NostrSupport;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.nips.Nip1;
 import org.tbk.nostr.proto.Event;
@@ -52,7 +52,7 @@ public class NostrRelayExampleApplication {
     @ConditionalOnBean(Signer.class)
     ApplicationRunner insertStartupEvents(NostrRelayExampleApplicationProperties properties,
                                           Signer serverSigner,
-                                          EventEntityService eventEntityService) {
+                                          NostrSupport nostrSupport) {
         Instant now = Instant.now();
         return args -> {
             if (!properties.isStartupEventsEnabled()) {
@@ -63,14 +63,14 @@ public class NostrRelayExampleApplication {
             log.info("Inserting startup events...");
 
             Event bootingEvent = MoreEvents.createFinalizedTextNote(serverSigner, "Booting...");
-            eventEntityService.createEvent(bootingEvent);
+            nostrSupport.createEvent(bootingEvent).block();
 
             Supplier<Duration> startupDuration = () -> Duration.ofMillis(Instant.now().toEpochMilli() - now.toEpochMilli());
             Event bootedEvent = MoreEvents.finalize(serverSigner, Nip1.createTextNote(serverSigner.getPublicKey(), "Booted.")
                     .addTags(MoreTags.e(EventId.of(bootingEvent)))
                     .addTags(MoreTags.named("alt", "Took %s".formatted(startupDuration.get())))
             );
-            eventEntityService.createEvent(bootedEvent);
+            nostrSupport.createEvent(bootedEvent).block();
         };
     }
 }

@@ -197,8 +197,6 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
         private static final Duration RETENTION_DEFAULT = Duration.ofDays(1);
 
-        private static final int BATCH_SIZE_DEFAULT = 1_000;
-
         @Nullable
         private Boolean enabled;
 
@@ -207,9 +205,6 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
         @Nullable
         private Duration retention;
-
-        @Nullable
-        private Integer batchSize;
 
         public boolean isEnabled() {
             return Optional.ofNullable(enabled).orElse(true);
@@ -221,10 +216,6 @@ public class NostrRelayExampleApplicationProperties implements Validator {
 
         public Duration getRetention() {
             return Optional.ofNullable(retention).orElse(RETENTION_DEFAULT);
-        }
-
-        public int getBatchSize() {
-            return Optional.ofNullable(batchSize).orElse(BATCH_SIZE_DEFAULT);
         }
 
         @Override
@@ -241,9 +232,6 @@ public class NostrRelayExampleApplicationProperties implements Validator {
             }
             if (properties.getRetention().isNegative()) {
                 errors.rejectValue("retention", "retention.invalid", "'retention' must not be negative");
-            }
-            if (properties.getBatchSize() <= 0) {
-                errors.rejectValue("batchSize", "batchSize.invalid", "'batchSize' must be greater than zero");
             }
         }
     }

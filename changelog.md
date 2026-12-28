@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabled)
 - relay: requests to vanish (NIP-62, kind 62) are refused unless `org.tbk.nostr.nip62.enabled` (they were stored
   like other events)
+- relay-example: events are stored with `nostr-store` instead of JPA. Tables of earlier versions are left alone and not
+  read: start with a new database. Deleted and replaced events are removed at once (the deletion request is kept), events with NUL
+  characters are stored on postgres too, and the sqlite reader pool is sized with
+  `org.tbk.nostr.store.sqlite.reader-pool-size` (was `spring.datasource.reader.hikari.*`)
+- relay-example: `purge.batch-size` is removed: expired events are deleted in transactions of
+  `org.tbk.nostr.store.delete-chunk-size`
 NIP-01 compliance (relay behaviour visible to clients):
 - relay: duplicate events are acknowledged with `["OK", <id>, true, "duplicate: ..."]` (was `false`)
 - relay-nip1: replaced versions of replaceable/addressable events are deleted after the new version has been handled

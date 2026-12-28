@@ -15,6 +15,9 @@ spring.datasource.password: regtest_nostr_relay0
 spring.datasource.driver-class-name: org.postgresql.Driver
 spring.datasource.hikari.pool-name: PostgresPool
 spring.datasource.hikari.maximum-pool-size: 10
+# the tests keep many application contexts open: each returns the connections it does not use
+spring.datasource.hikari.minimum-idle: 1
+spring.datasource.hikari.idle-timeout: 45000
 
 spring.jpa.properties.hibernate.dialect: org.hibernate.dialect.PostgreSQLDialect
 
