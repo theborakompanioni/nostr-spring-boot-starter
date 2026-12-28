@@ -6,4 +6,6 @@ description = 'nostr relay plugin allowlist core package'
 
 dependencies {
     api project(':nostr-relay:nostr-relay-base')
+
+    testImplementation project(':nostr:nostr-identity')
 }

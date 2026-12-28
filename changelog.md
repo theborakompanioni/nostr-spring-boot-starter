@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Breaking
+- plugin-allowlist: properties moved to `org.tbk.nostr.relay.plugin.allowlist`; the plugin is off unless `enabled: true`;
+  an empty list allows nobody; `source: properties|database` picks the list (`allowed` must be empty with `database`)
+- plugin-allowlist: a request to vanish (NIP-62) of an author not on the list passes if the author has events in the
+  store and the store applies requests to vanish; `AllowlistValidator` takes that check and runs right after
+  `DefaultEventValidator` (order 1); `EmptyAllowlist` is removed;
+  the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
 - relay: requests to vanish (NIP-62, kind 62) are refused unless `org.tbk.nostr.nip62.enabled` (they were stored
@@ -154,6 +160,7 @@ API:
 
 ### Added
 - relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
+- plugin-allowlist: advertises `limitation.restricted_writes` (NIP-11)
 - relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
 - relay-nip62: requests to vanish must be addressed to the relay (`org.tbk.nostr.relay.hosts`) or to all relays;
   enable with `org.tbk.nostr.nip62.enabled`. Deleting is up to the storage, e.g. `nostr-store`: the relay does not
