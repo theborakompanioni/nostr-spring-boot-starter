@@ -26,6 +26,7 @@ public class Kinds {
     public static Kind kindChannelMessage = Kind.of(42);
     public static Kind kindChannelHideMessage = Kind.of(43);
     public static Kind kindChannelMuteUser = Kind.of(44);
+    public static Kind kindRequestToVanish = Kind.of(62);
     public static Kind kindChess = Kind.of(64);
     public static Kind kindMergeRequests = Kind.of(818);
     public static Kind kindBid = Kind.of(1021);

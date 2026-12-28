@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
+- relay: requests to vanish (NIP-62, kind 62) are refused unless `org.tbk.nostr.nip62.enabled` (they were stored
+  like other events)
 NIP-01 compliance (relay behaviour visible to clients):
 - relay: duplicate events are acknowledged with `["OK", <id>, true, "duplicate: ..."]` (was `false`)
 - relay-nip1: replaced versions of replaceable/addressable events are deleted after the new version has been handled
@@ -145,6 +147,9 @@ API:
 ### Added
 - relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
 - relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
+- relay-nip62: requests to vanish must be addressed to the relay (`org.tbk.nostr.relay.hosts`) or to all relays;
+  enable with `org.tbk.nostr.nip62.enabled`. Deleting is up to the storage, e.g. `nostr-store`: the relay does not
+  start if the store does not apply them (`org.tbk.nostr.store.apply-vanish-requests: false`)
 - store: event store for relays and clients on postgres and sqlite (`nostr-store-core`, `nostr-store-postgres`,
   `nostr-store-sqlite`, `nostr-store-autoconfigure`, `nostr-store-starter`): binary ids, a single tag index,
   queries bounded by filter size, NIP-09/NIP-40/NIP-62 on ingest, records the relays an event was seen on if given,
