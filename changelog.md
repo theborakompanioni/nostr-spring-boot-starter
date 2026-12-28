@@ -145,6 +145,13 @@ API:
 ### Added
 - relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
 - relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
+- store: event store for relays and clients on postgres and sqlite (`nostr-store-core`, `nostr-store-postgres`,
+  `nostr-store-sqlite`, `nostr-store-autoconfigure`, `nostr-store-starter`): binary ids, a single tag index,
+  queries bounded by filter size, NIP-09/NIP-40/NIP-62 on ingest, records the relays an event was seen on if given,
+  live delivery across processes on postgres (`LISTEN`/`NOTIFY`, on a connection with the settings of the pool, or
+  opened by a `PostgresListenerConnections` bean; not of ephemeral events, which are not stored); migrates its tables (`nostr_store_*`) with its own flyway history
+  (`nostr_store_schema_history`) on start, unless `org.tbk.nostr.store.initialize-schema: false`. The engine is taken
+  from the datasource's connections (also a datasource without `spring.datasource.url`); other engines fail startup
 - add modules 'nostr-autoconfigure' and 'nostr-starter': a `NostrTemplate` bean is created if
   `org.tbk.nostr.template.relay-uri` is configured
 - relay-core: `SessionKeepAlive`; `NostrWebSocketHandlerDispatcher` constructor taking the max message length and a

@@ -1,0 +1,16 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr store starter package'
+
+dependencies {
+    api project(':nostr-store:nostr-store-core')
+    api project(':nostr-store:nostr-store-sqlite')
+    api project(':nostr-store:nostr-store-postgres')
+
+    api project(':nostr-store:nostr-store-autoconfigure')
+
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter'
+}
