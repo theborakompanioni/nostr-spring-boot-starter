@@ -8,8 +8,6 @@ spring.datasource.driver-class-name: org.sqlite.JDBC
 spring.datasource.hikari.pool-name: SQLitePool
 spring.datasource.hikari.maximum-pool-size: 1 #maximum pool size
 
-spring.jpa.properties.hibernate.dialect: org.hibernate.community.dialect.SQLiteDialect
-
 spring.docker.compose:
   enabled: false
 
