@@ -8,7 +8,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
-import org.tbk.nostr.example.relay.domain.event.EventEntityService;
+import org.tbk.nostr.example.relay.impl.StoreEventStreamSupport;
+import org.tbk.nostr.store.EventStore;
 import org.tbk.nostr.example.relay.impl.ExampleConnectionEstablishedHandler;
 import org.tbk.nostr.example.relay.impl.NostrSupportService;
 import org.tbk.nostr.identity.MoreIdentities;
@@ -37,8 +38,15 @@ class NostrRelayExampleApplicationConfig {
     }
 
     @Bean
-    NostrSupportService nipSupportService(EventEntityService eventEntityService) {
-        return new NostrSupportService(eventEntityService);
+    NostrSupportService nipSupportService(EventStore eventStore) {
+        return new NostrSupportService(eventStore);
+    }
+
+    // passes events on to subscribers after the interceptors that might still drop them, see the relay's default
+    @Bean
+    @Order(250)
+    StoreEventStreamSupport storeEventStreamSupport(EventStore eventStore) {
+        return new StoreEventStreamSupport(eventStore);
     }
 
     @Bean

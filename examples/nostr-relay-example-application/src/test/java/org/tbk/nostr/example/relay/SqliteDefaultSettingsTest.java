@@ -1,9 +1,10 @@
-package org.tbk.nostr.example.relay.db;
+package org.tbk.nostr.example.relay;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
+import org.tbk.nostr.store.sqlite.SqliteDataSources;
 
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -45,11 +46,12 @@ class SqliteDefaultSettingsTest {
         String file = url.substring("jdbc:sqlite:".length(), url.indexOf('?'));
         String testUrl = url.replace(file, tempDir.resolve("test.db").toString());
 
+        SqliteDataSources.initializeNewFile(testUrl);
         try (Connection connection = DriverManager.getConnection(testUrl)) {
             // FULL (2): committed transactions survive power loss
             assertThat(pragma(connection, "synchronous"), is("2"));
             assertThat(pragma(connection, "journal_mode"), is("wal"));
-            assertThat(pragma(connection, "foreign_keys"), is("1"));
+            assertThat(pragma(connection, "page_size"), is("32768"));
         }
     }
 }

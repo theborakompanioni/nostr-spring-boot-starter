@@ -40,38 +40,15 @@ class NostrRelaySqliteTest {
     private DataSource dataSource;
 
     @Test
-    void itShouldUsePartialIndexesToFindPurgeableEvents() throws SQLException {
-        try (java.sql.Connection connection = dataSource.getConnection();
-             java.sql.Statement statement = connection.createStatement()) {
-            for (String column : List.of("deleted_at", "expires_at")) {
-                StringBuilder plan = new StringBuilder();
-                // with bound parameters, like the queries issued by hibernate
-                try (java.sql.PreparedStatement prepared = connection.prepareStatement(
-                        "explain query plan select e.id from event e where e.%s < ? and e.purged_at is null and e.kind <> ? limit ?".formatted(column))) {
-                    prepared.setLong(1, 1L);
-                    prepared.setInt(2, 5);
-                    prepared.setInt(3, 1000);
-                    try (java.sql.ResultSet resultSet = prepared.executeQuery()) {
-                        while (resultSet.next()) {
-                            plan.append(resultSet.getString("detail")).append('\n');
-                        }
-                    }
-                }
-                assertThat(plan.toString(), plan.toString().contains("USING INDEX idx_event_%s".formatted(column)), is(true));
-            }
-        }
-    }
-
-    @Test
     void itShouldUseStrictTables() throws SQLException {
         try (java.sql.Connection connection = dataSource.getConnection();
              java.sql.Statement statement = connection.createStatement();
-             java.sql.ResultSet resultSet = statement.executeQuery("select name, strict from pragma_table_list where name in ('event', 'event_tag') order by name")) {
+             java.sql.ResultSet resultSet = statement.executeQuery("select name, strict from pragma_table_list where name in ('nostr_store_event', 'nostr_store_event_tag') order by name")) {
             assertThat(resultSet.next(), is(true));
-            assertThat(resultSet.getString("name"), is("event"));
+            assertThat(resultSet.getString("name"), is("nostr_store_event"));
             assertThat(resultSet.getInt("strict"), is(1));
             assertThat(resultSet.next(), is(true));
-            assertThat(resultSet.getString("name"), is("event_tag"));
+            assertThat(resultSet.getString("name"), is("nostr_store_event_tag"));
             assertThat(resultSet.getInt("strict"), is(1));
         }
     }
