@@ -1,6 +1,5 @@
 package org.tbk.nostr.example.relay;
 
-import jakarta.persistence.EntityManagerFactory;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +10,7 @@ import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import javax.sql.DataSource;
 import java.time.Duration;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -49,20 +49,15 @@ class NostrRelayExampleAsyncConfig implements AsyncConfigurer {
 
     /**
      * Async tasks that were submitted often need a database connection.
-     * This bean should ensure that the entity manager factory is closed after the task executors shuts down.
+     * Depending on the datasource, this bean is destroyed (and the executor shut down) before the datasource closes.
      */
     @Bean
     DisposableBean gracefulAsyncTaskExecutorShutdown(ThreadPoolTaskExecutor asyncThreadPoolTaskExecutor,
-                                                     EntityManagerFactory entityManagerFactory) {
+                                                     DataSource dataSource) {
         return () -> {
             log.info("Commencing graceful async task executor shutdown. Waiting for {} active async tasks to complete. {} tasks queued.",
                     asyncThreadPoolTaskExecutor.getActiveCount(),
                     asyncThreadPoolTaskExecutor.getQueueSize());
-
-            if (!entityManagerFactory.isOpen()) {
-                log.warn("Shutting down async task executor, but entity manager factory already closed. " +
-                         "Already queued tasks that need database access will fail. ");
-            }
 
             asyncThreadPoolTaskExecutor.shutdown();
 
