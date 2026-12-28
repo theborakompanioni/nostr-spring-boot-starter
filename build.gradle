@@ -15,14 +15,6 @@ buildscript {
     dependencies {
         classpath("org.springframework.boot:spring-boot-gradle-plugin:${springBootGradlePluginVersion}")
         classpath("com.google.protobuf:protobuf-gradle-plugin:${protobufGradleVersion}")
-
-        // some example projects use jmolecules which allows syntactic sugar via bytebuddy
-        // bytebuddy plugin is disabled by default and must be manually enabled via
-        // 1) `apply plugin: 'net.bytebuddy.byte-buddy-gradle-plugin'`
-        // 2) specify bytebuddy plugin `byteBuddy { transformation { plugin = JMoleculesPlugin.class } }`
-        // by submodules.
-        classpath platform("org.jmolecules:jmolecules-bom:${jmoleculesBomVersion}")
-        classpath 'org.jmolecules.integrations:jmolecules-bytebuddy'
     }
     // https://docs.gradle.org/current/userguide/dependency_locking.html#sec:activate-locking-build-script
     configurations.classpath {
@@ -38,7 +30,6 @@ plugins {
     id 'com.netflix.nebula.project' version '13.1.2'
     id 'org.jreleaser' version '1.27.0' apply false
     id 'com.github.spotbugs' version '6.5.15' apply false
-    id 'net.bytebuddy.byte-buddy-gradle-plugin' version "$bytebuddyPluginVersion" apply false
     id 'org.springframework.boot' version "$springBootGradlePluginVersion" apply false
     id 'io.freefair.lombok' version '9.8.3' apply false
 }
@@ -142,7 +133,6 @@ subprojects {
     dependencyManagement {
         imports {
             mavenBom SpringBootPlugin.BOM_COORDINATES
-            mavenBom "org.jmolecules:jmolecules-bom:${rootProject.ext.jmoleculesBomVersion}"
             mavenBom "org.springframework.ai:spring-ai-bom:${rootProject.ext.springAiVersion}"
         }
     }
