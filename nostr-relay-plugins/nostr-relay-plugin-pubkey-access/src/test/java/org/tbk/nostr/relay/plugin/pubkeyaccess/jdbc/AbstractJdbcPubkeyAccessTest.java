@@ -20,6 +20,7 @@ import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry.Status;
 
 import javax.sql.DataSource;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -542,22 +544,60 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     }
 
     @Test
+    void itShouldKeepABanDuringAnAllowIfTheTableCannotBeReadAfterwards() throws Exception {
+        assertBanWinsDuring((access, pubkey) -> access.allow(pubkey, null));
+    }
+
+    @Test
+    void itShouldKeepABanDuringAnUnbanIfTheTableCannotBeReadAfterwards() throws Exception {
+        assertBanWinsDuring(JdbcPubkeyAccess::unban);
+    }
+
+    private void assertBanWinsDuring(BiConsumer<JdbcPubkeyAccess, XonlyPublicKey> write) throws Exception {
+        Pause pause = new Pause();
+        AtomicBoolean unreadable = new AtomicBoolean();
+        // held after the write, before the change in memory
+        JdbcPubkeyAccess access = new JdbcPubkeyAccess(afterClose(unreadableIf(unreadable), pause::here), clock);
+        XonlyPublicKey pubkey = key();
+
+        CompletableFuture<Void> overlapping = pause.runUntilPaused(() -> write.accept(access, pubkey));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> access.ban(pubkey, null));
+            unreadable.set(true);
+        } finally {
+            pause.end();
+        }
+        overlapping.get(5, TimeUnit.SECONDS);
+
+        assertThrows(DataAccessException.class, access::list);
+        assertBanned(access, pubkey);
+    }
+
+    @Test
     void itShouldKeepAWriteIfTheTableCannotBeReadAfterwards() {
         AtomicBoolean unreadable = new AtomicBoolean();
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(connections(dataSource, (connection, method, args) -> {
+        JdbcPubkeyAccess access = new JdbcPubkeyAccess(unreadableIf(unreadable), clock);
+        XonlyPublicKey allowed = key();
+        XonlyPublicKey banned = key();
+        access.allow(allowed, null);
+        access.ban(banned, null);
+
+        unreadable.set(true);
+        access.unallow(allowed);
+        access.unban(banned);
+
+        assertThrows(DataAccessException.class, access::list);
+        assertNeither(access, allowed);
+        assertNeither(access, banned);
+    }
+
+    private DataSource unreadableIf(AtomicBoolean unreadable) {
+        return connections(dataSource, (connection, method, args) -> {
             if (unreadable.get() && method.getName().equals("prepareStatement") && ((String) args[0]).startsWith("SELECT")) {
                 throw new SQLException("unreadable");
             }
             return method.invoke(connection, args);
-        }), clock);
-        XonlyPublicKey pubkey = key();
-        access.allow(pubkey, null);
-
-        unreadable.set(true);
-        access.unallow(pubkey);
-
-        assertThrows(DataAccessException.class, access::list);
-        assertThat(access.isAllowed(pubkey), is(false));
+        });
     }
 
     private static DataSource afterClose(DataSource dataSource, Runnable action) {
@@ -581,7 +621,13 @@ public abstract class AbstractJdbcPubkeyAccessTest {
                 return result;
             }
             return Proxy.newProxyInstance(classLoader, new Class<?>[]{Connection.class},
-                    (connectionProxy, connectionMethod, connectionArgs) -> handler.invoke(connection, connectionMethod, connectionArgs));
+                    (connectionProxy, connectionMethod, connectionArgs) -> {
+                        try {
+                            return handler.invoke(connection, connectionMethod, connectionArgs);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
         });
     }
 

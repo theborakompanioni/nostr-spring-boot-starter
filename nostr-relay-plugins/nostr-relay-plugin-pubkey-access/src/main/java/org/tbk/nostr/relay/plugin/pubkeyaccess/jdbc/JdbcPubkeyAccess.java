@@ -77,28 +77,32 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
 
     @Override
     public boolean allow(XonlyPublicKey key, @Nullable String reason) {
+        long before = entriesVersion();
         boolean allowed = table.allow(key, reason, clock.instant());
         // the ban may be one of another process
-        afterWrite(it -> it.put(key, allowed ? Status.ALLOWED : Status.BANNED));
+        afterWrite(before, key, it -> it.put(key, allowed ? Status.ALLOWED : Status.BANNED));
         return allowed;
     }
 
     @Override
     public void unallow(XonlyPublicKey key) {
+        long before = entriesVersion();
         table.unallow(key);
-        afterWrite(it -> it.remove(key, Status.ALLOWED));
+        afterWrite(before, key, it -> it.remove(key, Status.ALLOWED));
     }
 
     @Override
     public void ban(XonlyPublicKey key, @Nullable String reason) {
+        long before = entriesVersion();
         table.ban(key, reason, clock.instant());
-        afterWrite(it -> it.put(key, Status.BANNED));
+        afterWrite(before, key, it -> it.put(key, Status.BANNED));
     }
 
     @Override
     public void unban(XonlyPublicKey key) {
+        long before = entriesVersion();
         table.unban(key);
-        afterWrite(it -> it.remove(key, Status.BANNED));
+        afterWrite(before, key, it -> it.remove(key, Status.BANNED));
     }
 
     /**
@@ -130,9 +134,9 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
         }
     }
 
-    private void afterWrite(Consumer<Map<XonlyPublicKey, Status>> change) {
+    private void afterWrite(long before, XonlyPublicKey key, Consumer<Map<XonlyPublicKey, Status>> change) {
         if (!table.isInTransaction()) {
-            update(change);
+            update(before, key, change);
             return;
         }
         Reload reload = new Reload(this);
@@ -141,12 +145,20 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
         }
     }
 
+    private synchronized long entriesVersion() {
+        return entriesVersion;
+    }
+
     // the change counts even if the table cannot be read; reading it settles the order of overlapping writes
-    private void update(Consumer<Map<XonlyPublicKey, Status>> change) {
+    private void update(long before, XonlyPublicKey key, Consumer<Map<XonlyPublicKey, Status>> change) {
         synchronized (this) {
-            Map<XonlyPublicKey, Status> copy = new HashMap<>(entries);
-            change.accept(copy);
-            entries = Map.copyOf(copy);
+            // a ban that came in since the write started may be the later one
+            boolean keepBan = entriesVersion != before && isBanned(key);
+            if (!keepBan) {
+                Map<XonlyPublicKey, Status> copy = new HashMap<>(entries);
+                change.accept(copy);
+                entries = Map.copyOf(copy);
+            }
             entriesVersion = ++lastVersion;
         }
         reload();
