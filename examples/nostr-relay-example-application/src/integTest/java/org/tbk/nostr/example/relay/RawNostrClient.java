@@ -11,6 +11,7 @@ import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
@@ -36,8 +37,14 @@ final class RawNostrClient implements AutoCloseable {
     }
 
     static RawNostrClient connect(RelayUri relayUri) {
+        return connect(relayUri, Map.of());
+    }
+
+    static RawNostrClient connect(RelayUri relayUri, Map<String, String> headers) {
         BlockingQueue<String> queue = new LinkedBlockingQueue<>();
-        WebSocket webSocket = HttpClient.newHttpClient().newWebSocketBuilder()
+        WebSocket.Builder builder = HttpClient.newHttpClient().newWebSocketBuilder();
+        headers.forEach(builder::header);
+        WebSocket webSocket = builder
                 .buildAsync(relayUri.getUri(), new WebSocket.Listener() {
                     private final StringBuilder buffer = new StringBuilder();
 
