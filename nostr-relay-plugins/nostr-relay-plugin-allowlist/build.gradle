@@ -1,0 +1,37 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr relay plugin allowlist package'
+
+dependencies {
+    api project(':nostr-relay:nostr-relay-base')
+
+    implementation project(':nostr-relay:nostr-relay-autoconfigure')
+    implementation project(':nostr:nostr-nip19')
+    compileOnly project(':nostr:nostr-nip11')
+
+    api 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+
+    api 'org.springframework:spring-jdbc'
+    implementation 'org.springframework.boot:spring-boot-autoconfigure'
+    compileOnly 'org.springframework.boot:spring-boot-jdbc'
+
+    annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation project(':nostr:nostr-identity')
+    testImplementation project(':nostr:nostr-nip11')
+    testImplementation 'org.springframework.boot:spring-boot-jdbc'
+    testImplementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
+    testImplementation 'com.zaxxer:HikariCP'
+
+    integTestImplementation "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
+    integTestImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+configurations.matching { it.name.startsWith('integTest') }.configureEach {
+    // testcontainers and kotlin-stdlib (via nostr-core) ask for different versions
+    resolutionStrategy.force 'org.jetbrains:annotations:17.0.0'
+}

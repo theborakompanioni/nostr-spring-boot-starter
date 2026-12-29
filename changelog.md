@@ -8,13 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 - plugin-allowlist: properties moved to `org.tbk.nostr.relay.plugin.allowlist`; the plugin is off unless `enabled: true`;
   an empty list allows nobody; `source: properties|database` picks the list (`allowed` must be empty with `database`)
-- plugin-allowlist: `nostr-relay-plugin-allowlist-jdbc` replaces the `-db` and `-db-autoconfigure` modules: the
+- plugin-allowlist: one module, `nostr-relay-plugin-allowlist`, replaces all former ones (e.g. the `-starter`): the
   table `nostr_relay_plugin_allowlist` (own flyway history `nostr_relay_plugin_allowlist_schema_history`) is served
   from memory and read again every `database.refresh-interval`; writes join a surrounding Spring transaction; JPA is
   no longer used
 - plugin-allowlist: `AllowlistInterceptor` replaces `AllowlistValidator`: the list is checked after the validation of
   the event, and for `EVENT` only, i.e. anyone can authenticate (NIP-42); requests to vanish (NIP-62) of authors not on
-  the list pass if the author has events in the store or has vanished before; `EmptyAllowlist` is removed; the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
+  the list pass if the author has events in the store or has vanished before; `EmptyAllowlist` is removed; the
+  former prefix `org.tbk.nostr.plugin.allowlist` fails startup
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
 - relay-example: JPA is no longer used
