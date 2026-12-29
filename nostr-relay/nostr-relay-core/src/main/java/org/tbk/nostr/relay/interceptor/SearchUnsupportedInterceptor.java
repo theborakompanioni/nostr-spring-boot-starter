@@ -1,9 +1,7 @@
 package org.tbk.nostr.relay.interceptor;
 
-import org.tbk.nostr.proto.ClosedResponse;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.Request;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
 
 import java.util.List;
@@ -22,24 +20,17 @@ public class SearchUnsupportedInterceptor implements RequestHandlerInterceptor {
     @Override
     public boolean preHandle(NostrRequestContext context, Request request) {
         return switch (request.getKindCase()) {
-            case REQ -> handle(context, request.getReq().getId(), request.getReq().getFiltersList());
-            case COUNT -> handle(context, request.getCount().getId(), request.getCount().getFiltersList());
+            case REQ -> handle(context, request, request.getReq().getFiltersList());
+            case COUNT -> handle(context, request, request.getCount().getFiltersList());
             default -> true;
         };
     }
 
-    private boolean handle(NostrRequestContext context, String subscriptionId, List<Filter> filters) {
+    private boolean handle(NostrRequestContext context, Request request, List<Filter> filters) {
         if (filters.stream().allMatch(it -> it.getSearch().isEmpty())) {
             return true;
         }
 
-        context.add(Response.newBuilder()
-                .setClosed(ClosedResponse.newBuilder()
-                        .setSubscriptionId(subscriptionId)
-                        .setMessage("error: Search (NIP-50) is not supported.")
-                        .build())
-                .build());
-
-        return false;
+        return Refusals.refuse(context, request, "error: Search (NIP-50) is not supported.");
     }
 }

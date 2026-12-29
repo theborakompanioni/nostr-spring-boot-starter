@@ -9,11 +9,10 @@ import org.tbk.nostr.base.EventUri;
 import org.tbk.nostr.base.IndexedTag;
 import org.tbk.nostr.nips.Nip9;
 import org.tbk.nostr.proto.Event;
-import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.Request;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.proto.TagValue;
 import org.tbk.nostr.relay.NostrRequestContext;
+import org.tbk.nostr.relay.interceptor.Refusals;
 import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
 import org.tbk.nostr.relay.nip9.Nip9Support;
 import org.tbk.nostr.util.MorePublicKeys;
@@ -62,15 +61,7 @@ public class DeletionEventHandlerInterceptor implements RequestHandlerIntercepto
         boolean deleted = Boolean.TRUE.equals(support.hasDeletionEvent(MorePublicKeys.fromEvent(event), event).block(TIMEOUT));
         if (deleted) {
             log.debug("Rejecting event {}: Found deletion event.", event.getId());
-
-            context.add(Response.newBuilder()
-                    .setOk(OkResponse.newBuilder()
-                            .setEventId(event.getId())
-                            .setSuccess(false)
-                            .setMessage("blocked: This event has been deleted.")
-                            .build())
-                    .build());
-            return false;
+            return Refusals.refuse(context, request, "blocked: This event has been deleted.");
         }
 
         return true;

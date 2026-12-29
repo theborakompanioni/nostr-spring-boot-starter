@@ -7,9 +7,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.validation.BindException;
 import org.springframework.validation.ValidationUtils;
 import org.tbk.nostr.proto.Event;
-import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.Request;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.validation.EventValidator;
 
@@ -34,13 +32,13 @@ public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
     @Override
     public boolean preHandle(NostrRequestContext context, Request request) {
         return switch (request.getKindCase()) {
-            case Request.KindCase.EVENT -> handleEventMessage(context, request.getEvent().getEvent());
-            case Request.KindCase.AUTH -> handleEventMessage(context, request.getAuth().getEvent());
+            case Request.KindCase.EVENT -> handleEventMessage(context, request, request.getEvent().getEvent());
+            case Request.KindCase.AUTH -> handleEventMessage(context, request, request.getAuth().getEvent());
             default -> true;
         };
     }
 
-    private boolean handleEventMessage(NostrRequestContext context, Event event) {
+    private boolean handleEventMessage(NostrRequestContext context, Request request, Event event) {
         BindException errors = new BindException(event, "event");
 
         for (EventValidator validator : validators) {
@@ -62,17 +60,7 @@ public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
 
         log.debug("Validation of event {} failed: {}", event.getId(), message);
 
-        String messageWithErrorPrefix = withOkResponseErrorMessagePrefixIfNecessary(message, "invalid");
-
-        context.add(Response.newBuilder()
-                .setOk(OkResponse.newBuilder()
-                        .setEventId(event.getId())
-                        .setSuccess(false)
-                        .setMessage(messageWithErrorPrefix)
-                        .build())
-                .build());
-
-        return false;
+        return Refusals.refuse(context, request, withOkResponseErrorMessagePrefixIfNecessary(message, "invalid"));
     }
 
     private String withOkResponseErrorMessagePrefixIfNecessary(String errorMessage, String defaultPrefix) {

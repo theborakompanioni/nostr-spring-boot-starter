@@ -4,11 +4,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.nips.Nip70;
 import org.tbk.nostr.proto.Event;
-import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.proto.Request;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.proto.json.JsonReader;
 import org.tbk.nostr.relay.NostrRequestContext;
+import org.tbk.nostr.relay.interceptor.Refusals;
 import org.tbk.nostr.relay.interceptor.RequestHandlerInterceptor;
 import org.tbk.nostr.util.MorePublicKeys;
 
@@ -44,24 +43,24 @@ public class ProtectedEventInterceptor implements RequestHandlerInterceptor {
     @Override
     public boolean preHandle(NostrRequestContext context, Request request) {
         if (request.getKindCase() == Request.KindCase.EVENT) {
-            return handleEvent(context, request.getEvent().getEvent());
+            return handleEvent(context, request, request.getEvent().getEvent());
         }
         return true;
     }
 
-    private boolean handleEvent(NostrRequestContext context, Event event) {
+    private boolean handleEvent(NostrRequestContext context, Request request, Event event) {
         if (Nip70.isProtectedEvent(event)) {
-            return handleProtectedEvent(context, event);
+            return handleProtectedEvent(context, request, event);
         }
         if (isRepost(event) && embeddedEvent(event).filter(Nip70::isProtectedEvent).isPresent()) {
-            return reject(context, event, "blocked: Reposts must not embed protected events.");
+            return Refusals.refuse(context, request, "blocked: Reposts must not embed protected events.");
         }
         return true;
     }
 
-    private boolean handleProtectedEvent(NostrRequestContext context, Event event) {
+    private boolean handleProtectedEvent(NostrRequestContext context, Request request, Event event) {
         if (!authenticationSupported) {
-            return reject(context, event, "blocked: Protected events are not accepted.");
+            return Refusals.refuse(context, request, "blocked: Protected events are not accepted.");
         }
 
         String author = MorePublicKeys.fromEvent(event).value.toHex();
@@ -69,20 +68,9 @@ public class ProtectedEventInterceptor implements RequestHandlerInterceptor {
             return true;
         }
         if (context.isAuthenticated()) {
-            return reject(context, event, "restricted: This event may only be published by its author.");
+            return Refusals.refuse(context, request, "restricted: This event may only be published by its author.");
         }
-        return reject(context, event, "auth-required: This event may only be published by its author.");
-    }
-
-    private static boolean reject(NostrRequestContext context, Event event, String message) {
-        context.add(Response.newBuilder()
-                .setOk(OkResponse.newBuilder()
-                        .setEventId(event.getId())
-                        .setSuccess(false)
-                        .setMessage(message)
-                        .build())
-                .build());
-        return false;
+        return Refusals.refuse(context, request, "auth-required: This event may only be published by its author.");
     }
 
     private static boolean isRepost(Event event) {
