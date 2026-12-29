@@ -1,28 +1,93 @@
 # nostr-relay-plugins
 
-- [nostr-relay-plugin-allowlist](nostr-relay-plugin-allowlist/readme.md): only authors on a list may publish
+- [nostr-relay-plugin-pubkey-access](nostr-relay-plugin-pubkey-access/readme.md): who may publish, by public key
 
 ## Writing a plugin
 
-A plugin is a Spring autoconfiguration that adds beans to the relay. It is off unless
-`org.tbk.nostr.relay.plugin.<name>.enabled: true`: adding the dependency alone changes nothing.
+A plugin is a library with Spring beans of the types in `nostr-relay-plugin-api`. Plugins decide what, the relay decides
+how: it owns the order, the replies and the exemptions. Plugins run inside the relay, with all its rights.
 
-- Is the event well-formed? An `EventValidator`.
-- Who may do what? A `RequestHandlerInterceptor` with `@Order(InterceptorOrder.ACCESS_CONTROL)`. It knows the
-  authenticated keys of the client. Refuse with `Refusals.refuse(...)`. When refusing events because of their author, let
-  those pass for which an `AccessControlExemption` bean applies, e.g. requests to vanish (NIP-62).
-- What the relay advertises (NIP-11): a `RelayInfoDocumentCustomizer`.
+The API is experimental: types annotated with `@Experimental` may change in any minor version.
+
+| Interface | Purpose |
+|---|---|
+| `PublishPolicy` | decides which events are published: valid events only |
+| `MessagePolicy` | decides which messages are handled, e.g. rate limits: all messages, also those that cannot be read |
+| `CommandHandler` | handles events that ask the relay to do something: neither stored nor passed on to subscribers |
+| `RelayInfoContributor` | adds to what the relay advertises (NIP-11) |
+| `EventReader` | reads stored events; provided by the relay |
+| `PubkeyAccess`, `PubkeyAccessManager` | who is allowed and banned; provided by `nostr-relay-plugin-pubkey-access` |
+
+A plugin that accepts text notes only:
+
+```java
+@Order(200)
+class TextNotesOnlyPolicy implements PublishPolicy {
+    @Override
+    public Decision check(PublishRequest request) {
+        return request.event().getKind() == 1
+                ? Decision.accept()
+                : Decision.blocked("text notes only.");
+    }
+}
+
+@AutoConfiguration
+@ConditionalOnProperty("org.tbk.nostr.relay.plugin.text-notes-only.enabled")
+class TextNotesOnlyAutoConfiguration {
+    @Bean
+    TextNotesOnlyPolicy textNotesOnlyPolicy() {
+        return new TextNotesOnlyPolicy();
+    }
+}
+```
+
+It is off unless `org.tbk.nostr.relay.plugin.<name>.enabled: true`: adding the dependency alone changes nothing.
+
+### Rules
+
+- All policies must accept: the first refusal is the answer. `@Order` cheap checks first, those that query last.
+- Policies are called concurrently, for every event or message: nothing slow, and no query on the application's
+  datasource. On SQLite, it is the only writer connection of the store. `EventReader` is fine.
+- Limits count who sends: the logged-in key, else the address. Never the author alone: anyone can send the events of an
+  author again. Policies that count also see duplicates, and events that others refuse later.
+- A policy or handler that throws refuses: `error: Internal error.`
+- `Decision` adds the prefix of the message (e.g. `blocked:`), `Reply` does not.
+- Do not switch exhaustively over reasons and message types: some may be added.
+
+Exemptions are up to the relay. It ignores some refusals of a `PublishPolicy`:
+
+| Event | `notAllowed`, `authRequired` | `blocked` | `rateLimited` |
+|---|---|---|---|
+| command | ignored | refused | refused |
+| request to vanish (NIP-62), if the relay has or had events of the author | ignored | ignored | refused |
+| any other | refused | refused | refused |
+
+A `MessagePolicy` has no exemptions: refusing `EVENT` also refuses commands and requests to vanish, and refusing `AUTH`
+keeps clients from logging in. `CLOSE` is never refused.
+
+`authRequired` sends the client a challenge (NIP-42). The reply is `restricted:` if the client is logged in already, and
+`blocked:` if NIP-42 is not enabled.
 
 ### Tables
 
-A plugin owns its tables, see `AllowlistSchema`:
+Migrate them with `PluginSchema.migrate(dataSource, "<name>", MyPlugin.class)` of `nostr-relay-plugin-jdbc`. It has its own
+Flyway history `nostr_relay_plugin_<name>_schema_history`.
 
-- names start with `nostr_relay_plugin_<name>`
-- migrated by an own Flyway with the history `nostr_relay_plugin_<name>_schema_history`, `baselineOnMigrate(true)` and
-  `baselineVersion("0")`: without the latter, `V1` is skipped if the database has other tables
-- one folder of scripts per database (postgres, sqlite) in the plugin's package; released scripts never change
-- `database.initialize-schema` (default `true`) switches the migration off
+- the scripts are in `migration/postgres` and `migration/sqlite` beside the given class; released scripts never change
+- names of tables start with `nostr_relay_plugin_<name>`
 - no references to tables of the store, of other plugins or of the application
-- tables are read on startup: a missing one fails there, not on the first event
+- read tables on startup: a missing one fails there, not on the first event
 
-Do not query the database for every event: on SQLite, the datasource is the only writer connection of the store.
+### Client address behind a proxy
+
+`Client#address()` is the address of the connection, i.e. the one of the proxy. To get the one of the client
+(`X-Forwarded-For`), set `server.forward-headers-strategy`:
+
+- `native`: the header counts if it is sent by a trusted proxy. With Tomcat, these are private addresses, unless
+  `server.tomcat.remoteip.internal-proxies` is set.
+- `framework`: the header of anyone counts. The relay must not be reachable around the proxy.
+
+### Protocol features
+
+NIPs are not plugins: they use the interceptors and validators of the relay (`RequestHandlerInterceptor`,
+`EventValidator`), which may change with it.

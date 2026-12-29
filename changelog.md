@@ -6,16 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Breaking
-- plugin-allowlist: properties moved to `org.tbk.nostr.relay.plugin.allowlist`; the plugin is off unless `enabled: true`;
-  an empty list allows nobody; `source: properties|database` picks the list (`allowed` must be empty with `database`)
-- plugin-allowlist: one module, `nostr-relay-plugin-allowlist`, replaces all former ones (e.g. the `-starter`): the
-  table `nostr_relay_plugin_allowlist` (own flyway history `nostr_relay_plugin_allowlist_schema_history`) is served
-  from memory and read again every `database.refresh-interval`; writes join a surrounding Spring transaction; JPA is
-  no longer used
-- plugin-allowlist: `AllowlistInterceptor` replaces `AllowlistValidator`: the list is checked after the validation of
-  the event and after authentication (`auth-required:` comes first), and for `EVENT` only, i.e. anyone can authenticate
-  (NIP-42); requests to vanish (NIP-62) of authors not on the list pass if the author has events in the store or has
-  vanished before; `EmptyAllowlist` is removed; the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
+- plugin-pubkey-access: replaces the allowlist plugin and all its modules. A key is allowed or banned; with
+  `mode: restricted` (default) only allowed keys may publish, with `open` everyone but banned ones
+- plugin-pubkey-access: properties are in `org.tbk.nostr.relay.plugin.pubkey-access`, former ones fail startup; the plugin
+  is off unless `enabled: true`; an empty list allows nobody; `source: properties|database` picks where the keys are
+- plugin-pubkey-access: the new table `nostr_relay_plugin_pubkey_access` is served from memory; entries of
+  `plugin_allowlist_entry` must be added again; JPA is no longer used
+- plugin-pubkey-access: checks events after their validation and after authentication, and nothing else, i.e. anyone can
+  authenticate (NIP-42); requests to vanish (NIP-62) of authors with events in the store, or who have vanished before,
+  pass
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
 - relay-example: JPA is no longer used
@@ -166,7 +165,10 @@ API:
 
 ### Added
 - relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
-- plugin-allowlist: advertises `limitation.restricted_writes` (NIP-11)
+- plugin-api: experimental API for relay plugins (`nostr-relay-plugin-api`, and `nostr-relay-plugin-jdbc` for tables):
+  decide which events are published and which messages are handled, handle commands, read stored events, and add to the
+  relay information document (see `nostr-relay-plugins/readme.md`)
+- plugin-pubkey-access: advertises `limitation.restricted_writes` (NIP-11) in `restricted` mode
 - relay: `Refusals` refuses a request with the response its type requires, `InterceptorOrder` names the order of the
   interceptors, `AccessControlExemption` beans name events that must pass whatever the status of their author
 - nostr-store: `EventStore#isVanished` tells whether an author has vanished
