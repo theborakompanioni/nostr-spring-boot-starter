@@ -1,21 +1,24 @@
 package org.tbk.nostr.relay.nip42.interceptor;
 
-import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.tbk.nostr.proto.AuthResponse;
 import org.tbk.nostr.proto.Request;
-import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
+import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
 import org.tbk.nostr.relay.interceptor.Refusals;
 import org.tbk.nostr.relay.nip42.Nip42Support;
+import org.tbk.nostr.relay.nip42.impl.SimpleAuthenticationChallenger;
 
-@Slf4j
-@RequiredArgsConstructor
+import static java.util.Objects.requireNonNull;
+
 public class SimpleAuthenticationInterceptor implements AuthenticationInterceptor {
 
-    @NonNull
     private final Nip42Support nip42Support;
+
+    private final AuthenticationChallenger challenger;
+
+    public SimpleAuthenticationInterceptor(Nip42Support nip42Support) {
+        this.nip42Support = requireNonNull(nip42Support);
+        this.challenger = new SimpleAuthenticationChallenger(nip42Support);
+    }
 
     @Override
     public boolean preHandleUnauthenticated(NostrRequestContext context, Request request) {
@@ -23,16 +26,8 @@ public class SimpleAuthenticationInterceptor implements AuthenticationIntercepto
             return true;
         }
 
-        String challenge = context.getAuthenticationChallenge()
-                .orElseGet(() -> nip42Support.createNewChallenge(context.getSession()));
-        context.setAuthenticationChallenge(challenge);
-
         // the challenge first: clients can authenticate right away when they receive the refusal
-        context.add(Response.newBuilder()
-                .setAuth(AuthResponse.newBuilder()
-                        .setChallenge(challenge)
-                        .build())
-                .build());
+        challenger.challenge(context);
         return Refusals.refuse(context, request, "auth-required: authentication required.");
     }
 }
