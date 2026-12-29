@@ -46,8 +46,9 @@ It is off unless `org.tbk.nostr.relay.plugin.<name>.enabled: true`: adding the d
 ### Rules
 
 - All policies must accept: the first refusal is the answer. `@Order` cheap checks first, those that query last.
-- Policies are called concurrently, for every event or message: nothing slow, and no query on the application's
-  datasource. On SQLite, it is the only writer connection of the store. `EventReader` is fine.
+- Policies are called concurrently, for every event or message: nothing slow. Answer from memory where possible. Policies
+  SHOULD NOT query the application's datasource, least of all a `MessagePolicy`, or on SQLite, where it is the store's
+  only writer connection. If one does, keep queries short, with a timeout. `EventReader` is fine.
 - Limits count who sends: the logged-in key, else the address. Never the author alone: anyone can send the events of an
   author again. Policies that count also see duplicates, and events that others refuse later.
 - A policy or handler that throws refuses: `error: Internal error.` The log names the plugin, with a

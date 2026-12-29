@@ -5,8 +5,8 @@ package org.tbk.nostr.relay.plugin;
  * first refusal is the answer.
  *
  * <p>Called concurrently for every message, before events are validated, and also for messages that cannot be read: it
- * must be fast, and must not query the application's datasource. A policy that throws refuses the message.
- * {@link MessageType#CLOSE} is never refused.
+ * must be fast. Answer from memory where possible: it SHOULD NOT query the application's datasource. If it does, keep
+ * queries short, with a timeout. A policy that throws refuses the message. {@link MessageType#CLOSE} is never refused.
  *
  * <p>Rules on who may publish what belong in a {@link PublishPolicy}: refusing {@link MessageType#EVENT} here also
  * refuses commands and requests to vanish.
