@@ -64,6 +64,7 @@ include 'nostr-store:nostr-store-autoconfigure'
 include 'nostr-store:nostr-store-starter'
 include 'nostr-store:nostr-store-benchmark'
 
+include 'nostr-relay-plugins:nostr-relay-plugin-api'
 include 'nostr-relay-plugins:nostr-relay-plugin-allowlist'
 
 include 'examples:nostr-client-example-application'

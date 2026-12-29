@@ -1,0 +1,11 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr relay plugin api package'
+
+dependencies {
+    api project(':nostr:nostr-core')
+
+    api "fr.acinq.bitcoin:bitcoin-kmp-jvm:${rootProject.ext.acinqBitcoinKmpVersion}"
+}
