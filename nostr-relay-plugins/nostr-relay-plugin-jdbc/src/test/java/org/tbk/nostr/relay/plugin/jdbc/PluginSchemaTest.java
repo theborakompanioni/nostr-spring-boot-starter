@@ -46,4 +46,14 @@ class PluginSchemaTest {
 
         assertThrows(IllegalArgumentException.class, () -> PluginSchema.migrate(dataSource, name, getClass()));
     }
+
+    // postgres cuts names after 63 characters: the names of the history's indexes would not differ anymore
+    @Test
+    void itShouldRefuseANameThatIsTooLongForPostgres() throws SQLException {
+        DataSource down = mock(DataSource.class);
+        when(down.getConnection()).thenThrow(new SQLException("database is down"));
+
+        assertThrows(IllegalStateException.class, () -> PluginSchema.migrate(down, "a".repeat(23), getClass()));
+        assertThrows(IllegalArgumentException.class, () -> PluginSchema.migrate(down, "a".repeat(24), getClass()));
+    }
 }

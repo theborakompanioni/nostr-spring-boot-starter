@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 @Experimental
 public final class PluginSchema {
 
-    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+    // at most 23 characters: postgres cuts names after 63, and the longest of the history has 40 more
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,22}");
 
     private PluginSchema() {
         throw new UnsupportedOperationException();
@@ -24,7 +25,7 @@ public final class PluginSchema {
     /**
      * Applies the pending migrations of a plugin for the database of the datasource: postgres or sqlite.
      *
-     * @param name   the name of the plugin, e.g. {@code my_plugin}: its tables should start with
+     * @param name   the name of the plugin, e.g. {@code my_plugin}, at most 23 characters: its tables should start with
      *               {@code nostr_relay_plugin_my_plugin}, its history is {@code nostr_relay_plugin_my_plugin_schema_history}
      * @param plugin a class of the plugin: the scripts are in {@code migration/postgres} and {@code migration/sqlite}
      *               beside it

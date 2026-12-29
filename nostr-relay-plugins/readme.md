@@ -75,6 +75,7 @@ Migrate them with `PluginSchema.migrate(dataSource, "<name>", MyPlugin.class)` o
 Flyway history `nostr_relay_plugin_<name>_schema_history`.
 
 - the scripts are in `migration/postgres` and `migration/sqlite` beside the given class; released scripts never change
+- the name has lowercase letters, digits and `_`, and at most 23 characters: longer ones do not fit postgres
 - names of tables start with `nostr_relay_plugin_<name>`
 - no references to tables of the store, of other plugins or of the application
 - read tables on startup: a missing one fails there, not on the first event
