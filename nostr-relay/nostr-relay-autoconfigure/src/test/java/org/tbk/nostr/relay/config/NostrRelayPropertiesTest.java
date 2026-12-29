@@ -52,9 +52,9 @@ class NostrRelayPropertiesTest {
     @Test
     void itShouldLeavePluginPropertiesToThePlugins() {
         runner.withPropertyValues(
-                        "org.tbk.nostr.relay.plugin.allowlist.enabled=true",
-                        "org.tbk.nostr.relay.plugin.allowlist.allowed[0]=npub1",
-                        "org.tbk.nostr.relay.plugin.allowlist.database.refresh-interval=1m")
+                        "org.tbk.nostr.relay.plugin.pubkey-access.enabled=true",
+                        "org.tbk.nostr.relay.plugin.pubkey-access.allowed[0]=npub1",
+                        "org.tbk.nostr.relay.plugin.pubkey-access.database.refresh-interval=1m")
                 .run(context -> assertThat(context.getStartupFailure(), is(nullValue())));
     }
 

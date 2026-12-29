@@ -1,0 +1,2 @@
+org.tbk.nostr.relay.plugin.pubkeyaccess.config.PubkeyAccessPluginAutoConfiguration
+org.tbk.nostr.relay.plugin.pubkeyaccess.config.AllowlistLegacyPropertiesAutoConfiguration

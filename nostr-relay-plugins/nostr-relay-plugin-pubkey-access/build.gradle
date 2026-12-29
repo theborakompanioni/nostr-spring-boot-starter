@@ -8,9 +8,17 @@ dependencies {
     api project(':nostr-relay-plugins:nostr-relay-plugin-api')
 
     implementation project(':nostr-relay-plugins:nostr-relay-plugin-jdbc')
+    implementation project(':nostr:nostr-nip19')
+
     implementation 'org.springframework:spring-jdbc'
+    implementation 'org.springframework.boot:spring-boot-autoconfigure'
+    compileOnly 'org.springframework.boot:spring-boot-sql'
+
+    annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation project(':nostr:nostr-identity')
+    testImplementation 'org.springframework.boot:spring-boot-jdbc'
     testImplementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
     testImplementation 'com.zaxxer:HikariCP'
 
