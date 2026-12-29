@@ -116,6 +116,8 @@ API:
   `NostrRequestContext#isSubscriptionClosed`
 - relay-nip9: `Nip9Support#deleteAllByEventUris` takes the `created_at` of the deletion request
   (`Instant createdBeforeInclusive`)
+- relay-nip42: `SimpleAuthenticationInterceptor` requires an `AuthenticationChallenger` (a custom bean replaces the
+  default one)
 - relay-nip42: `SimpleAuthRequestHandler` requires the (non-empty) relay hosts, and optionally takes the max timestamp
   offset and a `Clock`; the constructor without relay hosts is removed
 - relay-nip1: add `Nip1Support#deleteAllByEventIds` (implementations must provide it); `ReplaceableEventInterceptor`

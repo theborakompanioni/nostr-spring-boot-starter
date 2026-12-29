@@ -5,7 +5,6 @@ import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
 import org.tbk.nostr.relay.interceptor.Refusals;
 import org.tbk.nostr.relay.nip42.Nip42Support;
-import org.tbk.nostr.relay.nip42.impl.SimpleAuthenticationChallenger;
 
 import static java.util.Objects.requireNonNull;
 
@@ -15,9 +14,9 @@ public class SimpleAuthenticationInterceptor implements AuthenticationIntercepto
 
     private final AuthenticationChallenger challenger;
 
-    public SimpleAuthenticationInterceptor(Nip42Support nip42Support) {
+    public SimpleAuthenticationInterceptor(Nip42Support nip42Support, AuthenticationChallenger challenger) {
         this.nip42Support = requireNonNull(nip42Support);
-        this.challenger = new SimpleAuthenticationChallenger(nip42Support);
+        this.challenger = requireNonNull(challenger);
     }
 
     @Override

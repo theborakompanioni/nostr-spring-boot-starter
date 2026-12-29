@@ -27,6 +27,7 @@ dependencies {
     testImplementation project(':nostr-relay:nostr-relay-nip11')
     testImplementation 'jakarta.servlet:jakarta.servlet-api'
     testImplementation project(':nostr-relay:nostr-relay-nip42')
+    testImplementation 'org.springframework.security:spring-security-core'
     testImplementation project(':nostr-relay:nostr-relay-nip62')
     testImplementation project(':nostr-store:nostr-store-core')
 }

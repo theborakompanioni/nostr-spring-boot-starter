@@ -6,6 +6,7 @@ import org.tbk.nostr.proto.*;
 import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.NostrWebSocketSession;
 import org.tbk.nostr.relay.nip42.Nip42Support;
+import org.tbk.nostr.relay.nip42.impl.SimpleAuthenticationChallenger;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
@@ -46,7 +47,8 @@ class SimpleAuthenticationInterceptorTest {
                 .setReq(ReqRequest.newBuilder().setId("sub").addFilters(Filter.newBuilder().build()).build())
                 .build();
 
-        boolean proceed = new SimpleAuthenticationInterceptor(support).preHandleUnauthenticated(context, request);
+        boolean proceed = new SimpleAuthenticationInterceptor(support, new SimpleAuthenticationChallenger(support))
+                .preHandleUnauthenticated(context, request);
 
         assertThat(proceed, is(false));
         assertThat(responses.stream().map(Response::getKindCase).toList(),

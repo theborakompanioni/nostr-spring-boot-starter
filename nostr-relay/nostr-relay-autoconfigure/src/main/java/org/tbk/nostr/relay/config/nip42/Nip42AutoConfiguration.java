@@ -58,6 +58,7 @@ class Nip42AutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean(AuthenticationChallenger.class)
     AuthenticationChallenger authenticationChallenger(Nip42Support nip42Support) {
         return new SimpleAuthenticationChallenger(nip42Support);
     }
@@ -82,8 +83,8 @@ class Nip42AutoConfiguration {
     @Bean
     @Order(InterceptorOrder.AUTHENTICATION)
     @ConditionalOnMissingBean(AuthenticationInterceptor.class)
-    AuthenticationInterceptor simpleAuthenticationInterceptor(Nip42Support nip42Support) {
-        return new SimpleAuthenticationInterceptor(nip42Support);
+    AuthenticationInterceptor simpleAuthenticationInterceptor(Nip42Support nip42Support, AuthenticationChallenger challenger) {
+        return new SimpleAuthenticationInterceptor(nip42Support, challenger);
     }
 
 }
