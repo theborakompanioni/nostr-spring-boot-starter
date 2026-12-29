@@ -14,7 +14,12 @@ import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.nip11.RelayInfoWriterFilter;
+import org.tbk.nostr.relay.plugin.RelayInfo;
+import org.tbk.nostr.relay.plugin.RelayInfoContributor;
 import org.tbk.nostr.relay.request.NostrRequestReader;
+
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @AutoConfiguration
 @AutoConfigureAfter(NostrRelayAutoConfiguration.class)
@@ -32,7 +37,8 @@ class Nip11AutoConfiguration {
     private final Nip11Properties properties;
 
     @Bean
-    RelayInfoWriterFilter relayInfoWriterFilter(ObjectProvider<RelayInfoDocumentCustomizer> customizers) {
+    RelayInfoWriterFilter relayInfoWriterFilter(ObjectProvider<RelayInfoContributor> contributors,
+                                                ObjectProvider<RelayInfoDocumentCustomizer> customizers) {
         RelayInfoDocument.Builder document = properties.getRelayInfo().toRelayInfoDocument();
         RelayInfoDocument.Limitation.Builder limitation = RelayInfoDocument.Limitation.newBuilder()
                 .maxLimit(relayProperties.getMaxLimitPerFilter())
@@ -41,7 +47,28 @@ class Nip11AutoConfiguration {
                 // characters, not bytes: a message of n bytes never has more than n characters, i.e. clients
                 // respecting the advertised length are never refused
                 .maxMessageLength(relayProperties.getMaxMessageLength());
+        contribute(contributors, document, limitation);
+        // applications have the last word
         customizers.orderedStream().forEach(it -> it.customize(document, limitation));
         return new RelayInfoWriterFilter(relayProperties.getWebsocketPath(), document.limitation(limitation.build()).build());
+    }
+
+    private void contribute(ObjectProvider<RelayInfoContributor> contributors,
+                            RelayInfoDocument.Builder document,
+                            RelayInfoDocument.Limitation.Builder limitation) {
+        Set<Integer> supportedNips = new LinkedHashSet<>(properties.getRelayInfo().getSupportedNips());
+        RelayInfo relayInfo = new RelayInfo() {
+            @Override
+            public void supportedNip(int nip) {
+                supportedNips.add(nip);
+            }
+
+            @Override
+            public void restrictedWrites() {
+                limitation.restrictedWrites(true);
+            }
+        };
+        contributors.orderedStream().forEach(it -> it.contribute(relayInfo));
+        document.clearSupportedNips().supportedNips(supportedNips);
     }
 }

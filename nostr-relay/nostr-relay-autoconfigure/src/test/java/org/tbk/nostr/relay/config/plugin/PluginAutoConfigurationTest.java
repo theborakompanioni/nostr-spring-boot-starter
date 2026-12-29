@@ -11,7 +11,9 @@ import org.springframework.web.socket.TextMessage;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
+import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.EventRequest;
+import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
@@ -21,11 +23,14 @@ import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.handler.ParseErrorHandler;
 import org.tbk.nostr.relay.plugin.CommandHandler;
 import org.tbk.nostr.relay.plugin.Decision;
+import org.tbk.nostr.relay.plugin.EventReader;
 import org.tbk.nostr.relay.plugin.MessagePolicy;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
 import org.tbk.nostr.relay.support.plugin.PublishPolicyInterceptor;
 import org.tbk.nostr.util.MoreEvents;
+import reactor.core.publisher.Flux;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -125,5 +130,25 @@ class PluginAutoConfigurationTest {
                             new TextMessage("not json"), new IllegalArgumentException("not json"));
                     verify(requestContext).add(argThat((Response it) -> it.getNotice().getMessage().equals("rate-limited: slow down.")));
                 });
+    }
+
+    @Test
+    void itShouldReadStoredEvents() {
+        NostrSupport support = mock(NostrSupport.class);
+        Filter filter = Filter.newBuilder().setLimit(2).build();
+        Event newest = event().getEvent().getEvent();
+        Event oldest = event().getEvent().getEvent();
+        when(support.findAll(List.of(filter))).thenReturn(Flux.just(newest, oldest));
+
+        runner.withBean(NostrSupport.class, () -> support).run(context ->
+                assertThat(context.getBean(EventReader.class).find(filter), contains(newest, oldest)));
+    }
+
+    @Test
+    void itShouldNotNeedAStore() {
+        runner.run(context -> {
+            assertThat(context.getStartupFailure(), is(nullValue()));
+            assertThat(context.getBeansOfType(EventReader.class).values(), is(empty()));
+        });
     }
 }

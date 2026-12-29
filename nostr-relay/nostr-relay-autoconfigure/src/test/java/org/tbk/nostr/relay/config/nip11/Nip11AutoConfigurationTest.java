@@ -9,12 +9,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.nip11.RelayInfoWriterFilter;
+import org.tbk.nostr.relay.plugin.RelayInfo;
+import org.tbk.nostr.relay.plugin.RelayInfoContributor;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.*;
 
 class Nip11AutoConfigurationTest {
 
@@ -54,6 +56,28 @@ class Nip11AutoConfigurationTest {
     void itShouldOmitRestrictedWritesWithoutCustomizer() {
         runner.run(context ->
                 assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), not(containsString("restricted_writes"))));
+    }
+
+    @Test
+    void itShouldAddWhatPluginsContribute() {
+        runner.withPropertyValues("org.tbk.nostr.nip11.relay-info.supported-nips=1,11")
+                .withBean(RelayInfoContributor.class, () -> info -> {
+                    info.supportedNip(43);
+                    info.supportedNip(11);
+                    info.restrictedWrites();
+                })
+                .run(context -> {
+                    RelayInfoDocument document = RelayInfoDocument.fromJson(relayInfo(context.getBean(RelayInfoWriterFilter.class)));
+                    assertThat(document.getSupportedNips(), contains(1, 11, 43));
+                    assertThat(document.getLimitation().getRestrictedWrites(), is(true));
+                });
+    }
+
+    @Test
+    void itShouldApplyCustomizersAfterContributors() {
+        runner.withBean(RelayInfoContributor.class, () -> RelayInfo::restrictedWrites)
+                .withBean(RelayInfoDocumentCustomizer.class, () -> (document, limitation) -> limitation.restrictedWrites(false))
+                .run(context -> assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), containsString("\"restricted_writes\":false")));
     }
 
     @Test
