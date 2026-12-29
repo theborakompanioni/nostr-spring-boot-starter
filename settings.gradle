@@ -66,6 +66,7 @@ include 'nostr-store:nostr-store-benchmark'
 
 include 'nostr-relay-plugins:nostr-relay-plugin-api'
 include 'nostr-relay-plugins:nostr-relay-plugin-jdbc'
+include 'nostr-relay-plugins:nostr-relay-plugin-pubkey-access'
 include 'nostr-relay-plugins:nostr-relay-plugin-allowlist'
 
 include 'examples:nostr-client-example-application'
