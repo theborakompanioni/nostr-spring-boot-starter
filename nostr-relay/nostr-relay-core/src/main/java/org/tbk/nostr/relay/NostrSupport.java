@@ -12,5 +12,8 @@ public interface NostrSupport {
     
     Mono<OkResponse> createEvent(Event event);
 
+    /**
+     * Returns the events matching any of the filters, newest first.
+     */
     Flux<Event> findAll(Collection<Filter> filters);
 }

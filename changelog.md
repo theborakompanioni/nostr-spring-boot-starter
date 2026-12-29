@@ -118,6 +118,7 @@ API:
   (`Instant createdBeforeInclusive`)
 - relay-nip42: `SimpleAuthenticationInterceptor` requires an `AuthenticationChallenger` (a custom bean replaces the
   default one)
+- relay-core: `NostrSupport#findAll` must return events newest first, as clients expect (NIP-01)
 - relay-nip42: `SimpleAuthRequestHandler` requires the (non-empty) relay hosts, and optionally takes the max timestamp
   offset and a `Clock`; the constructor without relay hosts is removed
 - relay-nip1: add `Nip1Support#deleteAllByEventIds` (implementations must provide it); `ReplaceableEventInterceptor`
