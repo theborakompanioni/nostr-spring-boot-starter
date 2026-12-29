@@ -59,6 +59,7 @@ class PubkeyAccessPluginAutoConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(
                     PubkeyAccessPluginAutoConfiguration.class,
+                    PubkeyAccessNotEnabledAutoConfiguration.class,
                     AllowlistLegacyPropertiesAutoConfiguration.class));
 
     private final ApplicationContextRunner enabled = runner.withPropertyValues(PREFIX + "enabled=true");
@@ -97,6 +98,20 @@ class PubkeyAccessPluginAutoConfigurationTest {
             assertThat(context.getBeansOfType(PublishPolicy.class).values(), is(empty()));
             assertThat(context.getBeansOfType(RelayInfoContributor.class).values(), is(empty()));
         });
+    }
+
+    @Test
+    void itShouldWarnIfConfiguredButNotEnabled(CapturedOutput output) {
+        String warning = "org.tbk.nostr.relay.plugin.pubkey-access is configured, but not enabled: everyone may publish events.";
+
+        runner.run(context -> assertThat(output.getAll(), not(containsString(warning))));
+        runner.withPropertyValues(PREFIX + "enabled=false", PREFIX + "allowed=" + HEX)
+                .run(context -> assertThat(output.getAll(), not(containsString(warning))));
+        enabled.withPropertyValues(PREFIX + "allowed=" + HEX)
+                .run(context -> assertThat(output.getAll(), not(containsString(warning))));
+
+        runner.withPropertyValues(PREFIX + "allowed=" + HEX)
+                .run(context -> assertThat(output.getAll(), containsString(warning)));
     }
 
     @Test

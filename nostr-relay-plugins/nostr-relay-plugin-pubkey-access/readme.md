@@ -40,6 +40,7 @@ committed at once.
 
 ## Former allowlist plugin
 
-This plugin replaces `nostr-relay-plugin-allowlist`. The relay does not start with properties of
+This plugin replaces `nostr-relay-plugin-allowlist`. The former one was on by default: this one needs `enabled: true`,
+otherwise everyone may publish. The relay does not start with properties of
 `org.tbk.nostr.plugin.allowlist` or `org.tbk.nostr.relay.plugin.allowlist`. Entries of its table are not taken over: add
 them again.

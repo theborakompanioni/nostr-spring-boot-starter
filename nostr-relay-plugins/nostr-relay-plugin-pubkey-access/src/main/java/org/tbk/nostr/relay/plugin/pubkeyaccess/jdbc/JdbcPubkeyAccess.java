@@ -102,8 +102,8 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
     }
 
     /**
-     * All entries of the table, oldest first. Unreadable rows (a pubkey that is not 64 lowercase hex characters) are
-     * skipped with a warning.
+     * All entries of the table, oldest first. Unreadable rows (e.g. a pubkey that is not 64 lowercase hex characters)
+     * are skipped with a warning.
      */
     public List<PubkeyAccessEntry> list() {
         return table.list();

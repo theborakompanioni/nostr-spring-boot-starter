@@ -7,6 +7,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry.Status;
@@ -54,8 +55,11 @@ class PubkeyAccessTable {
     private final JdbcTemplate jdbc;
 
     PubkeyAccessTable(DataSource dataSource) {
-        this.dataSource = dataSource;
-        this.jdbc = new JdbcTemplate(dataSource);
+        // transactions are bound to the target
+        this.dataSource = dataSource instanceof TransactionAwareDataSourceProxy proxy
+                ? proxy.getTargetDataSource()
+                : dataSource;
+        this.jdbc = new JdbcTemplate(this.dataSource);
     }
 
     /**
@@ -84,9 +88,17 @@ class PubkeyAccessTable {
             throw new IllegalArgumentException("not 64 lowercase hex characters");
         }
         return new PubkeyAccessEntry(new XonlyPublicKey(ByteVector32.fromValidHex(pubkey)),
-                "banned".equals(row.getString(2)) ? Status.BANNED : Status.ALLOWED,
+                toStatus(row.getString(2)),
                 row.getString(3),
                 Instant.ofEpochSecond(row.getLong(4)));
+    }
+
+    private static Status toStatus(@Nullable String value) {
+        return switch (value) {
+            case "allowed" -> Status.ALLOWED;
+            case "banned" -> Status.BANNED;
+            case null, default -> throw new IllegalArgumentException("unknown status: " + value);
+        };
     }
 
     /**

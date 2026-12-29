@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -334,6 +335,21 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         assertThat(access().isAllowed(pubkey), is(true));
     }
 
+    // tables that were not created by the plugin have no constraint
+    @Test
+    void itShouldSkipRowsOfUnknownStatus() throws SQLException {
+        execute("DROP TABLE nostr_relay_plugin_pubkey_access");
+        execute("CREATE TABLE nostr_relay_plugin_pubkey_access (pubkey TEXT PRIMARY KEY, status TEXT, reason TEXT, updated_at BIGINT)");
+        XonlyPublicKey pubkey = key();
+        execute("INSERT INTO nostr_relay_plugin_pubkey_access VALUES ('%s', 'BANNED', NULL, 1)".formatted(pubkey.value.toHex()));
+        execute("INSERT INTO nostr_relay_plugin_pubkey_access VALUES ('%s', NULL, NULL, 1)".formatted(key().value.toHex()));
+
+        JdbcPubkeyAccess access = access();
+
+        assertNeither(access, pubkey);
+        assertThat(access.list(), is(empty()));
+    }
+
     @Test
     void itShouldKeepWritesOnConnectionsThatDoNotCommitByThemselves() {
         JdbcPubkeyAccess access = new JdbcPubkeyAccess(noAutoCommit(dataSource), clock);
@@ -425,6 +441,24 @@ public abstract class AbstractJdbcPubkeyAccessTest {
                 }));
 
         assertBanned(access, pubkey);
+    }
+
+    // as DataSourceTransactionManager does, which binds connections to the target
+    @Test
+    void itShouldJoinTheCallersTransactionBehindATransactionAwareProxy() throws SQLException {
+        execute("CREATE TABLE other (id INTEGER)");
+        JdbcPubkeyAccess access = new JdbcPubkeyAccess(new TransactionAwareDataSourceProxy(dataSource), clock);
+        XonlyPublicKey pubkey = key();
+
+        transaction().executeWithoutResult(status -> {
+            new JdbcTemplate(dataSource).update("INSERT INTO other (id) VALUES (1)");
+            access.allow(pubkey, null);
+            status.setRollbackOnly();
+        });
+
+        assertThat(count("SELECT count(*) FROM other"), is(0L));
+        assertNeither(access, pubkey);
+        assertThat(access.list(), is(empty()));
     }
 
     @Test
