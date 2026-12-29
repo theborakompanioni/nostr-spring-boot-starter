@@ -8,12 +8,12 @@ import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.interceptor.AccessControlExemption;
 import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
+import org.tbk.nostr.relay.plugin.CommandHandler;
 import org.tbk.nostr.relay.plugin.MessagePolicy;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
+import org.tbk.nostr.relay.support.plugin.CommandInterceptor;
 import org.tbk.nostr.relay.support.plugin.MessagePolicies;
 import org.tbk.nostr.relay.support.plugin.PublishPolicyInterceptor;
-
-import java.util.Set;
 
 /**
  * Runs the plugins of the relay: beans of the types in {@code org.tbk.nostr.relay.plugin}.
@@ -33,8 +33,15 @@ class PluginAutoConfiguration {
     @Order(InterceptorOrder.ACCESS_CONTROL)
     PublishPolicyInterceptor publishPolicyInterceptor(ObjectProvider<PublishPolicy> policies,
                                                       ObjectProvider<AccessControlExemption> exemptions,
+                                                      CommandInterceptor commandInterceptor,
                                                       ObjectProvider<AuthenticationChallenger> challenger) {
         return new PublishPolicyInterceptor(policies.orderedStream().toList(), exemptions.orderedStream().toList(),
-                Set.of(), challenger.getIfAvailable());
+                commandInterceptor.kinds(), challenger.getIfAvailable());
+    }
+
+    @Bean
+    @Order(InterceptorOrder.COMMANDS)
+    CommandInterceptor commandInterceptor(ObjectProvider<CommandHandler> handlers) {
+        return new CommandInterceptor(handlers.orderedStream().toList());
     }
 }

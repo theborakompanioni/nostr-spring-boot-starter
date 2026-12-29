@@ -19,11 +19,14 @@ import org.tbk.nostr.relay.NostrSupport;
 import org.tbk.nostr.relay.NostrWebSocketHandler;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.handler.ParseErrorHandler;
+import org.tbk.nostr.relay.plugin.CommandHandler;
 import org.tbk.nostr.relay.plugin.Decision;
 import org.tbk.nostr.relay.plugin.MessagePolicy;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
 import org.tbk.nostr.relay.support.plugin.PublishPolicyInterceptor;
 import org.tbk.nostr.util.MoreEvents;
+
+import java.util.Set;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -78,6 +81,18 @@ class PluginAutoConfigurationTest {
             assertThat(context.getBean(PublishPolicyInterceptor.class).preHandle(requestContext, event()), is(true));
             verify(requestContext, never()).add(any());
         });
+    }
+
+    // e.g. to join: the author cannot be on the list yet
+    @Test
+    void itShouldPassCommandsOfAuthorsNotAllowed() {
+        NostrRequestContext requestContext = mock(NostrRequestContext.class);
+        CommandHandler handler = mock(CommandHandler.class);
+        when(handler.kinds()).thenReturn(Set.of(1));
+
+        runner.withBean(PublishPolicy.class, () -> request -> Decision.notAllowed("not on the list."))
+                .withBean(CommandHandler.class, () -> handler)
+                .run(context -> assertThat(context.getBean(PublishPolicyInterceptor.class).preHandle(requestContext, event()), is(true)));
     }
 
     @Test

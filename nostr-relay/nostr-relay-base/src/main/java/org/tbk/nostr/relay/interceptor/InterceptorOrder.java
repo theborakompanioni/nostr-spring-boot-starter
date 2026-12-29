@@ -40,6 +40,11 @@ public final class InterceptorOrder {
     public static final int PROTECTED_EVENTS = 200;
 
     /**
+     * Passes commands to their plugin: they are neither stored nor passed on.
+     */
+    public static final int COMMANDS = 210;
+
+    /**
      * Passes events on to subscribers in {@code postHandle}: after the interceptors below, which might drop them.
      */
     public static final int EVENT_STREAM = 250;
