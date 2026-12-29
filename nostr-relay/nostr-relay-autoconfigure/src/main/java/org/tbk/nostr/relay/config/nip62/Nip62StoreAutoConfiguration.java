@@ -1,15 +1,21 @@
 package org.tbk.nostr.relay.config.nip62;
 
+import com.google.protobuf.ByteString;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
+import org.tbk.nostr.base.Kinds;
+import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.IdList;
+import org.tbk.nostr.relay.interceptor.AccessControlExemption;
 import org.tbk.nostr.relay.nip62.validation.VanishRequestValidator;
 import org.tbk.nostr.store.EventStore;
 
 /**
- * Fails startup if the relay accepts requests to vanish (kind 62) that the store does not apply.
+ * Requests to vanish (kind 62) on a relay with a store: startup fails if they are accepted but not applied, and
+ * they are exempt from access control if they concern the store.
  */
 @AutoConfiguration(
         after = Nip62AutoConfiguration.class,
@@ -28,5 +34,22 @@ class Nip62StoreAutoConfiguration {
                                                 + "'org.tbk.nostr.nip62.enabled' to false");
             }
         };
+    }
+
+    /**
+     * Applies to authors with events, and to those that have vanished: they may repeat their request. Requests of
+     * others are not exempt: anyone could fill the store with them.
+     */
+    @Bean
+    AccessControlExemption vanishRequestExemption(EventStore store) {
+        return event -> event.getKind() == Kinds.kindRequestToVanish.getValue()
+                        && (store.isVanished(event.getPubkey().toByteArray()) || hasEvents(store, event.getPubkey()));
+    }
+
+    private static boolean hasEvents(EventStore store, ByteString pubkey) {
+        return !store.query(Filter.newBuilder()
+                .setAuthors(IdList.newBuilder().addValues(pubkey))
+                .setLimit(1)
+                .build()).isEmpty();
     }
 }
