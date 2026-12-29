@@ -128,6 +128,19 @@ final class NostrRelayNip62TestBase {
             assertThat(publish(client, vanish(signer, now(), ALL_RELAYS)).getSuccess(), is(true));
             assertThat(queryAuthor(client, signer), is(empty()));
         }
+
+        try (RawNostrClient client = RawNostrClient.connect(relayUri); RawNostrClient subscriber = RawNostrClient.connect(relayUri)) {
+            subscriber.send("[\"REQ\",\"live\",{\"authors\":[\"%s\"]}]".formatted(signer.getPublicKey().value.toHex()));
+            subscriber.next(Response::hasEose);
+
+            long now = now();
+            Event note = note(signer, "back again", now + 2);
+            assertThat(publish(client, vanish(signer, now + 1, ALL_RELAYS)).getSuccess(), is(true));
+            assertThat(publish(client, note).getSuccess(), is(true));
+
+            // events arrive in order: the request would have come first
+            assertThat(subscriber.next(Response::hasEvent).getEvent().getEvent(), is(note));
+        }
     }
 
     // NIP-62: relays should delete the gift wraps (NIP-59) addressed to the pubkey - here: up to the time of the request.

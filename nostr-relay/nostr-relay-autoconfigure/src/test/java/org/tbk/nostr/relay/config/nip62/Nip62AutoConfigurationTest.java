@@ -10,6 +10,7 @@ import org.springframework.validation.BindException;
 import org.springframework.validation.ValidationUtils;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.TagValue;
+import org.tbk.nostr.relay.nip62.interceptor.VanishRequestInterceptor;
 import org.tbk.nostr.relay.nip62.validation.VanishRequestValidator;
 import org.tbk.nostr.relay.validation.EventValidator;
 import org.tbk.nostr.relay.validation.VanishRequestUnsupportedValidator;
@@ -57,6 +58,14 @@ class Nip62AutoConfigurationTest {
             assertThat(context.getStartupFailure(), is(nullValue()));
             assertThat(context.getBeansOfType(VanishRequestUnsupportedValidator.class).values(), is(empty()));
         });
+    }
+
+    @Test
+    void itShouldNotPassOnAcceptedRequests() {
+        runner.withPropertyValues("org.tbk.nostr.nip62.enabled=true").run(context ->
+                assertThat(context.getBeansOfType(VanishRequestInterceptor.class).values(), hasSize(1)));
+        runner.withBean(VanishRequestValidator.class, () -> new VanishRequestValidator(List.of())).run(context ->
+                assertThat(context.getBeansOfType(VanishRequestInterceptor.class).values(), hasSize(1)));
     }
 
     @Test

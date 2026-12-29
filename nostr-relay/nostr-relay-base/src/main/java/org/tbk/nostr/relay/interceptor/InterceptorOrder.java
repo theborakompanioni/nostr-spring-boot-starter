@@ -45,6 +45,11 @@ public final class InterceptorOrder {
     public static final int DELETION = 300;
 
     /**
+     * Keeps requests to vanish from subscribers (NIP-62).
+     */
+    public static final int VANISH = 350;
+
+    /**
      * Removes replaced versions of replaceable and addressable events (NIP-01).
      */
     public static final int REPLACEABLE = 400;

@@ -9,8 +9,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
+import org.tbk.nostr.relay.interceptor.InterceptorOrder;
+import org.tbk.nostr.relay.nip62.interceptor.VanishRequestInterceptor;
 import org.tbk.nostr.relay.nip62.validation.VanishRequestValidator;
 import org.tbk.nostr.relay.validation.VanishRequestUnsupportedValidator;
 
@@ -30,6 +33,19 @@ class Nip62AutoConfiguration {
     @ConditionalOnMissingBean(type = "org.tbk.nostr.relay.nip62.validation.VanishRequestValidator")
     VanishRequestUnsupportedValidator vanishRequestUnsupportedValidator() {
         return new VanishRequestUnsupportedValidator();
+    }
+
+    // whether or not enabled: applications may accept requests with their own validator
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(VanishRequestInterceptor.class)
+    static class VanishRequestInterceptorConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        @Order(InterceptorOrder.VANISH)
+        VanishRequestInterceptor vanishRequestInterceptor() {
+            return new VanishRequestInterceptor();
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
