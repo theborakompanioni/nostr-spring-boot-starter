@@ -64,7 +64,7 @@ public class MessagePolicies implements RequestHandlerInterceptor {
         try {
             findRefusal(context, MessageType.CLOSE);
         } catch (RuntimeException e) {
-            log.warn("Unhandled error in message policy: {}", e.getMessage());
+            log.debug("Ignored a failed policy for a CLOSE message.");
         }
     }
 
@@ -84,7 +84,7 @@ public class MessagePolicies implements RequestHandlerInterceptor {
         try {
             return findRefusal(context, MessageType.INVALID).map(it -> refusals.message(context, it));
         } catch (RuntimeException e) {
-            log.warn("Unhandled error in message policy: {}", e.getMessage());
+            log.warn("Unhandled error while handling an unreadable message: {}", e.getMessage());
             return Optional.of(Refusals.INTERNAL_ERROR);
         }
     }
@@ -98,7 +98,7 @@ public class MessagePolicies implements RequestHandlerInterceptor {
     private Optional<Decision> findRefusal(NostrRequestContext context, MessageType type) {
         ContextMessageRequest request = new ContextMessageRequest(type, new ContextClient(context));
         for (MessagePolicy policy : policies) {
-            Decision decision = policy.check(request);
+            Decision decision = PluginCalls.call(policy, () -> policy.check(request));
             if (!decision.isAccepted()) {
                 log.debug("{} refused {} message: {}", policy.getClass().getName(), type, decision.message());
                 return Optional.of(decision);

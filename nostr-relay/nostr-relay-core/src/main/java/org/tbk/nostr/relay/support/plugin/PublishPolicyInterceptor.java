@@ -51,7 +51,7 @@ public class PublishPolicyInterceptor implements RequestHandlerInterceptor {
         Event event = request.getEvent().getEvent();
         ContextPublishRequest publishRequest = ContextPublishRequest.of(context, event);
         for (PublishPolicy policy : policies) {
-            Decision decision = policy.check(publishRequest);
+            Decision decision = PluginCalls.call(policy, () -> policy.check(publishRequest));
             if (decision.reason().filter(it -> counts(it, event)).isPresent()) {
                 if (log.isDebugEnabled()) {
                     log.debug("{} refused event {}: {}", policy.getClass().getName(),

@@ -7,6 +7,7 @@ import org.tbk.nostr.util.MorePublicKeys;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.security.Principal;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -21,7 +22,10 @@ record ContextClient(NostrRequestContext context) implements Client {
     @Override
     public Set<XonlyPublicKey> authenticatedKeys() {
         return context.getAuthentications().stream()
-                .map(it -> MorePublicKeys.fromHex(it.getName()))
+                .map(Principal::getName)
+                // names are up to the application
+                .filter(MorePublicKeys::isValidPublicKeyString)
+                .map(MorePublicKeys::fromHex)
                 .collect(Collectors.toUnmodifiableSet());
     }
 }

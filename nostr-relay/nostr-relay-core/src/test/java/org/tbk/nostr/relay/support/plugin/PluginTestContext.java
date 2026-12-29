@@ -43,7 +43,10 @@ final class PluginTestContext {
     }
 
     PluginTestContext login(XonlyPublicKey key) {
-        String name = key.value.toHex();
+        return login(key.value.toHex());
+    }
+
+    PluginTestContext login(String name) {
         authentications.add(() -> name);
         return this;
     }

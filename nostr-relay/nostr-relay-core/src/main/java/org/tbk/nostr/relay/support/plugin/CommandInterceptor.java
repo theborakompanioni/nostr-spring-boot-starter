@@ -54,7 +54,7 @@ public class CommandInterceptor implements RequestHandlerInterceptor {
             return true;
         }
 
-        Reply reply = handler.handle(ContextPublishRequest.of(context, event));
+        Reply reply = PluginCalls.call(handler, () -> handler.handle(ContextPublishRequest.of(context, event)));
         context.add(Response.newBuilder()
                 .setOk(OkResponse.newBuilder()
                         .setEventId(event.getId())
