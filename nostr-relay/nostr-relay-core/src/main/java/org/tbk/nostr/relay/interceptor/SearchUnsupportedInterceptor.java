@@ -12,8 +12,8 @@ import java.util.List;
  *
  * <p>For relays not supporting search: ignoring the query would return events not matching it, i.e. clients could
  * not tell the results apart from actual search results. Not registered by default: relays not supporting search can
- * register it as bean, ordered before the {@link SubscriptionInterceptor} (e.g. with {@code @Order(15)}, after the
- * validation and the max filter count), and should not advertise NIP-50 in {@code supported_nips}.
+ * register it as bean, ordered before the {@link SubscriptionInterceptor} (e.g. with
+ * {@code @Order(InterceptorOrder.MAX_FILTER_COUNT + 5)}), and should not advertise NIP-50 in {@code supported_nips}.
  */
 public class SearchUnsupportedInterceptor implements RequestHandlerInterceptor {
 

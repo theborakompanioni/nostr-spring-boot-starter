@@ -11,7 +11,6 @@ import org.springframework.context.MessageSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.*;
 import org.tbk.nostr.relay.handler.*;
@@ -54,7 +53,7 @@ public class NostrRelayAutoConfiguration {
     // passes events on to subscribers in `postHandle`, which is invoked in reverse order: i.e. after the `postHandle`
     // methods of interceptors with a higher order value (e.g. NIP-09 and NIP-01 replaceable events, which might delete
     // the handled event)
-    @Order(250)
+    @Order(InterceptorOrder.EVENT_STREAM)
     SimpleEventStreamSupport simpleEventStreamSupport() {
         return new SimpleEventStreamSupport();
     }
@@ -82,19 +81,19 @@ public class NostrRelayAutoConfiguration {
 
     // interceptors
     @Bean
-    @Order(0)
+    @Order(InterceptorOrder.VALIDATION)
     ValidatingEventInterceptor validatingEventRequestHandlerInterceptor(List<EventValidator> validators, MessageSource messageSource) {
         return new ValidatingEventInterceptor(validators, messageSource);
     }
 
     @Bean
-    @Order(10)
+    @Order(InterceptorOrder.MAX_FILTER_COUNT)
     MaxFilterCountInterceptor maxFilterCountReqRequestHandlerInterceptor() {
         return new MaxFilterCountInterceptor(relayProperties.getMaxFilterCount());
     }
 
     @Bean
-    @Order(Ordered.LOWEST_PRECEDENCE)
+    @Order(InterceptorOrder.SUBSCRIPTION)
     @ConditionalOnBean(SubscriptionSupport.class)
     SubscriptionInterceptor subscriptionHandlerInterceptor(SubscriptionSupport support) {
         return new SubscriptionInterceptor(support);

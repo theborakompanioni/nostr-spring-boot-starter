@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.example.relay.impl.StoreEventStreamSupport;
+import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.store.EventStore;
 import org.tbk.nostr.example.relay.impl.ExampleConnectionEstablishedHandler;
 import org.tbk.nostr.example.relay.impl.NostrSupportService;
@@ -44,7 +45,7 @@ class NostrRelayExampleApplicationConfig {
 
     // passes events on to subscribers after the interceptors that might still drop them, see the relay's default
     @Bean
-    @Order(250)
+    @Order(InterceptorOrder.EVENT_STREAM)
     StoreEventStreamSupport storeEventStreamSupport(EventStore eventStore) {
         return new StoreEventStreamSupport(eventStore);
     }
@@ -54,9 +55,9 @@ class NostrRelayExampleApplicationConfig {
         return new ExampleConnectionEstablishedHandler(this.properties);
     }
 
-    // after the max filter count (10), well before the subscriptions are added (last)
+    // after the max filter count, well before the subscriptions are added (last)
     @Bean
-    @Order(15)
+    @Order(InterceptorOrder.MAX_FILTER_COUNT + 5)
     SearchUnsupportedInterceptor searchUnsupportedInterceptor() {
         return new SearchUnsupportedInterceptor();
     }

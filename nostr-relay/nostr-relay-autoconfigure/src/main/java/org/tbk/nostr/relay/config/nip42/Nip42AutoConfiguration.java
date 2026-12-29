@@ -12,6 +12,7 @@ import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.handler.AuthRequestHandler;
+import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.relay.nip42.Nip42Support;
 import org.tbk.nostr.relay.nip42.handler.AuthConnectionEstablishedHandler;
 import org.tbk.nostr.relay.nip42.handler.SimpleAuthRequestHandler;
@@ -72,7 +73,7 @@ class Nip42AutoConfiguration {
     }
 
     @Bean
-    @Order(100)
+    @Order(InterceptorOrder.AUTHENTICATION)
     @ConditionalOnMissingBean(AuthenticationInterceptor.class)
     AuthenticationInterceptor simpleAuthenticationInterceptor(Nip42Support nip42Support) {
         return new SimpleAuthenticationInterceptor(nip42Support);

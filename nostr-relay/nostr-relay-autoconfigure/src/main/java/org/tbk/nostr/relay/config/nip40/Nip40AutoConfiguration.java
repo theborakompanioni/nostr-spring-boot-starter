@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
+import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.relay.nip40.Nip40Support;
 import org.tbk.nostr.relay.nip40.interceptor.ExpiringEventHandlerInterceptor;
 import org.tbk.nostr.relay.nip40.validation.ExpiredEventValidator;
@@ -25,7 +26,7 @@ public class Nip40AutoConfiguration {
     }
 
     @Bean
-    @Order(500)
+    @Order(InterceptorOrder.EXPIRATION)
     ExpiringEventHandlerInterceptor expiringEventHandlerInterceptor(Nip40Support support) {
         return new ExpiringEventHandlerInterceptor(support);
     }

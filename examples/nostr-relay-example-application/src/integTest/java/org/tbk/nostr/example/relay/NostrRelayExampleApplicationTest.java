@@ -65,7 +65,10 @@ class NostrRelayExampleApplicationTest {
         int deletion = interceptors.indexOf(org.tbk.nostr.relay.nip9.interceptor.DeletionEventHandlerInterceptor.class);
         int replaceable = interceptors.indexOf(org.tbk.nostr.relay.nip1.interceptor.ReplaceableEventInterceptor.class);
         int subscription = interceptors.indexOf(org.tbk.nostr.relay.interceptor.SubscriptionInterceptor.class);
+        int protectedEvents = interceptors.indexOf(org.tbk.nostr.relay.nip70.interceptor.ProtectedEventInterceptor.class);
 
+        assertThat(interceptors.toString(), interceptors.getFirst(), is(org.tbk.nostr.relay.interceptor.ValidatingEventInterceptor.class));
+        assertThat(interceptors.toString(), protectedEvents > 0 && protectedEvents < eventStream, is(true));
         assertThat(interceptors.toString(), eventStream, is(org.hamcrest.Matchers.greaterThanOrEqualTo(0)));
         assertThat(interceptors.toString(), eventStream < deletion && eventStream < replaceable, is(true));
         assertThat(interceptors.toString(), subscription, is(interceptors.size() - 1));

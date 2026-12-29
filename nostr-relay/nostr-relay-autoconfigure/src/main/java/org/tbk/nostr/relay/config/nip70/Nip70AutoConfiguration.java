@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
+import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.relay.nip70.interceptor.ProtectedEventInterceptor;
 
 @AutoConfiguration
@@ -15,7 +16,7 @@ import org.tbk.nostr.relay.nip70.interceptor.ProtectedEventInterceptor;
 public class Nip70AutoConfiguration {
 
     @Bean
-    @Order(200)
+    @Order(InterceptorOrder.PROTECTED_EVENTS)
     ProtectedEventInterceptor protectedEventInterceptor(@Value("${org.tbk.nostr.nip42.enabled:false}") boolean authenticationSupported) {
         return new ProtectedEventInterceptor(authenticationSupported);
     }
