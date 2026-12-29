@@ -43,8 +43,6 @@ public abstract class AbstractJdbcAllowlistTest {
      */
     protected abstract DataSource newDatabase();
 
-    protected abstract String migrations();
-
     private final Clock clock = new Clock() {
         @Override
         public ZoneId getZone() {
@@ -72,7 +70,7 @@ public abstract class AbstractJdbcAllowlistTest {
                     }
                     return method.invoke(database, args);
                 });
-        AllowlistSchema.migrate(dataSource, migrations());
+        AllowlistSchema.migrate(dataSource);
     }
 
     private JdbcAllowlist allowlist() {
@@ -101,6 +99,28 @@ public abstract class AbstractJdbcAllowlistTest {
     void itShouldCreateTableAndHistory() throws SQLException {
         assertThat(count("SELECT count(*) FROM nostr_relay_plugin_allowlist"), is(0L));
         assertThat(count("SELECT count(*) FROM " + AllowlistSchema.HISTORY_TABLE + " WHERE version = '1'"), is(1L));
+    }
+
+    @Test
+    void itShouldKeepTheEntriesOfAnExistingDatabase() throws SQLException {
+        XonlyPublicKey pubkey = key();
+        allowlist().allow(pubkey, "friend", null);
+
+        AllowlistSchema.migrate(dataSource);
+
+        assertThat(allowlist().list(), contains(new AllowlistEntry(pubkey, "friend", NOW, null)));
+        assertThat(count("SELECT count(*) FROM " + AllowlistSchema.HISTORY_TABLE + " WHERE version = '1'"), is(1L));
+    }
+
+    @Test
+    void itShouldCreateTheTableBesideOtherTables() throws SQLException {
+        execute("DROP TABLE nostr_relay_plugin_allowlist");
+        execute("DROP TABLE " + AllowlistSchema.HISTORY_TABLE);
+        execute("CREATE TABLE other_table (id bigint)");
+
+        AllowlistSchema.migrate(dataSource);
+
+        assertThat(count("SELECT count(*) FROM nostr_relay_plugin_allowlist"), is(0L));
     }
 
     @Test

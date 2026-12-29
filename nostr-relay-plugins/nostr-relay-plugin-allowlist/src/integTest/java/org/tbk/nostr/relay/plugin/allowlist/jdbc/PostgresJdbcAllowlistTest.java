@@ -45,16 +45,11 @@ class PostgresJdbcAllowlistTest extends AbstractJdbcAllowlistTest {
         return dataSource;
     }
 
-    @Override
-    protected String migrations() {
-        return AllowlistSchema.POSTGRES;
-    }
-
     // the transaction holding the row may be the one that writes next: waiting for each other would never end
     @Test
     void itShouldWriteWhileAnotherWriteWaitsForARow() throws Exception {
         DataSource dataSource = newDatabase();
-        AllowlistSchema.migrate(dataSource, migrations());
+        AllowlistSchema.migrate(dataSource);
         JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, Clock.systemUTC());
         XonlyPublicKey locked = SimpleSigner.random().getPublicKey();
         XonlyPublicKey other = SimpleSigner.random().getPublicKey();

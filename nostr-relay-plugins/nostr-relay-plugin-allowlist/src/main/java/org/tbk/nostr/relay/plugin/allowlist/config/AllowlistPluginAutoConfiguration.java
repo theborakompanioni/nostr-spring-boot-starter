@@ -24,8 +24,6 @@ import org.tbk.nostr.relay.plugin.allowlist.jdbc.AllowlistSchema;
 import org.tbk.nostr.relay.plugin.allowlist.jdbc.JdbcAllowlist;
 
 import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 
@@ -69,7 +67,7 @@ public class AllowlistPluginAutoConfiguration {
         @DependsOnDatabaseInitialization
         JdbcAllowlist allowlist(DataSource dataSource, AllowlistPluginProperties properties) {
             if (properties.getDatabase().isInitializeSchema()) {
-                AllowlistSchema.migrate(dataSource, migrations(dataSource));
+                AllowlistSchema.migrate(dataSource);
             }
             Clock clock = Clock.systemUTC();
             JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock);
@@ -83,19 +81,6 @@ public class AllowlistPluginAutoConfiguration {
         @Bean(destroyMethod = "close")
         AllowlistRefresher allowlistRefresher(ObjectProvider<JdbcAllowlist> allowlist, AllowlistPluginProperties properties) {
             return new AllowlistRefresher(allowlist.getIfAvailable(), properties.getDatabase().getRefreshInterval());
-        }
-
-        private static String migrations(DataSource dataSource) {
-            try (Connection connection = dataSource.getConnection()) {
-                String product = connection.getMetaData().getDatabaseProductName();
-                return switch (product) {
-                    case "SQLite" -> AllowlistSchema.SQLITE;
-                    case "PostgreSQL" -> AllowlistSchema.POSTGRES;
-                    default -> throw new IllegalStateException("The allowlist supports postgres and sqlite, not: " + product);
-                };
-            } catch (SQLException e) {
-                throw new IllegalStateException("Could not detect the database: " + e.getMessage(), e);
-            }
         }
     }
 

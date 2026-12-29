@@ -22,11 +22,6 @@ class SqliteJdbcAllowlistTest extends AbstractJdbcAllowlistTest {
         return dataSource;
     }
 
-    @Override
-    protected String migrations() {
-        return AllowlistSchema.SQLITE;
-    }
-
     @AfterEach
     void close() {
         dataSource.close();

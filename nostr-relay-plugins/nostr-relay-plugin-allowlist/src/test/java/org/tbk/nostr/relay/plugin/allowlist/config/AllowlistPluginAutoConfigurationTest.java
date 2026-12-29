@@ -271,7 +271,7 @@ class AllowlistPluginAutoConfigurationTest {
     void itShouldWarnIfAllEntriesExpired(CapturedOutput output) {
         try (HikariDataSource dataSource = new HikariDataSource()) {
             dataSource.setJdbcUrl("jdbc:sqlite:" + directory.resolve("expired.db"));
-            AllowlistSchema.migrate(dataSource, AllowlistSchema.SQLITE);
+            AllowlistSchema.migrate(dataSource);
             new JdbcAllowlist(dataSource, Clock.systemUTC()).allow(SimpleSigner.random().getPublicKey(), null, Instant.now().minusSeconds(1));
         }
         database("expired.db").run(context -> {
