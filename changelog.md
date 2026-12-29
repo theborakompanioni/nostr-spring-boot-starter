@@ -12,10 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table `nostr_relay_plugin_allowlist` (own flyway history `nostr_relay_plugin_allowlist_schema_history`) is served
   from memory and read again every `database.refresh-interval`; writes join a surrounding Spring transaction; JPA is
   no longer used
-- plugin-allowlist: a request to vanish (NIP-62) of an author not on the list passes if the author has events in the
-  store and the store applies requests to vanish; `AllowlistValidator` takes that check and runs right after
-  `DefaultEventValidator` (order 1); `EmptyAllowlist` is removed;
-  the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
+- plugin-allowlist: `AllowlistInterceptor` replaces `AllowlistValidator`: the list is checked after the validation of
+  the event, and for `EVENT` only, i.e. anyone can authenticate (NIP-42); requests to vanish (NIP-62) of authors not on
+  the list pass if the author has events in the store or has vanished before; `EmptyAllowlist` is removed; the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
 - relay-example: JPA is no longer used
@@ -166,6 +165,9 @@ API:
 ### Added
 - relay-nip11: `RelayInfoDocumentCustomizer` beans change the relay information document
 - plugin-allowlist: advertises `limitation.restricted_writes` (NIP-11)
+- relay: `Refusals` refuses a request with the response its type requires, `InterceptorOrder` names the order of the
+  interceptors, `AccessControlExemption` beans name events that must pass whatever the status of their author
+- nostr-store: `EventStore#isVanished` tells whether an author has vanished
 - relay: properties under `org.tbk.nostr.relay.plugin` are left to relay plugins
 - relay-nip62: requests to vanish must be addressed to the relay (`org.tbk.nostr.relay.hosts`) or to all relays;
   enable with `org.tbk.nostr.nip62.enabled`. Deleting is up to the storage, e.g. `nostr-store`: the relay does not

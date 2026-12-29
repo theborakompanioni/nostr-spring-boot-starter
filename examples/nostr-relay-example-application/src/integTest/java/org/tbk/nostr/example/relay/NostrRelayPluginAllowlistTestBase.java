@@ -90,9 +90,15 @@ abstract class NostrRelayPluginAllowlistTestBase {
             allowlist.remove(signer.getPublicKey());
 
             assertThat(publish(client, note(signer, "still here?", now())).getMessage(), is(BLOCKED));
-            OkResponse ok = publish(client, vanish(signer, now(), ALL_RELAYS));
+            Event vanish = vanish(signer, now(), ALL_RELAYS);
+            OkResponse ok = publish(client, vanish);
             assertThat(ok.getMessage(), ok.getSuccess(), is(true));
             awaitNoEvents(client, signer);
+
+            // e.g. if the client missed the answer
+            OkResponse repeated = publish(client, vanish);
+            assertThat(repeated.getMessage(), repeated.getSuccess(), is(true));
+            assertThat(repeated.getMessage(), startsWith("duplicate:"));
         }
     }
 
@@ -126,6 +132,16 @@ abstract class NostrRelayPluginAllowlistTestBase {
         try (RawNostrClient client = RawNostrClient.connect(relayUri)) {
             OkResponse ok = publish(client, giftWrap(recipient, now()));
             assertThat(ok.getMessage(), is(BLOCKED));
+        }
+    }
+
+    @Test
+    void itShouldAnswerReqOfUnlistedClients() {
+        Signer signer = allowed();
+        Event note = note(signer, "GM", now());
+        try (RawNostrClient author = RawNostrClient.connect(relayUri); RawNostrClient reader = RawNostrClient.connect(relayUri)) {
+            assertThat(publish(author, note).getSuccess(), is(true));
+            assertThat(queryAuthor(reader, signer), contains(note));
         }
     }
 

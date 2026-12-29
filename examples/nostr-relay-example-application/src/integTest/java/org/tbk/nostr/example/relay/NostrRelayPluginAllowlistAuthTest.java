@@ -19,9 +19,10 @@ import org.tbk.nostr.util.MoreEvents;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.tbk.nostr.example.relay.NostrRelayNip62TestBase.*;
 
 /**
- * Only authors on the list can authenticate (NIP-42).
+ * Anyone can authenticate (NIP-42), only authors on the list can publish.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)
@@ -41,27 +42,36 @@ class NostrRelayPluginAllowlistAuthTest {
         allowlist.remove(listed.getPublicKey());
     }
 
-    private OkResponse auth(Signer signer) {
+    private static OkResponse auth(RawNostrClient client, RelayUri relayUri, Signer signer) {
+        Response first = client.next();
+        assertThat(first.hasAuth(), is(true));
+        Event authEvent = MoreEvents.finalize(signer, Nip42.createAuthEvent(signer.getPublicKey(), first.getAuth().getChallenge(), relayUri));
+        client.send("[\"AUTH\",%s]".formatted(JsonWriter.toJson(authEvent)));
+        return client.next(Response::hasOk).getOk();
+    }
+
+    @Test
+    void itShouldAcceptAuthButRefuseEventsOfAuthorNotOnTheList() {
+        Signer signer = SimpleSigner.random();
         try (RawNostrClient client = RawNostrClient.connect(relayUri)) {
-            Response first = client.next();
-            assertThat(first.hasAuth(), is(true));
-            Event authEvent = MoreEvents.finalize(signer, Nip42.createAuthEvent(signer.getPublicKey(), first.getAuth().getChallenge(), relayUri));
-            client.send("[\"AUTH\",%s]".formatted(JsonWriter.toJson(authEvent)));
-            return client.next(Response::hasOk).getOk();
+            OkResponse auth = auth(client, relayUri, signer);
+            assertThat(auth.getMessage(), auth.getSuccess(), is(true));
+
+            OkResponse ok = publish(client, note(signer, "GM", now()));
+            assertThat(ok.getSuccess(), is(false));
+            assertThat(ok.getMessage(), is("blocked: pubkey is not allowed."));
         }
     }
 
     @Test
-    void itShouldRefuseAuthOfAuthorNotOnTheList() {
-        OkResponse ok = auth(SimpleSigner.random());
-        assertThat(ok.getSuccess(), is(false));
-        assertThat(ok.getMessage(), is("blocked: pubkey is not allowed."));
-    }
-
-    @Test
-    void itShouldAcceptAuthOfListedAuthor() {
+    void itShouldAcceptAuthAndEventsOfListedAuthor() {
         allowlist.allow(listed.getPublicKey(), null, null);
-        OkResponse ok = auth(listed);
-        assertThat(ok.getMessage(), ok.getSuccess(), is(true));
+        try (RawNostrClient client = RawNostrClient.connect(relayUri)) {
+            OkResponse auth = auth(client, relayUri, listed);
+            assertThat(auth.getMessage(), auth.getSuccess(), is(true));
+
+            OkResponse ok = publish(client, note(listed, "GM", now()));
+            assertThat(ok.getMessage(), ok.getSuccess(), is(true));
+        }
     }
 }

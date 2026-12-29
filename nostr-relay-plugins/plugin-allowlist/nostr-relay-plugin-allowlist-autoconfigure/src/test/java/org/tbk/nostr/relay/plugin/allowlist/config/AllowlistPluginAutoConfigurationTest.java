@@ -20,21 +20,21 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.validation.BindException;
-import org.springframework.validation.ValidationUtils;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.proto.Event;
-import org.tbk.nostr.proto.Filter;
+import org.tbk.nostr.proto.EventRequest;
+import org.tbk.nostr.proto.Request;
+import org.tbk.nostr.proto.Response;
+import org.tbk.nostr.relay.NostrRequestContext;
 import org.tbk.nostr.relay.config.nip11.RelayInfoDocumentCustomizer;
+import org.tbk.nostr.relay.interceptor.AccessControlExemption;
 import org.tbk.nostr.relay.plugin.allowlist.Allowlist;
 import org.tbk.nostr.relay.plugin.allowlist.StaticAllowlist;
 import org.tbk.nostr.relay.plugin.allowlist.jdbc.AllowlistEntry;
 import org.tbk.nostr.relay.plugin.allowlist.jdbc.AllowlistSchema;
 import org.tbk.nostr.relay.plugin.allowlist.jdbc.JdbcAllowlist;
-import org.tbk.nostr.relay.plugin.allowlist.validation.AllowlistValidator;
-import org.tbk.nostr.store.EventStore;
-import org.tbk.nostr.store.StoredEvent;
+import org.tbk.nostr.relay.plugin.allowlist.interceptor.AllowlistInterceptor;
 
 import javax.sql.DataSource;
 import java.nio.file.Path;
@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -73,11 +74,16 @@ class AllowlistPluginAutoConfigurationTest {
                         PREFIX + "source=database");
     }
 
-    private static String error(AllowlistValidator validator, XonlyPublicKey author, int kind) {
+    private static String error(AllowlistInterceptor interceptor, XonlyPublicKey author, int kind) {
         Event event = Event.newBuilder().setPubkey(ByteString.copyFrom(author.value.toByteArray())).setKind(kind).build();
-        BindException errors = new BindException(event, "event");
-        ValidationUtils.invokeValidator(validator, event, errors);
-        return errors.hasErrors() ? errors.getAllErrors().getFirst().getDefaultMessage() : null;
+        NostrRequestContext context = mock(NostrRequestContext.class);
+        AtomicReference<Response> response = new AtomicReference<>();
+        when(context.add(any())).then(invocation -> {
+            response.set(invocation.getArgument(0));
+            return true;
+        });
+        boolean accepted = interceptor.preHandle(context, Request.newBuilder().setEvent(EventRequest.newBuilder().setEvent(event)).build());
+        return accepted ? null : response.get().getOk().getMessage();
     }
 
     private static String rootCauseMessage(Throwable failure) {
@@ -94,7 +100,7 @@ class AllowlistPluginAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     assertThat(context.getBeansOfType(Allowlist.class).values(), is(empty()));
-                    assertThat(context.getBeansOfType(AllowlistValidator.class).values(), is(empty()));
+                    assertThat(context.getBeansOfType(AllowlistInterceptor.class).values(), is(empty()));
                 });
     }
 
@@ -107,7 +113,7 @@ class AllowlistPluginAutoConfigurationTest {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     assertThat(context.getBean(Allowlist.class), is(instanceOf(StaticAllowlist.class)));
                     assertThat(context.getBean(Allowlist.class).isAllowed(SimpleSigner.random().getPublicKey()), is(false));
-                    assertThat(context.getBeansOfType(AllowlistValidator.class).values(), hasSize(1));
+                    assertThat(context.getBeansOfType(AllowlistInterceptor.class).values(), hasSize(1));
                 });
     }
 
@@ -180,43 +186,22 @@ class AllowlistPluginAutoConfigurationTest {
     }
 
     @Test
-    void itShouldRefuseVanishWithoutEventStore() {
+    void itShouldRefuseVanishWithoutExemption() {
         runner.withPropertyValues(PREFIX + "enabled=true").run(context -> {
-            AllowlistValidator validator = context.getBean(AllowlistValidator.class);
-            assertThat(error(validator, SimpleSigner.random().getPublicKey(), 62), is("blocked: pubkey is not allowed."));
+            AllowlistInterceptor interceptor = context.getBean(AllowlistInterceptor.class);
+            assertThat(error(interceptor, SimpleSigner.random().getPublicKey(), 62), is("blocked: pubkey is not allowed."));
         });
     }
 
     @Test
-    void itShouldAcceptVanishOfAuthorWithEventsInTheStore() {
-        XonlyPublicKey withEvents = SimpleSigner.random().getPublicKey();
-        EventStore store = mock(EventStore.class);
-        when(store.appliesVanish()).thenReturn(true);
-        when(store.query(any(Filter.class))).thenAnswer(invocation -> {
-            Filter filter = invocation.getArgument(0);
-            boolean match = filter.getLimit() == 1
-                            && filter.getAuthors().getValuesList().equals(List.of(ByteString.copyFrom(withEvents.value.toByteArray())));
-            return match ? List.of(mock(StoredEvent.class)) : List.of();
+    void itShouldUseExemptions() {
+        XonlyPublicKey exempt = SimpleSigner.random().getPublicKey();
+        AccessControlExemption exemption = event -> event.getPubkey().equals(ByteString.copyFrom(exempt.value.toByteArray()));
+        runner.withPropertyValues(PREFIX + "enabled=true").withBean(AccessControlExemption.class, () -> exemption).run(context -> {
+            AllowlistInterceptor interceptor = context.getBean(AllowlistInterceptor.class);
+            assertThat(error(interceptor, exempt, 1), is(nullValue()));
+            assertThat(error(interceptor, SimpleSigner.random().getPublicKey(), 1), is("blocked: pubkey is not allowed."));
         });
-        runner.withPropertyValues(PREFIX + "enabled=true").withBean(EventStore.class, () -> store).run(context -> {
-            AllowlistValidator validator = context.getBean(AllowlistValidator.class);
-            assertThat(error(validator, withEvents, 62), is(nullValue()));
-            assertThat(error(validator, withEvents, 1), is("blocked: pubkey is not allowed."));
-            assertThat(error(validator, SimpleSigner.random().getPublicKey(), 62), is("blocked: pubkey is not allowed."));
-        });
-    }
-
-    @Test
-    void itShouldRefuseVanishIfTheStoreDoesNotApplyIt() {
-        EventStore store = mock(EventStore.class);
-        when(store.appliesVanish()).thenReturn(false);
-        when(store.query(any(Filter.class))).thenReturn(List.of(mock(StoredEvent.class)));
-        runner.withPropertyValues(PREFIX + "enabled=true")
-                .withBean(EventStore.class, () -> store)
-                .run(context -> {
-                    AllowlistValidator validator = context.getBean(AllowlistValidator.class);
-                    assertThat(error(validator, SimpleSigner.random().getPublicKey(), 62), is("blocked: pubkey is not allowed."));
-                });
     }
 
     @Test

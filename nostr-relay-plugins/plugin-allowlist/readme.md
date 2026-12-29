@@ -20,11 +20,11 @@ other changes are picked up on the next refresh. Entries with `expires_at` in th
 Inside a Spring transaction, `allow` and `remove` join it, and the in-memory list is read from the table again when it ends.
 Adding Spring Boot's flyway later to a database with these tables needs `spring.flyway.baseline-on-migrate: true`.
 
-A request to vanish (NIP-62, kind 62) of an author not on the list passes if the author has events in the event store
-and the store applies requests to vanish (`org.tbk.nostr.store.apply-vanish-requests`), so authors removed from the list
-can still have their events deleted. The relay refuses these requests unless `org.tbk.nostr.nip62.enabled`.
+Events for which an `AccessControlExemption` bean applies pass for any author. With `org.tbk.nostr.nip62.enabled` and an
+event store, these are requests to vanish (kind 62) of authors that have events in the store or have vanished before, so
+authors removed from the list can still have their events deleted.
 
 The former prefix `org.tbk.nostr.plugin.allowlist` fails startup.
 
-Gift wraps (NIP-59, kind 1059) are signed with one-time keys and are therefore refused. AUTH (NIP-42) is refused for
-authors not on the list. The list is checked after ids and signatures.
+Gift wraps (NIP-59, kind 1059) are signed with one-time keys and are therefore refused. Only publishing is
+restricted: anyone can read and authenticate (NIP-42). The list is checked after the validation of the event.

@@ -7,7 +7,6 @@ description = 'nostr relay plugin allowlist autoconfigure package'
 dependencies {
     compileOnly project(':nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-core')
     compileOnly project(':nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-jdbc')
-    compileOnly project(':nostr-store:nostr-store-core')
     compileOnly project(':nostr:nostr-nip11')
 
     implementation project(':nostr-relay:nostr-relay-autoconfigure')
@@ -23,7 +22,6 @@ dependencies {
 
     testImplementation project(':nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-core')
     testImplementation project(':nostr-relay-plugins:plugin-allowlist:nostr-relay-plugin-allowlist-jdbc')
-    testImplementation project(':nostr-store:nostr-store-core')
     testImplementation project(':nostr:nostr-identity')
     testImplementation project(':nostr:nostr-nip11')
     testImplementation 'org.springframework.boot:spring-boot-jdbc'
