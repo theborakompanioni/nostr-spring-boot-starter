@@ -280,13 +280,8 @@ public abstract class AbstractJdbcAllowlistTest {
     @Test
     void itShouldMatchTheTableAfterOverlappingWrites() throws Exception {
         Pause pause = new Pause();
-        JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock) {
-            @Override
-            protected void afterWrite(Runnable memoryChange) {
-                pause.here();
-                super.afterWrite(memoryChange);
-            }
-        };
+        // held after the write, before the change in memory
+        JdbcAllowlist allowlist = new JdbcAllowlist(afterClose(dataSource, pause::here), clock);
         XonlyPublicKey pubkey = key();
 
         // in the table: allowed, then removed; in memory the other way round
@@ -321,6 +316,23 @@ public abstract class AbstractJdbcAllowlistTest {
         allowlist.remove(pubkey);
 
         assertThat(allowlist.isAllowed(pubkey), is(false));
+    }
+
+    private static DataSource afterClose(DataSource dataSource, Runnable action) {
+        ClassLoader classLoader = AbstractJdbcAllowlistTest.class.getClassLoader();
+        return (DataSource) Proxy.newProxyInstance(classLoader, new Class<?>[]{DataSource.class}, (proxy, method, args) -> {
+            Object result = method.invoke(dataSource, args);
+            if (!(result instanceof Connection connection)) {
+                return result;
+            }
+            return Proxy.newProxyInstance(classLoader, new Class<?>[]{Connection.class}, (connectionProxy, connectionMethod, connectionArgs) -> {
+                Object connectionResult = connectionMethod.invoke(connection, connectionArgs);
+                if (connectionMethod.getName().equals("close")) {
+                    action.run();
+                }
+                return connectionResult;
+            });
+        });
     }
 
     /**

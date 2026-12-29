@@ -72,7 +72,7 @@ public class AllowlistPluginAutoConfiguration {
                 AllowlistSchema.migrate(dataSource, migrations(dataSource));
             }
             Clock clock = Clock.systemUTC();
-            JdbcAllowlist allowlist = new TransactionAwareJdbcAllowlist(dataSource, clock);
+            JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock);
             Instant now = clock.instant();
             if (allowlist.list().stream().noneMatch(it -> it.expiresAt() == null || it.expiresAt().isAfter(now))) {
                 log.warn("The allowlist is empty: nobody may publish events.");

@@ -316,7 +316,7 @@ class AllowlistPluginAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context.getStartupFailure(), is(nullValue()));
                     AtomicInteger reloads = new AtomicInteger();
-                    JdbcAllowlist allowlist = new TransactionAwareJdbcAllowlist(context.getBean(DataSource.class), Clock.systemUTC()) {
+                    JdbcAllowlist allowlist = new JdbcAllowlist(context.getBean(DataSource.class), Clock.systemUTC()) {
                         @Override
                         public void reload() {
                             reloads.incrementAndGet();
