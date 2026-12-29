@@ -323,6 +323,17 @@ public final class StoreOperations {
         return connections.read(c -> ingestor.isDeleted(c, prepared, now));
     }
 
+    public boolean isVanished(byte[] pubkey) {
+        return connections.read(c -> {
+            StoreStatement select = c.prepare(Sql.VANISH_UNTIL).bindBytes(1, pubkey);
+            try {
+                return select.step();
+            } finally {
+                select.reset();
+            }
+        });
+    }
+
     public List<String> findRelays(byte[] id) {
         return connections.read(c -> {
             List<String> urls = new ArrayList<>();

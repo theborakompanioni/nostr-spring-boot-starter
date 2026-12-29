@@ -759,6 +759,32 @@ public abstract class AbstractEventStoreContractTest {
         assertThat(support().countRows("nostr_store_vanish")).isZero();
     }
 
+    @Test
+    void itShouldKnowVanishedAuthors() {
+        EventStore store = open();
+        byte[] author = pubkey();
+        store.ingest(event(author, 1, NOW - 100, "note"));
+        assertThat(store.isVanished(author)).isFalse();
+
+        assertThat(store.ingest(event(author, 62, NOW - 10, "bye")).status()).isEqualTo(Status.STORED);
+
+        assertThat(store.isVanished(author)).isTrue();
+        assertThat(store.isVanished(pubkey())).isFalse();
+    }
+
+    @Test
+    void itShouldNotKnowVanishedAuthorsIfDisabled() {
+        byte[] author = pubkey();
+        EventStore enabled = open();
+        enabled.ingest(event(author, 62, NOW - 10, "bye"));
+        assertThat(enabled.isVanished(author)).isTrue();
+        enabled.close();
+
+        EventStore disabled = open(config().applyVanishRequests(false).build());
+
+        assertThat(disabled.isVanished(author)).isFalse();
+    }
+
     // --- seen-on relays
 
     @Test

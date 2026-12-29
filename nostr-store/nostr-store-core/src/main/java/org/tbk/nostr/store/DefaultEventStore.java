@@ -40,6 +40,11 @@ public class DefaultEventStore implements EventStore {
     }
 
     @Override
+    public boolean isVanished(byte[] pubkey) {
+        return appliesVanish() && operations.isVanished(pubkey);
+    }
+
+    @Override
     public List<IngestResult> ingestAll(List<Event> events, String relayUrl) {
         return operations.ingestAll(events, relayUrl);
     }

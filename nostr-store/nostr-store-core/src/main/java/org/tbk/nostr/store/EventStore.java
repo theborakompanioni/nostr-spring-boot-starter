@@ -31,6 +31,11 @@ public interface EventStore extends AutoCloseable {
     boolean appliesVanish();
 
     /**
+     * Whether a request to vanish of the author has been applied: {@code false} if the store does not apply them.
+     */
+    boolean isVanished(byte[] pubkey);
+
+    /**
      * Stores the event and records the relay it has been seen on.
      *
      * @param relayUrl the relay the event came from, or {@code null}
