@@ -50,12 +50,22 @@ public class MessagePolicies implements RequestHandlerInterceptor {
             case AUTH -> MessageType.AUTH;
             case UNKNOWN, KIND_NOT_SET -> MessageType.UNKNOWN;
         };
-        Optional<Decision> refusal = findRefusal(context, type);
-        // CLOSE is not answered, and frees resources
-        if (refusal.isEmpty() || type == MessageType.CLOSE) {
+        if (type == MessageType.CLOSE) {
+            askAboutClose(context);
             return true;
         }
-        return refusals.refuse(context, request, refusal.get());
+        return findRefusal(context, type)
+                .map(it -> refusals.refuse(context, request, it))
+                .orElse(true);
+    }
+
+    // it counts, but is never refused: it is not answered, and frees resources
+    private void askAboutClose(NostrRequestContext context) {
+        try {
+            findRefusal(context, MessageType.CLOSE);
+        } catch (RuntimeException e) {
+            log.warn("Unhandled error in message policy: {}", e.getMessage());
+        }
     }
 
     /**

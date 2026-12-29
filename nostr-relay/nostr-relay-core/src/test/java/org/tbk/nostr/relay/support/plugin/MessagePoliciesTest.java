@@ -94,6 +94,16 @@ class MessagePoliciesTest {
     }
 
     @Test
+    void itShouldPassCloseIfAPolicyFails() {
+        MessagePolicies sut = policies(request -> {
+            throw new IllegalStateException("on purpose");
+        });
+
+        assertThat(sut.preHandle(client.context, CLOSE), is(true));
+        assertThat(client.responses, is(empty()));
+    }
+
+    @Test
     void itShouldRefuseUnreadableRequestsWithClosed() throws Exception {
         answering(Decision.rateLimited("slow down.")).guard(new DefaultParseErrorHandler())
                 .handleParseError(client.context, MESSAGE, new InvalidRequestException("invalid: filter", "REQ", "sub"));
