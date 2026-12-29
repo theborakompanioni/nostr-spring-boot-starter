@@ -12,14 +12,20 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * What the database allowlist must do on every engine.
@@ -245,5 +251,110 @@ public abstract class AbstractJdbcAllowlistTest {
 
         assertThat(allowlist().isAllowed(kept), is(true));
         assertThat(allowlist().isAllowed(removed), is(false));
+    }
+
+    @Test
+    void itShouldNotLoseAWriteDuringAReload() throws Exception {
+        Pause pause = new Pause();
+        JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock) {
+            @Override
+            public List<AllowlistEntry> list() {
+                List<AllowlistEntry> entries = super.list();
+                pause.here();
+                return entries;
+            }
+        };
+        XonlyPublicKey pubkey = key();
+
+        CompletableFuture<Void> reload = pause.runUntilPaused(allowlist::reload);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> allowlist.allow(pubkey, null, null));
+        } finally {
+            pause.end();
+        }
+        reload.get(5, TimeUnit.SECONDS);
+
+        assertThat(allowlist.isAllowed(pubkey), is(true));
+    }
+
+    @Test
+    void itShouldMatchTheTableAfterOverlappingWrites() throws Exception {
+        Pause pause = new Pause();
+        JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock) {
+            @Override
+            protected void afterWrite(Runnable memoryChange) {
+                pause.here();
+                super.afterWrite(memoryChange);
+            }
+        };
+        XonlyPublicKey pubkey = key();
+
+        // in the table: allowed, then removed; in memory the other way round
+        CompletableFuture<Void> allow = pause.runUntilPaused(() -> allowlist.allow(pubkey, null, null));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> allowlist.remove(pubkey));
+        } finally {
+            pause.end();
+        }
+        allow.get(5, TimeUnit.SECONDS);
+
+        assertThat(allowlist.list(), is(empty()));
+        assertThat(allowlist.isAllowed(pubkey), is(false));
+    }
+
+    @Test
+    void itShouldKeepAWriteIfTheTableCannotBeReadAfterwards() {
+        AtomicReference<RuntimeException> failure = new AtomicReference<>();
+        JdbcAllowlist allowlist = new JdbcAllowlist(dataSource, clock) {
+            @Override
+            public List<AllowlistEntry> list() {
+                if (failure.get() != null) {
+                    throw failure.get();
+                }
+                return super.list();
+            }
+        };
+        XonlyPublicKey pubkey = key();
+        allowlist.allow(pubkey, null, null);
+
+        failure.set(new IllegalStateException("unreadable"));
+        allowlist.remove(pubkey);
+
+        assertThat(allowlist.isAllowed(pubkey), is(false));
+    }
+
+    /**
+     * Holds one thread at {@link #here()}; all others pass.
+     */
+    private static final class Pause {
+        private final CountDownLatch reached = new CountDownLatch(1);
+        private final CountDownLatch ended = new CountDownLatch(1);
+        private volatile Thread paused;
+
+        CompletableFuture<Void> runUntilPaused(Runnable action) throws InterruptedException {
+            CompletableFuture<Void> result = CompletableFuture.runAsync(() -> {
+                paused = Thread.currentThread();
+                action.run();
+            });
+            assertThat(reached.await(5, TimeUnit.SECONDS), is(true));
+            return result;
+        }
+
+        void here() {
+            if (Thread.currentThread() == paused) {
+                reached.countDown();
+                try {
+                    ended.await();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+
+        void end() {
+            // only the first pass of the thread is held
+            paused = null;
+            ended.countDown();
+        }
     }
 }

@@ -42,6 +42,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -378,6 +380,32 @@ class AllowlistPluginAutoConfigurationTest {
                     });
 
                     assertThat(allowlist.list().stream().map(AllowlistEntry::pubkey).toList(), contains(pubkey));
+                    assertThat(allowlist.isAllowed(pubkey), is(true));
+                });
+    }
+
+    // the transaction holds the only connection, which the reload waits for
+    @Test
+    void itShouldWriteInATransactionWhileAReloadWaitsForTheConnection() {
+        database("reload-waits.db")
+                .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class))
+                .run(context -> {
+                    assertThat(context.getStartupFailure(), is(nullValue()));
+                    JdbcAllowlist allowlist = context.getBean(JdbcAllowlist.class);
+                    HikariDataSource pool = context.getBean(HikariDataSource.class);
+                    TransactionTemplate transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+                    XonlyPublicKey pubkey = SimpleSigner.random().getPublicKey();
+
+                    CompletableFuture<Void> reload = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> transaction.execute(status -> {
+                        CompletableFuture<Void> waiting = CompletableFuture.runAsync(allowlist::reload);
+                        while (pool.getHikariPoolMXBean().getThreadsAwaitingConnection() == 0) {
+                            Thread.onSpinWait();
+                        }
+                        allowlist.allow(pubkey, null, null);
+                        return waiting;
+                    }));
+                    reload.get(5, TimeUnit.SECONDS);
+
                     assertThat(allowlist.isAllowed(pubkey), is(true));
                 });
     }

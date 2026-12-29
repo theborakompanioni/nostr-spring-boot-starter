@@ -24,6 +24,8 @@ import java.util.regex.Pattern;
 /**
  * The allowlist in the table {@code nostr_relay_plugin_allowlist}. Lookups are served from memory: the table is
  * read on creation and by {@link #reload()}; {@link #allow} and {@link #remove} update both.
+ * <p>
+ * No lock is held while waiting for the database: the caller's transaction may hold what the others wait for.
  */
 @Slf4j
 public class JdbcAllowlist implements Allowlist {
@@ -39,6 +41,10 @@ public class JdbcAllowlist implements Allowlist {
 
     // pubkey -> expiry (Instant.MAX for never)
     private volatile Map<XonlyPublicKey, Instant> entries;
+
+    // reads and changes are numbered when they start: an older read never replaces a newer state
+    private long lastVersion;
+    private long entriesVersion;
 
     /**
      * Reads the table: fails if it cannot be read.
@@ -64,7 +70,7 @@ public class JdbcAllowlist implements Allowlist {
      *
      * @param expiresAt when the entry stops counting, {@code null} for never
      */
-    public synchronized void allow(XonlyPublicKey pubkey, @Nullable String reason, @Nullable Instant expiresAt) {
+    public void allow(XonlyPublicKey pubkey, @Nullable String reason, @Nullable Instant expiresAt) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement upsert = connection.prepareStatement(UPSERT)) {
             upsert.setString(1, pubkey.value.toHex());
             upsert.setString(2, reason);
@@ -83,7 +89,7 @@ public class JdbcAllowlist implements Allowlist {
         afterWrite(() -> update(copy -> copy.put(pubkey, expiry)));
     }
 
-    public synchronized void remove(XonlyPublicKey pubkey) {
+    public void remove(XonlyPublicKey pubkey) {
         try (Connection connection = dataSource.getConnection(); PreparedStatement delete = connection.prepareStatement(DELETE)) {
             delete.setString(1, pubkey.value.toHex());
             delete.executeUpdate();
@@ -105,17 +111,22 @@ public class JdbcAllowlist implements Allowlist {
     }
 
     /**
-     * Runs the change of the in-memory list after a write to the table: at once, unless overridden (e.g. to
+     * Updates the in-memory list after a write to the table: at once, unless overridden (e.g. to
      * {@link #reload()} when a surrounding transaction ends).
      */
     protected void afterWrite(Runnable memoryChange) {
         memoryChange.run();
     }
 
-    private synchronized void update(Consumer<Map<XonlyPublicKey, Instant>> change) {
-        Map<XonlyPublicKey, Instant> copy = new HashMap<>(entries);
-        change.accept(copy);
-        entries = Map.copyOf(copy);
+    // the change counts even if the table cannot be read; reading it settles the order of overlapping writes
+    private void update(Consumer<Map<XonlyPublicKey, Instant>> change) {
+        synchronized (this) {
+            Map<XonlyPublicKey, Instant> copy = new HashMap<>(entries);
+            change.accept(copy);
+            entries = Map.copyOf(copy);
+            entriesVersion = ++lastVersion;
+        }
+        reload();
     }
 
     /**
@@ -151,9 +162,19 @@ public class JdbcAllowlist implements Allowlist {
     /**
      * Reads the table again, e.g. for changes of other processes. On failure, the previous entries are kept.
      */
-    public synchronized void reload() {
+    public void reload() {
+        long version;
+        synchronized (this) {
+            version = ++lastVersion;
+        }
         try {
-            entries = toMap(list());
+            Map<XonlyPublicKey, Instant> read = toMap(list());
+            synchronized (this) {
+                if (version > entriesVersion) {
+                    entries = read;
+                    entriesVersion = version;
+                }
+            }
         } catch (RuntimeException e) {
             log.warn("Could not reload the allowlist, keeping {} entries: {}", entries.size(), e.getMessage());
         }
