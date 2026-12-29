@@ -1,0 +1,12 @@
+plugins {
+    id 'java'
+}
+
+description = 'nostr relay plugin jdbc package'
+
+dependencies {
+    api project(':nostr-relay-plugins:nostr-relay-plugin-api')
+
+    implementation 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+}
