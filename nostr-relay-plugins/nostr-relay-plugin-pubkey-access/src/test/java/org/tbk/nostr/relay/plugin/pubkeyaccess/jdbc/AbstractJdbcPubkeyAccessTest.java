@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
@@ -18,6 +19,7 @@ import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry.Status;
 
 import javax.sql.DataSource;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -32,11 +34,13 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -502,14 +506,8 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     @Test
     void itShouldNotLoseAWriteDuringAReload() throws Exception {
         Pause pause = new Pause();
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(dataSource, clock) {
-            @Override
-            public List<PubkeyAccessEntry> list() {
-                List<PubkeyAccessEntry> entries = super.list();
-                pause.here();
-                return entries;
-            }
-        };
+        // held after the read, before the change in memory
+        JdbcPubkeyAccess access = new JdbcPubkeyAccess(afterClose(dataSource, pause::here), clock);
         XonlyPublicKey pubkey = key();
 
         CompletableFuture<Void> reload = pause.runUntilPaused(access::reload);
@@ -545,39 +543,45 @@ public abstract class AbstractJdbcPubkeyAccessTest {
 
     @Test
     void itShouldKeepAWriteIfTheTableCannotBeReadAfterwards() {
-        AtomicReference<RuntimeException> failure = new AtomicReference<>();
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(dataSource, clock) {
-            @Override
-            public List<PubkeyAccessEntry> list() {
-                if (failure.get() != null) {
-                    throw failure.get();
-                }
-                return super.list();
+        AtomicBoolean unreadable = new AtomicBoolean();
+        JdbcPubkeyAccess access = new JdbcPubkeyAccess(connections(dataSource, (connection, method, args) -> {
+            if (unreadable.get() && method.getName().equals("prepareStatement") && ((String) args[0]).startsWith("SELECT")) {
+                throw new SQLException("unreadable");
             }
-        };
+            return method.invoke(connection, args);
+        }), clock);
         XonlyPublicKey pubkey = key();
         access.allow(pubkey, null);
 
-        failure.set(new IllegalStateException("unreadable"));
+        unreadable.set(true);
         access.unallow(pubkey);
 
+        assertThrows(DataAccessException.class, access::list);
         assertThat(access.isAllowed(pubkey), is(false));
     }
 
     private static DataSource afterClose(DataSource dataSource, Runnable action) {
+        return connections(dataSource, (connection, method, args) -> {
+            Object result = method.invoke(connection, args);
+            if (method.getName().equals("close")) {
+                action.run();
+            }
+            return result;
+        });
+    }
+
+    /**
+     * A datasource whose connections pass all calls to the handler.
+     */
+    private static DataSource connections(DataSource dataSource, InvocationHandler handler) {
         ClassLoader classLoader = AbstractJdbcPubkeyAccessTest.class.getClassLoader();
         return (DataSource) Proxy.newProxyInstance(classLoader, new Class<?>[]{DataSource.class}, (proxy, method, args) -> {
             Object result = method.invoke(dataSource, args);
             if (!(result instanceof Connection connection)) {
                 return result;
             }
-            return Proxy.newProxyInstance(classLoader, new Class<?>[]{Connection.class}, (connectionProxy, connectionMethod, connectionArgs) -> {
-                Object connectionResult = connectionMethod.invoke(connection, connectionArgs);
-                if (connectionMethod.getName().equals("close")) {
-                    action.run();
-                }
-                return connectionResult;
-            });
+            return Proxy.newProxyInstance(classLoader, new Class<?>[]{Connection.class},
+                    (connectionProxy, connectionMethod, connectionArgs) -> handler.invoke(connection, connectionMethod, connectionArgs));
         });
     }
 

@@ -30,9 +30,9 @@ import java.util.regex.Pattern;
 @Slf4j
 class PubkeyAccessTable {
 
-    private static final String SELECT = """
-            SELECT pubkey, status, reason, updated_at FROM nostr_relay_plugin_pubkey_access
-            ORDER BY updated_at, pubkey""";
+    private static final String SELECT = "SELECT pubkey, status, reason, updated_at FROM nostr_relay_plugin_pubkey_access";
+
+    private static final String SELECT_OLDEST_FIRST = SELECT + " ORDER BY updated_at, pubkey";
 
     // changes nothing if the key is banned
     private static final String ALLOW = """
@@ -66,9 +66,20 @@ class PubkeyAccessTable {
      * All entries, oldest first. Unreadable rows are skipped with a warning.
      */
     List<PubkeyAccessEntry> list() {
+        return select(SELECT_OLDEST_FIRST);
+    }
+
+    /**
+     * All entries as {@link #list()}, in any order: sorting takes most of the time in large tables.
+     */
+    List<PubkeyAccessEntry> listUnsorted() {
+        return select(SELECT);
+    }
+
+    private List<PubkeyAccessEntry> select(String sql) {
         return execute(connection -> {
             List<PubkeyAccessEntry> result = new ArrayList<>();
-            try (PreparedStatement statement = connection.prepareStatement(SELECT); ResultSet row = statement.executeQuery()) {
+            try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet row = statement.executeQuery()) {
                 while (row.next()) {
                     String pubkey = row.getString(1);
                     try {

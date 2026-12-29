@@ -51,7 +51,7 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
         this.table = new PubkeyAccessTable(dataSource);
         this.clock = clock;
         try {
-            this.entries = toMap(table.list());
+            this.entries = toMap(table.listUnsorted());
         } catch (DataAccessException e) {
             throw new IllegalStateException("Could not read the allowed and banned pubkeys: " + e.getMessage(), e);
         }
@@ -118,7 +118,7 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
             version = ++lastVersion;
         }
         try {
-            Map<XonlyPublicKey, Status> read = toMap(list());
+            Map<XonlyPublicKey, Status> read = toMap(table.listUnsorted());
             synchronized (this) {
                 if (version > entriesVersion) {
                     entries = read;
