@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from memory and read again every `database.refresh-interval`; writes join a surrounding Spring transaction; JPA is
   no longer used
 - plugin-allowlist: `AllowlistInterceptor` replaces `AllowlistValidator`: the list is checked after the validation of
-  the event, and for `EVENT` only, i.e. anyone can authenticate (NIP-42); requests to vanish (NIP-62) of authors not on
-  the list pass if the author has events in the store or has vanished before; `EmptyAllowlist` is removed; the
-  former prefix `org.tbk.nostr.plugin.allowlist` fails startup
+  the event and after authentication (`auth-required:` comes first), and for `EVENT` only, i.e. anyone can authenticate
+  (NIP-42); requests to vanish (NIP-62) of authors not on the list pass if the author has events in the store or has
+  vanished before; `EmptyAllowlist` is removed; the former prefix `org.tbk.nostr.plugin.allowlist` fails startup
 - relay: `org.tbk.nostr.nip42.relay-hosts` is now `org.tbk.nostr.relay.hosts` (still required when NIP-42 is
   enabled)
 - relay-example: JPA is no longer used

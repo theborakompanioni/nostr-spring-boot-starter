@@ -27,4 +27,5 @@ authors removed from the list can still have their events deleted.
 The former prefix `org.tbk.nostr.plugin.allowlist` fails startup.
 
 Gift wraps (NIP-59, kind 1059) are signed with one-time keys and are therefore refused. Only publishing is
-restricted: anyone can read and authenticate (NIP-42). The list is checked after the validation of the event.
+restricted: anyone can read and authenticate (NIP-42). The list is checked after the validation of the event
+and after authentication, i.e. `auth-required:` comes first.
