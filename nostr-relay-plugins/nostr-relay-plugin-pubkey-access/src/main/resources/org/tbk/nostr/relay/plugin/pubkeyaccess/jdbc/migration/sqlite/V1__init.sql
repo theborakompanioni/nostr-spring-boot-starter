@@ -3,4 +3,4 @@ CREATE TABLE nostr_relay_plugin_pubkey_access (
     status     TEXT NOT NULL CHECK (status IN ('allowed', 'banned')),
     reason     TEXT,
     updated_at INTEGER NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
