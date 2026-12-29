@@ -19,6 +19,7 @@ import org.tbk.nostr.relay.request.NostrRequestReader;
 import org.tbk.nostr.relay.support.EventToSubscribers;
 import org.tbk.nostr.relay.support.SimpleEventStreamSupport;
 import org.tbk.nostr.relay.support.SimpleSubscriptionSupport;
+import org.tbk.nostr.relay.support.plugin.MessagePolicies;
 import org.tbk.nostr.relay.validation.CreatedAtLimitEventValidator;
 import org.tbk.nostr.relay.validation.DefaultEventValidator;
 import org.tbk.nostr.relay.validation.EventValidator;
@@ -155,7 +156,8 @@ public class NostrRelayAutoConfiguration {
                                                      CountRequestHandler countRequestHandler,
                                                      AuthRequestHandler authRequestHandler,
                                                      UnknownRequestHandler unknownRequestHandler,
-                                                     ParseErrorHandler parseErrorHandler) {
+                                                     ParseErrorHandler parseErrorHandler,
+                                                     MessagePolicies messagePolicies) {
         return new NostrRequestHandlerSupport(
                 reqRequestHandler,
                 eventRequestHandler,
@@ -163,7 +165,7 @@ public class NostrRelayAutoConfiguration {
                 countRequestHandler,
                 authRequestHandler,
                 unknownRequestHandler,
-                parseErrorHandler
+                messagePolicies.guard(parseErrorHandler)
         );
     }
 

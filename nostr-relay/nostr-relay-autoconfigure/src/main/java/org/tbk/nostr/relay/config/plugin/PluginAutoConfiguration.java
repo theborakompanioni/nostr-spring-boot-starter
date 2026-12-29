@@ -8,7 +8,9 @@ import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.interceptor.AccessControlExemption;
 import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
+import org.tbk.nostr.relay.plugin.MessagePolicy;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
+import org.tbk.nostr.relay.support.plugin.MessagePolicies;
 import org.tbk.nostr.relay.support.plugin.PublishPolicyInterceptor;
 
 import java.util.Set;
@@ -19,6 +21,13 @@ import java.util.Set;
 @AutoConfiguration
 @ConditionalOnClass(PublishPolicyInterceptor.class)
 class PluginAutoConfiguration {
+
+    @Bean
+    @Order(InterceptorOrder.MESSAGE_POLICIES)
+    MessagePolicies messagePolicies(ObjectProvider<MessagePolicy> policies,
+                                    ObjectProvider<AuthenticationChallenger> challenger) {
+        return new MessagePolicies(policies.orderedStream().toList(), challenger.getIfAvailable());
+    }
 
     @Bean
     @Order(InterceptorOrder.ACCESS_CONTROL)

@@ -14,6 +14,7 @@ import org.tbk.nostr.proto.json.JsonWriter;
 import org.tbk.nostr.relay.handler.ConnectionClosedHandler;
 import org.tbk.nostr.relay.handler.ConnectionEstablishedHandler;
 import org.tbk.nostr.relay.handler.RequestCompletedHandler;
+import org.tbk.nostr.relay.interceptor.Refusals;
 import org.tbk.nostr.relay.request.InvalidRequestException;
 import org.tbk.nostr.relay.request.NostrRequestReader;
 
@@ -200,7 +201,7 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
      * to a REQ when the relay refuses to fulfill it". The same applies to AUTH (NIP-42) and COUNT (NIP-45) messages.
      */
     private static Optional<Response> errorResponse(NostrRequestContextImpl context, Request request) {
-        String message = "error: Internal error.";
+        String message = Refusals.INTERNAL_ERROR;
         // a response that has already been added must not be contradicted, e.g. an OK message for an event that
         // has been stored successfully before a subsequent interceptor failed
         return switch (request.getKindCase()) {

@@ -10,6 +10,11 @@ import org.tbk.nostr.relay.NostrRequestContext;
  */
 public final class Refusals {
 
+    /**
+     * The message if handling a request failed unexpectedly.
+     */
+    public static final String INTERNAL_ERROR = "error: Internal error.";
+
     private Refusals() {
         throw new UnsupportedOperationException();
     }

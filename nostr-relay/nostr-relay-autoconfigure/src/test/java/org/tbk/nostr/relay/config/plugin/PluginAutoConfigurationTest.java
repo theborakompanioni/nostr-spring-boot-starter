@@ -3,9 +3,11 @@ package org.tbk.nostr.relay.config.plugin;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.web.socket.TextMessage;
 import org.tbk.nostr.identity.Signer;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.nips.Nip1;
@@ -13,7 +15,12 @@ import org.tbk.nostr.proto.EventRequest;
 import org.tbk.nostr.proto.Request;
 import org.tbk.nostr.proto.Response;
 import org.tbk.nostr.relay.NostrRequestContext;
+import org.tbk.nostr.relay.NostrSupport;
+import org.tbk.nostr.relay.NostrWebSocketHandler;
+import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
+import org.tbk.nostr.relay.handler.ParseErrorHandler;
 import org.tbk.nostr.relay.plugin.Decision;
+import org.tbk.nostr.relay.plugin.MessagePolicy;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
 import org.tbk.nostr.relay.support.plugin.PublishPolicyInterceptor;
 import org.tbk.nostr.util.MoreEvents;
@@ -71,5 +78,37 @@ class PluginAutoConfigurationTest {
             assertThat(context.getBean(PublishPolicyInterceptor.class).preHandle(requestContext, event()), is(true));
             verify(requestContext, never()).add(any());
         });
+    }
+
+    @Test
+    void itShouldKeepACustomParseErrorHandler() {
+        ParseErrorHandler custom = mock(ParseErrorHandler.class);
+        NostrRequestContext requestContext = mock(NostrRequestContext.class);
+        TextMessage message = new TextMessage("not json");
+        Exception error = new IllegalArgumentException("not json");
+
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(PluginAutoConfiguration.class, NostrRelayAutoConfiguration.class))
+                .withBean(NostrSupport.class, () -> mock(NostrSupport.class))
+                .withBean(ParseErrorHandler.class, () -> custom)
+                .run(context -> {
+                    context.getBean(NostrWebSocketHandler.class).handleParseError(requestContext, message, error);
+                    verify(custom).handleParseError(requestContext, message, error);
+                });
+    }
+
+    @Test
+    void itShouldAskMessagePoliciesForUnreadableMessages() {
+        NostrRequestContext requestContext = mock(NostrRequestContext.class);
+
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(PluginAutoConfiguration.class, NostrRelayAutoConfiguration.class))
+                .withBean(NostrSupport.class, () -> mock(NostrSupport.class))
+                .withBean(MessagePolicy.class, () -> request -> Decision.rateLimited("slow down."))
+                .run(context -> {
+                    context.getBean(NostrWebSocketHandler.class).handleParseError(requestContext,
+                            new TextMessage("not json"), new IllegalArgumentException("not json"));
+                    verify(requestContext).add(argThat((Response it) -> it.getNotice().getMessage().equals("rate-limited: slow down.")));
+                });
     }
 }

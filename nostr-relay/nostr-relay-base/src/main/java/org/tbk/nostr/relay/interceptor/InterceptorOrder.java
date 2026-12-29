@@ -10,6 +10,11 @@ import org.springframework.core.Ordered;
  */
 public final class InterceptorOrder {
     /**
+     * Refuses messages before they are validated, e.g. rate limits.
+     */
+    public static final int MESSAGE_POLICIES = -100;
+
+    /**
      * Refuses malformed events: later interceptors only see events with a valid id and signature.
      */
     public static final int VALIDATION = 0;
