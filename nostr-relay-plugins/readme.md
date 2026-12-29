@@ -50,7 +50,8 @@ It is off unless `org.tbk.nostr.relay.plugin.<name>.enabled: true`: adding the d
   datasource. On SQLite, it is the only writer connection of the store. `EventReader` is fine.
 - Limits count who sends: the logged-in key, else the address. Never the author alone: anyone can send the events of an
   author again. Policies that count also see duplicates, and events that others refuse later.
-- A policy or handler that throws refuses: `error: Internal error.` The log names the plugin.
+- A policy or handler that throws refuses: `error: Internal error.` The log names the plugin, with a
+  stack trace if `logging.level.org.tbk.nostr.relay.support.plugin: debug`.
 - `Decision` adds the prefix of the message (e.g. `blocked:`), `Reply` does not.
 - Do not switch exhaustively over reasons and message types: some may be added.
 

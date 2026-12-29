@@ -8,6 +8,7 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Names the plugin in the log if it fails: whoever handles the exception does not know it.
+ * The stack trace is logged on debug level only: clients may cause failures with every message.
  */
 @Slf4j
 final class PluginCalls {
@@ -20,7 +21,8 @@ final class PluginCalls {
         try {
             return requireNonNull(call.get(), "plugins must not answer with null");
         } catch (RuntimeException e) {
-            log.warn("Plugin failed: {}", plugin.getClass().getName(), e);
+            log.warn("Plugin failed: {}: {}", plugin.getClass().getName(), e.toString());
+            log.debug("Stack trace of failed plugin {}", plugin.getClass().getName(), e);
             throw e;
         }
     }
