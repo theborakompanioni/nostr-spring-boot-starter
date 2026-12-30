@@ -90,10 +90,11 @@ public class SimpleAuthRequestHandler implements AuthRequestHandler {
                     MorePublicKeys.fromEvent(authEvent).value.toHex());
         }
 
+        Nip42Support.NostrAuthentication authentication;
         try {
             checkAuthEvent(context, authEvent);
 
-            Nip42Support.NostrAuthentication authentication = nip42Support.attemptAuthentication(context, authEvent)
+            authentication = nip42Support.attemptAuthentication(context, authEvent)
                     .blockOptional()
                     .orElseThrow(() -> new InternalAuthenticationServiceException("error: Provider error."));
 
@@ -104,16 +105,7 @@ public class SimpleAuthRequestHandler implements AuthRequestHandler {
             }
 
             context.addAuthentication(authentication);
-
-            context.add(Response.newBuilder()
-                    .setOk(OkResponse.newBuilder()
-                            .setEventId(authEvent.getId())
-                            .setSuccess(true)
-                            .build())
-                    .build());
-
-            this.eventPublisher.publishEvent(new InteractiveAuthenticationSuccessEvent(authentication, this.getClass()));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.debug("Error during authentication for event '{}' and pubkey '{}': {}",
                     EventId.of(authEvent).toHex(),
                     MorePublicKeys.fromEvent(authEvent).value.toHex(),
@@ -131,6 +123,21 @@ public class SimpleAuthRequestHandler implements AuthRequestHandler {
                             .setMessage(errorMessage)
                             .build())
                     .build());
+            return;
+        }
+
+        context.add(Response.newBuilder()
+                .setOk(OkResponse.newBuilder()
+                        .setEventId(authEvent.getId())
+                        .setSuccess(true)
+                        .build())
+                .build());
+
+        try {
+            this.eventPublisher.publishEvent(new InteractiveAuthenticationSuccessEvent(authentication, this.getClass()));
+        } catch (RuntimeException e) {
+            // the client is authenticated already
+            log.warn("Listener failed on successful authentication: {}", e.getMessage());
         }
     }
 

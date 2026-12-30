@@ -72,7 +72,11 @@ class SimpleAuthRequestHandlerTest {
     }
 
     private SimpleAuthRequestHandler sut(List<String> relayHosts) {
-        return new SimpleAuthRequestHandler(support, mock(ApplicationEventPublisher.class), Duration.ofMinutes(10),
+        return sut(relayHosts, mock(ApplicationEventPublisher.class));
+    }
+
+    private SimpleAuthRequestHandler sut(List<String> relayHosts, ApplicationEventPublisher eventPublisher) {
+        return new SimpleAuthRequestHandler(support, eventPublisher, Duration.ofMinutes(10),
                 relayHosts, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -90,6 +94,16 @@ class SimpleAuthRequestHandlerTest {
     @Test
     void itShouldAuthenticate() {
         OkResponse ok = handle(sut(List.of("relay.example.org")), authEvent(CHALLENGE, "wss://relay.example.org", NOW));
+        assertThat(ok.getMessage(), ok.getSuccess(), is(true));
+        assertThat(authentications, hasSize(1));
+    }
+
+    @Test
+    void itShouldAnswerOnceIfAListenerFails() {
+        ApplicationEventPublisher eventPublisher = event -> {
+            throw new IllegalStateException("listener failed");
+        };
+        OkResponse ok = handle(sut(List.of("relay.example.org"), eventPublisher), authEvent(CHALLENGE, "wss://relay.example.org", NOW));
         assertThat(ok.getMessage(), ok.getSuccess(), is(true));
         assertThat(authentications, hasSize(1));
     }

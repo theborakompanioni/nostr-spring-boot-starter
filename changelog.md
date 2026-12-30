@@ -298,6 +298,8 @@ API:
   resolving the host name of the relay)
 - client: `SubscriptionClosedException` can be serialized
 - relay-nip11: the relay information document is served if the application has a context path
+- relay-nip42: a failing listener of the authentication event no longer answers a successful `AUTH` with a second,
+  negative `OK`
 
 ### Changed
 - nostr-core: `MoreEvents#verifySignature` rejects an invalid public key with `Invalid signature.` (or `Invalid id.`),
