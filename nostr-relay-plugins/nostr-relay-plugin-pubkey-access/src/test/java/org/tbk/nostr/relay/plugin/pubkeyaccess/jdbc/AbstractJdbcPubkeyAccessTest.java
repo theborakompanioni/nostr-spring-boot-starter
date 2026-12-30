@@ -238,11 +238,28 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         assertBanned(access, pubkey);
     }
 
+    @Test
+    void itShouldKeepWhatIsIteratedDuringChanges() {
+        JdbcPubkeyAccess access = access();
+        XonlyPublicKey first = key();
+        XonlyPublicKey second = key();
+        access.allow(first, null);
+        access.ban(key(), null);
+
+        Iterable<XonlyPublicKey> before = access.allowed();
+        access.allow(second, null);
+        access.unallow(first);
+
+        assertThat(before, contains(first));
+        assertThat("can be iterated again", before, contains(first));
+        assertThat(access.allowed(), contains(second));
+    }
+
     private void assertBanned(JdbcPubkeyAccess access, XonlyPublicKey pubkey) {
         for (JdbcPubkeyAccess it : List.of(access, access())) {
             assertThat(it.isBanned(pubkey), is(true));
             assertThat(it.isAllowed(pubkey), is(false));
-            assertThat(it.allowed(), is(empty()));
+            assertThat(it.allowed(), is(emptyIterable()));
         }
     }
 
@@ -250,7 +267,7 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         for (JdbcPubkeyAccess it : List.of(access, access())) {
             assertThat(it.isAllowed(pubkey), is(false));
             assertThat(it.isBanned(pubkey), is(false));
-            assertThat(it.allowed(), is(empty()));
+            assertThat(it.allowed(), is(emptyIterable()));
         }
     }
 

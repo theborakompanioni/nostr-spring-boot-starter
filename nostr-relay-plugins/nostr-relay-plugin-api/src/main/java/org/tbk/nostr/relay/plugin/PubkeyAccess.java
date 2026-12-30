@@ -2,8 +2,6 @@ package org.tbk.nostr.relay.plugin;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
 
-import java.util.Set;
-
 /**
  * Tells which keys are allowed or banned. A key is either of them, or neither. Holds explicit decisions only, not who is
  * trusted for other reasons.
@@ -18,7 +16,7 @@ public interface PubkeyAccess {
     boolean isBanned(XonlyPublicKey key);
 
     /**
-     * Returns all allowed keys.
+     * Returns all allowed keys, to go through one by one: there may be many. Changes made meanwhile may be missing.
      */
-    Set<XonlyPublicKey> allowed();
+    Iterable<XonlyPublicKey> allowed();
 }

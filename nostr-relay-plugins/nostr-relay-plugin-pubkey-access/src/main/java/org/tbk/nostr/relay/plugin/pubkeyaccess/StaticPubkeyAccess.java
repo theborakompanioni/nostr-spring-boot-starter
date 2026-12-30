@@ -37,7 +37,7 @@ public class StaticPubkeyAccess implements PubkeyAccess {
     }
 
     @Override
-    public Set<XonlyPublicKey> allowed() {
+    public Iterable<XonlyPublicKey> allowed() {
         return allowed;
     }
 }

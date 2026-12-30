@@ -119,7 +119,7 @@ class PubkeyAccessPluginAutoConfigurationTest {
         XonlyPublicKey banned = key();
         enabled.withPropertyValues(PREFIX + "allowed=" + NPUB + "," + HEX, PREFIX + "banned=" + banned.value.toHex()).run(context -> {
             assertThat(context.getStartupFailure(), is(nullValue()));
-            assertThat(context.getBean(PubkeyAccess.class).allowed(), hasSize(2));
+            assertThat(context.getBean(PubkeyAccess.class).allowed(), iterableWithSize(2));
             assertThat(check(context, MorePublicKeys.fromHex(HEX)), is(ACCEPTED));
             assertThat(check(context, banned), is(BANNED));
             assertThat(check(context, key()), is(NOT_ALLOWED));

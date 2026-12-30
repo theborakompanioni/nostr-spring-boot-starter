@@ -9,7 +9,7 @@ import java.util.List;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.emptyIterable;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -25,7 +25,7 @@ class StaticPubkeyAccessTest {
 
         assertThat(access.isAllowed(key()), is(false));
         assertThat(access.isBanned(key()), is(false));
-        assertThat(access.allowed(), is(empty()));
+        assertThat(access.allowed(), is(emptyIterable()));
     }
 
     @Test

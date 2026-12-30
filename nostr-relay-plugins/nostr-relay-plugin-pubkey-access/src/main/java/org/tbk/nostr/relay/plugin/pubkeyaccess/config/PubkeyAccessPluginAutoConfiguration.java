@@ -61,7 +61,7 @@ class PubkeyAccessPluginAutoConfiguration {
     @Bean
     PubkeyAccessPolicy pubkeyAccessPolicy(PubkeyAccess access, PubkeyAccessPluginProperties properties) {
         boolean restricted = properties.getMode() == Mode.RESTRICTED;
-        if (restricted && access.allowed().isEmpty()) {
+        if (restricted && !access.allowed().iterator().hasNext()) {
             log.warn("No pubkey is allowed: nobody may publish events.");
         }
         return new PubkeyAccessPolicy(access, restricted);

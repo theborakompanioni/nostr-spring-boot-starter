@@ -15,7 +15,6 @@ import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -68,11 +67,13 @@ public class JdbcPubkeyAccess implements PubkeyAccessManager {
     }
 
     @Override
-    public Set<XonlyPublicKey> allowed() {
-        return entries.entrySet().stream()
+    public Iterable<XonlyPublicKey> allowed() {
+        // not copied: the map is replaced, never changed
+        Map<XonlyPublicKey, Status> current = entries;
+        return () -> current.entrySet().stream()
                 .filter(it -> it.getValue() == Status.ALLOWED)
                 .map(Map.Entry::getKey)
-                .collect(Collectors.toUnmodifiableSet());
+                .iterator();
     }
 
     @Override
