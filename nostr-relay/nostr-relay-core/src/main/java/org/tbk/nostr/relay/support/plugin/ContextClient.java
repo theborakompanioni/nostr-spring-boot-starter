@@ -2,6 +2,7 @@ package org.tbk.nostr.relay.support.plugin;
 
 import fr.acinq.bitcoin.XonlyPublicKey;
 import org.tbk.nostr.relay.NostrRequestContext;
+import org.tbk.nostr.relay.NostrWebSocketSession;
 import org.tbk.nostr.relay.plugin.Client;
 import org.tbk.nostr.util.MorePublicKeys;
 
@@ -16,7 +17,11 @@ record ContextClient(NostrRequestContext context) implements Client {
 
     @Override
     public Optional<InetAddress> address() {
-        return Optional.ofNullable(context.getSession().getRemoteAddress()).map(InetSocketAddress::getAddress);
+        NostrWebSocketSession session = context.getSession();
+        InetSocketAddress address = session.getAttributes().get(ClientAddress.SESSION_ATTRIBUTE) instanceof InetSocketAddress it
+                ? it
+                : session.getRemoteAddress();
+        return Optional.ofNullable(address).map(InetSocketAddress::getAddress);
     }
 
     @Override

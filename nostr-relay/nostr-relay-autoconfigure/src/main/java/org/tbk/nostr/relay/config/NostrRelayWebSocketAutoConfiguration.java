@@ -32,7 +32,7 @@ public class NostrRelayWebSocketAutoConfiguration implements WebSocketConfigurer
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(new LoggingWebSocketHandlerDecorator(nostrWebSocketHandlerDispatcher), relayProperties.getWebsocketPath())
-                .addInterceptors(new HttpSessionHandshakeInterceptor())
+                .addInterceptors(new HttpSessionHandshakeInterceptor(), new ClientAddressInterceptor())
                 .setAllowedOrigins("*");
     }
 
