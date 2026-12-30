@@ -11,5 +11,5 @@ dependencies {
 
     api 'io.projectreactor:reactor-core'
 
-    implementation "tools.jackson.jr:jackson-jr-all:${rootProject.ext.jacksonJrVersion}"
+    implementation 'tools.jackson.jr:jackson-jr-all'
 }

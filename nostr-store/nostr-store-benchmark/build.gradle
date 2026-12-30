@@ -14,7 +14,7 @@ dependencies {
     implementation "fr.acinq.secp256k1:secp256k1-kmp-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
     runtimeOnly "fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
     implementation 'org.hdrhistogram:HdrHistogram:2.2.2'
-    implementation "tools.jackson.jr:jackson-jr-all:${rootProject.ext.jacksonJrVersion}"
+    implementation 'tools.jackson.jr:jackson-jr-all'
 
     runtimeOnly "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
     runtimeOnly "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
