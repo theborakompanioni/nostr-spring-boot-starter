@@ -49,7 +49,7 @@ Planned:
 
 The relay (`nostr-relay` modules) implements NIP-01, NIP-09, NIP-11, NIP-13, NIP-18, NIP-40, NIP-42 and NIP-70.
 It is verified against the NIPs at revision
-[`7b2b463`](https://github.com/nostr-protocol/nips/tree/7b2b4633a305db26e8356bb5454a6c190ad6083e) (2026-12-02),
+[`8b67ed1`](https://github.com/nostr-protocol/nips/tree/8b67ed190132be48668d8d0e04384e25f842435c) (2026-12-27),
 pinned in [`.github/nips.env`](.github/nips.env). The compliance tests
 (e.g. [`NostrRelayComplianceTest`](examples/nostr-relay-example-application/src/integTest/java/org/tbk/nostr/example/relay/NostrRelayComplianceTest.java))
 cite the requirements they verify and link the NIPs at this revision.

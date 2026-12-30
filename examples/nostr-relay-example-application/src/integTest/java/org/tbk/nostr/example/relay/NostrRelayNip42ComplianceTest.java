@@ -26,8 +26,8 @@ import static org.hamcrest.Matchers.*;
  * Verifies NIP-42 (and NIP-70 with authentication enabled) on the wire.
  *
  * <p>The NIPs are pinned to the revision in {@code .github/nips.env}:
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/42.md">NIP-42</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/70.md">NIP-70</a>.
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/42.md">NIP-42</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/70.md">NIP-70</a>.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)

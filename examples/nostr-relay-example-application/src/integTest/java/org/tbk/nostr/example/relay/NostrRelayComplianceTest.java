@@ -46,12 +46,12 @@ import static org.hamcrest.Matchers.*;
  * Each test cites the requirement it verifies.
  *
  * <p>The NIPs are pinned to the revision in {@code .github/nips.env} (see {@link #itShouldReferenceThePinnedNipsRevision()}):
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/01.md">NIP-01</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/09.md">NIP-09</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/11.md">NIP-11</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/18.md">NIP-18</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/40.md">NIP-40</a>,
- * <a href="https://github.com/nostr-protocol/nips/blob/7b2b4633a305db26e8356bb5454a6c190ad6083e/70.md">NIP-70</a>.
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/01.md">NIP-01</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/09.md">NIP-09</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/11.md">NIP-11</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/18.md">NIP-18</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/40.md">NIP-40</a>,
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/70.md">NIP-70</a>.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ContextConfiguration(classes = NostrRelayTestConfig.class)

@@ -231,8 +231,8 @@ API:
   calls the new `NostrClientService#giveUp`, which stops `SimpleNostrClientService`
 - client: `SimpleNostrClientService.Builder#connectAttempts` retries connecting on start with exponential backoff and
   jitter, like `ReconnectOnClose` (defaults to one attempt)
-- the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `7b2b463` of
-  2026-12-02): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
+- the relay is verified against a pinned revision of the NIPs (`.github/nips.env`, currently `8b67ed1` of
+  2026-12-27): the compliance tests link the NIPs at this revision, and a weekly workflow (`nips.yml`) fails if any
   of the supported NIPs changed since
 - relay-base: `NostrRequestContext#clearHandledEvent`: the handled event is not passed on to subscribers
 - relay-example: migration V3 (postgres and sqlite) stores event ids and public keys as bytes (`bytea`/`blob`) instead
