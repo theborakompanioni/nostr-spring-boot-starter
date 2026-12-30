@@ -10,7 +10,7 @@ public interface AuthRequestHandler {
      *
      * @param context request context
      * @param event   incoming event
-     * @throws Exception
+     * @throws Exception in case of errors
      */
     void handleAuthMessage(NostrRequestContext context, AuthRequest event) throws Exception;
 }

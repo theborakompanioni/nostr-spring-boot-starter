@@ -64,7 +64,7 @@ public class DefaultEventValidator implements EventValidator {
     }
 
     /**
-     * The 'e' tag, used to refer to an event: ["e", <32-bytes lowercase hex of the id of another event>, <recommended relay URL, optional>]
+     * The 'e' tag, used to refer to an event: {@code ["e", <32-bytes lowercase hex of the id of another event>, <recommended relay URL, optional>]}.
      *
      * @see <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#tags">NIP-01</a>
      */
@@ -86,7 +86,7 @@ public class DefaultEventValidator implements EventValidator {
     }
 
     /**
-     * The 'p' tag, used to refer to another user: ["p", <32-bytes lowercase hex of a pubkey>, <recommended relay URL, optional>]
+     * The 'p' tag, used to refer to another user: {@code ["p", <32-bytes lowercase hex of a pubkey>, <recommended relay URL, optional>]}.
      *
      * @see <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#tags">NIP-01</a>
      */
@@ -108,10 +108,10 @@ public class DefaultEventValidator implements EventValidator {
     }
 
     /**
-     * The 'a' tag, used to refer to an addressable or replaceable event
+     * The 'a' tag, used to refer to an addressable or replaceable event.
      * <ul>
-     *   <li>for an addressable event: ["a", <kind integer>:<32-bytes lowercase hex of a pubkey>:<d tag value>, <recommended relay URL, optional>]</li>
-     *   <li>for a normal replaceable event: ["a", <kind integer>:<32-bytes lowercase hex of a pubkey>:, <recommended relay URL, optional>]</li>
+     *   <li>for an addressable event: {@code ["a", <kind integer>:<32-bytes lowercase hex of a pubkey>:<d tag value>, <recommended relay URL, optional>]}</li>
+     *   <li>for a normal replaceable event: {@code ["a", <kind integer>:<32-bytes lowercase hex of a pubkey>:, <recommended relay URL, optional>]}</li>
      * </ul>
      *
      * @see <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#tags">NIP-01</a>

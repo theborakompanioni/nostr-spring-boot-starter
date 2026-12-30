@@ -30,7 +30,7 @@ public class SubscriptionClosedException extends RuntimeException {
 
     /**
      * @return the machine-readable prefix of the reason (e.g. {@code "auth-required"}, {@code "rate-limited"}), or
-     * an empty string if the reason has none
+     *     an empty string if the reason has none
      */
     public String getPrefix() {
         int colon = reason.indexOf(':');

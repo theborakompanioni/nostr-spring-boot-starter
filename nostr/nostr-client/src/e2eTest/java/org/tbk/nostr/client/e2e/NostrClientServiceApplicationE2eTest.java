@@ -19,7 +19,6 @@ import org.tbk.nostr.util.MoreSubscriptionIds;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 import static org.hamcrest.MatcherAssert.assertThat;

@@ -25,6 +25,16 @@ public interface EventStore extends AutoCloseable {
     }
 
     /**
+     * Stores the event and records the relay it has been seen on.
+     *
+     * @param relayUrl the relay the event came from, or {@code null}
+     * @throws IllegalArgumentException if the url is not a websocket url
+     */
+    default IngestResult ingest(Event event, String relayUrl) {
+        return ingestAll(List.of(event), relayUrl).getFirst();
+    }
+
+    /**
      * Whether a request to vanish (NIP-62) deletes the author's events; if not, it is stored as an ordinary event.
      * The relays a request is addressed to are not checked.
      */
@@ -34,16 +44,6 @@ public interface EventStore extends AutoCloseable {
      * Whether a request to vanish of the author has been applied: {@code false} if the store does not apply them.
      */
     boolean isVanished(byte[] pubkey);
-
-    /**
-     * Stores the event and records the relay it has been seen on.
-     *
-     * @param relayUrl the relay the event came from, or {@code null}
-     * @throws IllegalArgumentException if the url is not a websocket url
-     */
-    default IngestResult ingest(Event event, String relayUrl) {
-        return ingestAll(List.of(event), relayUrl).getFirst();
-    }
 
     /**
      * Stores the events in one transaction. An event that cannot be stored does not affect the others.

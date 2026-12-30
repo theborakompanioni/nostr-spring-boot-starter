@@ -82,6 +82,7 @@ public abstract class AbstractEventStoreContractTest {
     @Test
     void itShouldStoreEventsLosslessly() {
         EventStore store = open();
+        // CHECKSTYLE IGNORE AvoidEscapedUnicodeCharacters FOR NEXT 2 LINES
         Event event = event(pubkey(), 1, NOW - 10, "he\"llo\n\u0000 wörld 😀 lone \ud83d end \\ /",
                 tag("e", "a".repeat(64)), tag("t", "x\ud800y", "second"), tag("-"), tag("alt", "more"), tag("e"));
 

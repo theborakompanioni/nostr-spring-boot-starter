@@ -62,6 +62,35 @@ class FakeWebSocketClient implements WebSocketClient {
         return execute(webSocketHandler, null, URI.create(uriTemplate));
     }
 
+    @Override
+    public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, WebSocketHttpHeaders headers, URI uri) {
+        connecting.countDown();
+        try {
+            if (ignoreInterrupts) {
+                com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly(stalledConnect);
+            } else {
+                stalledConnect.await();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return CompletableFuture.failedFuture(e);
+        }
+        this.handshakeHeaders = headers;
+        this.handler = webSocketHandler;
+        connectAttempts.incrementAndGet();
+        connectAttemptNanos.add(System.nanoTime());
+        if (failingConnects.getAndUpdate(it -> Math.max(0, it - 1)) > 0) {
+            return CompletableFuture.failedFuture(new IOException("Connection refused"));
+        }
+        if (neverConnect.get()) {
+            pendingConnect = new CompletableFuture<>();
+            return pendingConnect;
+        }
+        this.session = newSession(webSocketHandler);
+        this.connectionCount.incrementAndGet();
+        return CompletableFuture.completedFuture(session);
+    }
+
     private volatile CountDownLatch stalledConnect = new CountDownLatch(0);
 
     private volatile CountDownLatch connecting = new CountDownLatch(0);
@@ -149,35 +178,6 @@ class FakeWebSocketClient implements WebSocketClient {
     boolean isConnected() {
         WebSocketSession current = session;
         return current != null && current.isOpen();
-    }
-
-    @Override
-    public CompletableFuture<WebSocketSession> execute(WebSocketHandler webSocketHandler, WebSocketHttpHeaders headers, URI uri) {
-        connecting.countDown();
-        try {
-            if (ignoreInterrupts) {
-                com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly(stalledConnect);
-            } else {
-                stalledConnect.await();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return CompletableFuture.failedFuture(e);
-        }
-        this.handshakeHeaders = headers;
-        this.handler = webSocketHandler;
-        connectAttempts.incrementAndGet();
-        connectAttemptNanos.add(System.nanoTime());
-        if (failingConnects.getAndUpdate(it -> Math.max(0, it - 1)) > 0) {
-            return CompletableFuture.failedFuture(new IOException("Connection refused"));
-        }
-        if (neverConnect.get()) {
-            pendingConnect = new CompletableFuture<>();
-            return pendingConnect;
-        }
-        this.session = newSession(webSocketHandler);
-        this.connectionCount.incrementAndGet();
-        return CompletableFuture.completedFuture(session);
     }
 
     /**

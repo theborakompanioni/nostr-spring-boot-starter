@@ -149,11 +149,6 @@ class PostgresLiveDeliveryTest {
         itShouldNotPassOnEventsStoredBeforeItListened(PostgresStoreSettings.defaults().withReconnectDelayMs(1_500));
     }
 
-    @Test
-    void itShouldNotPassOnEventsStoredBeforeItListenedWithoutCatchUpWindow() throws Exception {
-        itShouldNotPassOnEventsStoredBeforeItListened(PostgresStoreSettings.defaults().withCatchUpWindow(0).withReconnectDelayMs(1_500));
-    }
-
     private void itShouldNotPassOnEventsStoredBeforeItListened(PostgresStoreSettings settings) throws Exception {
         support.createDatabase();
         try (PostgresEventStore a = support.openSameDatabase(CONFIG, settings)) {
@@ -178,6 +173,11 @@ class PostgresLiveDeliveryTest {
                 assertThat(seenByB).containsExactlyElementsOf(expected);
             }
         }
+    }
+
+    @Test
+    void itShouldNotPassOnEventsStoredBeforeItListenedWithoutCatchUpWindow() throws Exception {
+        itShouldNotPassOnEventsStoredBeforeItListened(PostgresStoreSettings.defaults().withCatchUpWindow(0).withReconnectDelayMs(1_500));
     }
 
     @Test

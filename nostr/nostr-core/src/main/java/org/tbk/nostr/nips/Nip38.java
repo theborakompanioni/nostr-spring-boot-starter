@@ -69,6 +69,7 @@ public final class Nip38 {
     public static Event.Builder status(XonlyPublicKey publicKey, StatusType status, String content) {
         return status(publicKey, status.getValue(), content);
     }
+
     public static Event.Builder status(XonlyPublicKey publicKey, StatusType status, String content, Nip40.Expiration expiration) {
         return status(publicKey, status, content).addTags(expiration.tag());
     }

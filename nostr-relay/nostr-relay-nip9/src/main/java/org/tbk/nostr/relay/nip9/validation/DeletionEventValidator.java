@@ -22,8 +22,8 @@ public class DeletionEventValidator implements EventValidator {
             boolean found = false;
             for (int i = 0; i < event.getTagsCount(); i++) {
                 TagValue tag = event.getTags(i);
-                if (IndexedTag.e.name().equals(tag.getName()) ||
-                    IndexedTag.a.name().equals(tag.getName())) {
+                if (IndexedTag.e.name().equals(tag.getName())
+                    || IndexedTag.a.name().equals(tag.getName())) {
                     found = true;
                     break;
                 }

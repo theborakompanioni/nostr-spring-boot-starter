@@ -154,6 +154,17 @@ final class SessionSender {
         }
     }
 
+    // must be called while holding the lock
+    private void enqueue(WebSocketMessage<?> message) {
+        queue.add(message);
+        enqueuedCount++;
+        bufferedSize += size(message);
+        if (!draining) {
+            draining = true;
+            EXECUTOR.execute(this::drain);
+        }
+    }
+
     /**
      * Waits till all messages enqueued so far have been sent (but not for messages enqueued meanwhile).
      *
@@ -241,17 +252,6 @@ final class SessionSender {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
-        }
-    }
-
-    // must be called while holding the lock
-    private void enqueue(WebSocketMessage<?> message) {
-        queue.add(message);
-        enqueuedCount++;
-        bufferedSize += size(message);
-        if (!draining) {
-            draining = true;
-            EXECUTOR.execute(this::drain);
         }
     }
 

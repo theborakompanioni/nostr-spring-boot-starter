@@ -230,7 +230,7 @@ public final class MoreTags {
     }
 
     /**
-     * Create a {@link TagFilter} from a {@link TagValue}
+     * Create a {@link TagFilter} from a {@link TagValue}.
      *
      * @param tag a tag value (must be an indexed tag, see {@link IndexedTag})
      * @return a tag filter matching the first value of the given tag

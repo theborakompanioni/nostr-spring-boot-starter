@@ -18,7 +18,7 @@ class Nip6Test {
     private static final byte[] nip6TestSeed0 = Nip6.testVector0Seed();
     private static final byte[] nip6TestSeed1 = Nip6.testVector1Seed();
 
-    /**
+    /*
      * mnemonic: leader monkey parrot ring guide accident before fence cannon height naive bean
      * private key (hex): 7f7ff03d123792d6ac594bfa67bf6d0c0ab55b6b1fdb6249303fe861f1ccba9a
      * nsec: nsec10allq0gjx7fddtzef0ax00mdps9t2kmtrldkyjfs8l5xruwvh2dq0lhhkp
@@ -35,7 +35,7 @@ class Nip6Test {
         assertThat(privateKey21.toHex(), is("576390ec69951fcfbf159f2aac0965bb2e6d7a07da2334992af3225c57eaefca"));
     }
 
-    /**
+    /*
      * mnemonic: what bleak badge arrange retreat wolf trade produce cricket blur garlic valid proud rude strong choose busy staff weather area salt hollow arm fade
      * private key (hex): c15d739894c81a2fcfd3a2df85a0d2c0dbc47a280d092799f144d73d7ae78add
      * nsec: nsec1c9wh8xy5eqdzln7n5t0ctgxjcrdug73gp5yj0x03gntn67h83twssdfhel

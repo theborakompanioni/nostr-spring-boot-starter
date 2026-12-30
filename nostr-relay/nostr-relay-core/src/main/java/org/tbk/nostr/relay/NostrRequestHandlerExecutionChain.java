@@ -23,8 +23,8 @@ public class NostrRequestHandlerExecutionChain {
      * Apply preHandle methods of registered interceptors.
      *
      * @return {@code true} if the execution chain should proceed with the
-     * next interceptor or the handler itself. Else, it is assumed
-     * that this interceptor has already dealt with the response itself.
+     *     next interceptor or the handler itself. Else, it is assumed
+     *     that this interceptor has already dealt with the response itself.
      */
     boolean applyPreHandle(NostrRequestContext context, Request request) throws Exception {
         for (RequestHandlerInterceptor interceptor : this.interceptors) {
@@ -45,7 +45,7 @@ public class NostrRequestHandlerExecutionChain {
             case CLOSE -> handler.handleCloseMessage(context, request.getClose());
             case COUNT -> handler.handleCountMessage(context, request.getCount());
             case AUTH -> handler.handleAuthMessage(context, request.getAuth());
-            case UNKNOWN, KIND_NOT_SET -> handler.handleUnknownMessage(context, request);
+            default -> handler.handleUnknownMessage(context, request);
         }
     }
 

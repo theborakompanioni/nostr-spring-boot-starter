@@ -122,7 +122,7 @@ class Nip13Test {
         log.info("difficulty({}): Took {} and {} tries in the last epoch to find {}", targetDifficulty, stopwatch.stop(), nonceTag.getValues(0), bitString);
     }
 
-    /**
+    /*
      * Some benchmarks on a "reasonable consumer cpu" (in 2023):
      * - difficulty(19): 594.0 ms, 1.049 s, 1.869 s
      * - difficulty(20): 804.6 ms, 1.596 s, 5.459 s
@@ -171,7 +171,7 @@ class Nip13Test {
     }
 
     /**
-     * Special case - pass check, if all the nonce tags commit to the same target difficulty!
+     * Special case - pass check, if all the nonce tags commit to the same target difficulty.
      */
     @Test
     void itShouldMeetDifficultyTarget1() {

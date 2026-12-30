@@ -27,8 +27,8 @@ public final class Nip18 {
     }
 
     public static boolean isRepostEvent(Event event) {
-        return event.getKind() == Kinds.kindRepost.getValue() ||
-               event.getKind() == Kinds.kindGenericRepost.getValue();
+        return event.getKind() == Kinds.kindRepost.getValue()
+               || event.getKind() == Kinds.kindGenericRepost.getValue();
     }
 
     public static Event.Builder repost(XonlyPublicKey publicKey, Event event, RelayUri relayUri) {

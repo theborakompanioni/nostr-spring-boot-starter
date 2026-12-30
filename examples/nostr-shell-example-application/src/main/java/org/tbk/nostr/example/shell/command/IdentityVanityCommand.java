@@ -76,10 +76,10 @@ class IdentityVanityCommand {
 
     private static Predicate<String> hasValidBech32Chars() {
         // from https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki
-        return test -> !test.contains("1") &&
-                       !test.contains("b") &&
-                       !test.contains("i") &&
-                       !test.contains("o");
+        return test -> !test.contains("1")
+                       && !test.contains("b")
+                       && !test.contains("i")
+                       && !test.contains("o");
     }
 
     private static Predicate<Identity.Account> withNpubPrefixAndSuffix(String prefix, String suffix) {

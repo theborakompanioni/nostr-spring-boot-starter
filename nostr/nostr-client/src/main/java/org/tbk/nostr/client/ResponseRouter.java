@@ -18,7 +18,7 @@ import java.util.function.Predicate;
  * <p>Routing never blocks: every consumer has its own bounded buffer, see {@link ResponseSink}.
  */
 final class ResponseRouter {
-    private enum Scope {ALL}
+    private enum Scope { ALL }
 
     private final Listeners<Scope> all;
 

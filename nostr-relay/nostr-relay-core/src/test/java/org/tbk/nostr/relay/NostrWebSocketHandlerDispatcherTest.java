@@ -3,7 +3,6 @@ package org.tbk.nostr.relay;
 import org.junit.jupiter.api.Test;
 import org.tbk.nostr.relay.request.NostrRequestReader;
 import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.proto.*;

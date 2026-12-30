@@ -109,8 +109,8 @@ public final class Nip44 {
 
     /**
      * Calculates unique per-message key.
-     * <p>
-     * Slice 76-byte HKDF output into: chacha_key (bytes 0..32), chacha_nonce (bytes 32..44), hmac_key (bytes 44..76)
+     *
+     * <p>Slice 76-byte HKDF output into: chacha_key (bytes 0..32), chacha_nonce (bytes 32..44), hmac_key (bytes 44..76)
      */
     static byte[][] toMessageKeys(PrivateKey conversationKey, byte[] nonce) {
         if (nonce.length != NONCE_SIZE) {

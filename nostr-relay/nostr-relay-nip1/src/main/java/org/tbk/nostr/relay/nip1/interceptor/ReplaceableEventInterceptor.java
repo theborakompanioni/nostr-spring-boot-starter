@@ -95,7 +95,7 @@ public class ReplaceableEventInterceptor implements RequestHandlerInterceptor {
      * than the given event (e.g. one stored concurrently), or none at all (e.g. if the given event has not been stored).
      *
      * @return {@code true} if the given event is the latest stored version, {@code false} if a newer version exists
-     * (even if the given event has been deleted by another thread before)
+     *     (even if the given event has been deleted by another thread before)
      */
     private boolean deleteAllButLatestVersion(Event event) {
         XonlyPublicKey publicKey = MorePublicKeys.fromEvent(event);

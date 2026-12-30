@@ -372,7 +372,7 @@ public class NostrWebSocketHandlerDispatcher extends TextWebSocketHandler {
 
         private long bufferedSize;
 
-        public WebSocketSessionWrapper(WebSocketSession session) {
+        WebSocketSessionWrapper(WebSocketSession session) {
             this(session, SessionSender.of(session));
         }
 

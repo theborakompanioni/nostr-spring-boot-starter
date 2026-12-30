@@ -53,6 +53,7 @@ class TagKeysTest {
 
     @Test
     void itShouldHashValuesWithUnpairedSurrogates() throws Exception {
+        // CHECKSTYLE IGNORE AvoidEscapedUnicodeCharacters FOR NEXT 7 LINES
         for (String value : new String[]{"\ud83d", "a\ude00b", "\ude00\ud83d", "ok 😀 then \ud83d"}) {
             assertThat(TagKeys.valueKey(value)).as(value).isEqualTo(concat(3, sha256(TagKeys.utf16be(value))));
         }

@@ -10,7 +10,7 @@ import java.util.HexFormat;
 
 import static java.util.Objects.requireNonNull;
 
-public class SimpleSigner implements Signer {
+public final class SimpleSigner implements Signer {
 
     public static SimpleSigner random() {
         return fromIdentity(MoreIdentities.random());

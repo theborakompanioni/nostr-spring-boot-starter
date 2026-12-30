@@ -34,12 +34,12 @@ public final class Nip40 {
         return expiration(duration).tag();
     }
 
-    public static Expiration expiration(Duration duration) {
-        return Expiration.of(duration);
-    }
-
     public static TagValue expirationTag(Instant instant) {
         return expiration(instant).tag();
+    }
+
+    public static Expiration expiration(Duration duration) {
+        return Expiration.of(duration);
     }
 
     public static Expiration expiration(Instant instant) {

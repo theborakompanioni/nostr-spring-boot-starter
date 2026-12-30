@@ -79,6 +79,7 @@ class NostrTemplateApplicationTest {
                 .setCreatedAt(Instant.now().getEpochSecond())
                 .setPubkey(ByteString.fromHex(signer.getPublicKey().value.toHex()))
                 .setKind(1)
+                // CHECKSTYLE IGNORE AvoidEscapedUnicodeCharacters FOR NEXT 1 LINES
                 .setContent("""
                         \n → \u000A
                         "" → \u0022

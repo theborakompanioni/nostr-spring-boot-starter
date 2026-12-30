@@ -45,7 +45,7 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
 
     static OkResponse toOkResponse(Event event, IngestResult result) {
         OkResponse.Builder ok = OkResponse.newBuilder().setEventId(event.getId());
-        return (switch (result.status()) {
+        OkResponse.Builder answered = switch (result.status()) {
             case STORED, EPHEMERAL -> ok.setSuccess(true);
             case DUPLICATE -> ok.setSuccess(true).setMessage("duplicate: Already have this event.");
             case OUTDATED -> ok.setSuccess(true).setMessage("duplicate: A newer version of this event already exists.");
@@ -56,7 +56,8 @@ public class NostrSupportService implements NostrSupport, Nip1Support, Nip9Suppo
             case EXPIRED -> ok.setSuccess(false).setMessage("invalid: Event is expired.");
             case INVALID -> ok.setSuccess(false).setMessage("invalid: %s".formatted(result.message()));
             case FAILED -> ok.setSuccess(false).setMessage("error: Storage error.");
-        }).build();
+        };
+        return answered.build();
     }
 
     @Override

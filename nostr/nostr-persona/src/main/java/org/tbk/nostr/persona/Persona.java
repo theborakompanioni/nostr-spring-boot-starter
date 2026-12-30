@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
-public class Persona {
+public final class Persona {
     private Persona() {
         throw new UnsupportedOperationException();
     }

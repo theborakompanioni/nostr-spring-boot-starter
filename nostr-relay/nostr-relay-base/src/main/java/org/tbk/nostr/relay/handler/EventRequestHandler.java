@@ -13,7 +13,7 @@ public interface EventRequestHandler {
      *
      * @param context request context
      * @param event   incoming event
-     * @throws Exception
+     * @throws Exception in case of errors
      */
     void handleEventMessage(NostrRequestContext context, EventRequest event) throws Exception;
 }

@@ -32,8 +32,8 @@ public class RelayInfoWriterFilter implements Filter {
 
     @Override
     public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain filterChain) throws IOException, ServletException {
-        if (servletRequest instanceof HttpServletRequest httpServletRequest &&
-            servletResponse instanceof HttpServletResponse httpServletResponse) {
+        if (servletRequest instanceof HttpServletRequest httpServletRequest
+            && servletResponse instanceof HttpServletResponse httpServletResponse) {
             if (isRelayInfoDocumentRequest(httpServletRequest)) {
                 writeCorsHeaders(httpServletResponse);
                 writeRelayInfoDocument(httpServletResponse);
@@ -58,7 +58,7 @@ public class RelayInfoWriterFilter implements Filter {
 
     /**
      * NIP-11: "Relays MUST accept CORS requests by sending Access-Control-Allow-Origin, Access-Control-Allow-Headers,
-     * and Access-Control-Allow-Methods headers."
+     * and Access-Control-Allow-Methods headers".
      */
     private static void writeCorsHeaders(HttpServletResponse response) {
         response.setHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");

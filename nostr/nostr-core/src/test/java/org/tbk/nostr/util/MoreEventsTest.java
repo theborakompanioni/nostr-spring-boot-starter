@@ -61,7 +61,7 @@ class MoreEventsTest {
         assertThat(id, is(HexFormat.of().parseHex("5367ab9adc5c62d3fdbf9dd1d00807c921531db9925f906bf73b33afdf7f28dd")));
     }
 
-    /**
+    /*
      * <a href="https://njump.me/nevent1qqsv3erm28thj90lfgqvpvqwaj2k85443rxl5yahtf6828nlflkym8cpp4mhxue69uhkummn9ekx7mqpr4mhxue69uhkummnw3ez6ur4vgh8wetvd3hhyer9wghxuet5qy8hwumn8ghj7mn0wd68ytnddakszyrhwden5te0dehhxarj9emkjmn9qyf8wumn8ghj7mmxve3ksctfdch8qatzqy28wumn8ghj7un9d3shjtnyv9kh2uewd9hsz9nhwden5te0wfjkccte9ehx7um5wghxyctwvsq3gamnwvaz7tmjv4kxz7fwdehhxarj9e3xwqgkwaehxw309aex2mrp0yh8qunfd4skctnwv46qzymhwden5te0wfjkcctev93xcefwdaexwq3qsg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63qxhztvw">
      * c8e47b51d77915ff4a00c0b00eec9563d2b588cdfa13b75a74751e7f4fec4d9f
      * </a>
@@ -90,7 +90,7 @@ class MoreEventsTest {
     }
 
 
-    /**
+    /*
      * <a href="https://njump.me/nevent1qqs87r7ljqsuhh5p2qrngrtq8dp7v8w7etzc5vm3vkt5ka8tssa6f0qppamhxue69uhkummnw3ezumt0d5q3samnwvaz7tmjv4kxz7fwwdhx7un59eek7cmfv9kqygyymmnwvah9hdnmft2wqsk0wr9as6q32hd4xk2zlnr2q5ectznjgqjyc4sc">
      * 7f0fdf9021cbde815007340d603b43e61ddecac58a337165974b74eb843ba4bc
      * </a>

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Primary fields
+ * Primary fields.
  * {
  * "name": ${string identifying relay},
  * "description": ${string with detailed information},

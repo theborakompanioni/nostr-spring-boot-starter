@@ -71,6 +71,17 @@ final class JdbcPluginReads implements PluginReads, AutoCloseable {
         return reader;
     }
 
+    private static HikariDataSource reader(String url, int poolSize) {
+        HikariDataSource reader = new HikariDataSource();
+        reader.setJdbcUrl(url);
+        reader.setPoolName("NostrRelayPluginSqliteReader");
+        reader.setMaximumPoolSize(poolSize);
+        reader.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
+        // sqlite-jdbc cannot make an open connection read-only
+        reader.setConnectionInitSql("PRAGMA query_only = true");
+        return reader;
+    }
+
     @Override
     public void close() {
         if (reader != null) {
@@ -95,17 +106,6 @@ final class JdbcPluginReads implements PluginReads, AutoCloseable {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
         return jdbc;
-    }
-
-    private static HikariDataSource reader(String url, int poolSize) {
-        HikariDataSource reader = new HikariDataSource();
-        reader.setJdbcUrl(url);
-        reader.setPoolName("NostrRelayPluginSqliteReader");
-        reader.setMaximumPoolSize(poolSize);
-        reader.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
-        // sqlite-jdbc cannot make an open connection read-only
-        reader.setConnectionInitSql("PRAGMA query_only = true");
-        return reader;
     }
 
     @Nullable

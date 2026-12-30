@@ -53,7 +53,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
     // of texts in log messages that might contain parts of the messages of the relay
     private static final int maxLoggedLength = 256;
 
-    private final static Duration defaultHeartbeatInterval = Duration.ofSeconds(30);
+    private static final Duration defaultHeartbeatInterval = Duration.ofSeconds(30);
 
     /**
      * The default number of responses buffered per consumer, see {@link Builder#bufferSize(int)}.
@@ -362,6 +362,18 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                 .flatMap(ok -> !ok.getSuccess() && isAuthRequired(ok.getMessage())
                         ? authenticate().flatMap(accepted -> accepted ? sendAndAwaitOk(event, request) : Mono.just(ok))
                         : Mono.just(ok));
+    }
+
+    private void send(Request request) {
+        checkOpenSession();
+
+        try {
+            TextMessage message = new TextMessage(JsonWriter.toJson(request));
+            log.debug("Sending {}", message.getPayload());
+            this.session.sendMessage(message);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static boolean isAuthRequired(String reason) {
@@ -776,6 +788,22 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
         return sent;
     }
 
+    private CompletableFuture<Void> queue(Runnable task) {
+        // a client that has never been started is never shut down: its thread must not be started
+        State state = state();
+        if (state == State.NEW || state == State.STARTING) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Client is not running (%s)".formatted(state)));
+        }
+        if (state != State.RUNNING && state != State.STOPPING) {
+            return CompletableFuture.failedFuture(stoppedException());
+        }
+        try {
+            return CompletableFuture.runAsync(task, connectionExecutor);
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(stoppedException());
+        }
+    }
+
     /**
      * Sends the request, or holds it while the connection is lost (connection thread only).
      */
@@ -877,22 +905,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
             heldRequests.clear();
         }
         held.forEach(it -> it.sent().completeExceptionally(cause));
-    }
-
-    private CompletableFuture<Void> queue(Runnable task) {
-        // a client that has never been started is never shut down: its thread must not be started
-        State state = state();
-        if (state == State.NEW || state == State.STARTING) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Client is not running (%s)".formatted(state)));
-        }
-        if (state != State.RUNNING && state != State.STOPPING) {
-            return CompletableFuture.failedFuture(stoppedException());
-        }
-        try {
-            return CompletableFuture.runAsync(task, connectionExecutor);
-        } catch (RejectedExecutionException e) {
-            return CompletableFuture.failedFuture(stoppedException());
-        }
     }
 
     private void onResponse(Response response) {
@@ -1113,18 +1125,6 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
                         .setId(id.getId())
                         .build())
                 .build();
-    }
-
-    private void send(Request request) {
-        checkOpenSession();
-
-        try {
-            TextMessage message = new TextMessage(JsonWriter.toJson(request));
-            log.debug("Sending {}", message.getPayload());
-            this.session.sendMessage(message);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     // subscriptions whose REQ is still queued send it themselves
@@ -1424,7 +1424,7 @@ public class SimpleNostrClientService extends AbstractScheduledService implement
      * Reads the responses of the relay and passes each one on as soon as it has been read.
      */
     @RequiredArgsConstructor
-    private static class ResponseWebSocketHandler extends TextWebSocketHandler {
+    private static final class ResponseWebSocketHandler extends TextWebSocketHandler {
         @NonNull
         private final Consumer<Response> onResponse;
 

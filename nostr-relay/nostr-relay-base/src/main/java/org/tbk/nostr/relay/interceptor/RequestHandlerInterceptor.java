@@ -13,13 +13,14 @@ public interface RequestHandlerInterceptor {
 
     /**
      * Interception point before the execution of a handler.
+     *
      * <p>The default implementation returns {@code true}.
      *
      * @param context request context
      * @param request current request
      * @return {@code true} if the execution chain should proceed with the
-     * next interceptor or the handler itself. Else, it is assumed
-     * that this interceptor has already dealt with the response itself.
+     *     next interceptor or the handler itself. Else, it is assumed
+     *     that this interceptor has already dealt with the response itself.
      * @throws Exception in case of errors
      */
     default boolean preHandle(NostrRequestContext context, Request request) throws Exception {
@@ -30,6 +31,7 @@ public interface RequestHandlerInterceptor {
      * Interception point after successful execution of a handler.
      * Called after HandlerAdapter actually invoked the handler, in reverse order of the interceptors. The
      * postHandle methods of all interceptors are invoked, even if one of them throws.
+     *
      * <p>The default implementation is empty.
      *
      * @param context request context

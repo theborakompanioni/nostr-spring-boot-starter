@@ -16,12 +16,12 @@ class SubscriptionClosedExceptionTest {
     @Test
     void itShouldBeSerializable() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-            out.writeObject(new SubscriptionClosedException(SubscriptionId.of("sub"), "auth-required: log in"));
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+            output.writeObject(new SubscriptionClosedException(SubscriptionId.of("sub"), "auth-required: log in"));
         }
 
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-            SubscriptionClosedException read = (SubscriptionClosedException) in.readObject();
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            SubscriptionClosedException read = (SubscriptionClosedException) input.readObject();
             assertThat(read.getSubscriptionId(), is(SubscriptionId.of("sub")));
             assertThat(read.getPrefix(), is("auth-required"));
         }

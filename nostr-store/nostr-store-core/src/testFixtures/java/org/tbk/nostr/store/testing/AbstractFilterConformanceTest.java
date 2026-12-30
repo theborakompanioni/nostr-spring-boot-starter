@@ -69,6 +69,7 @@ public abstract class AbstractFilterConformanceTest {
                 values.add(hex(TestEvents.bytes(random, 32)));
             }
             // values that are not packed: short, uppercase hex, longer than the verbatim limit, not UTF-8, empty
+            // CHECKSTYLE IGNORE AvoidEscapedUnicodeCharacters FOR NEXT 1 LINES
             values.addAll(List.of("nostr", "ABCDEF", "x".repeat(200), "äöü 😀", "lone \ud83d", "",
                     "y".repeat(200)));
             tagValues.put(letter, values);

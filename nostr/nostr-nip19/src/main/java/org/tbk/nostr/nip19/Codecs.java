@@ -11,6 +11,10 @@ public final class Codecs {
 
     private static final List<Codec<?>> codecs = new ArrayList<>();
 
+    private Codecs() {
+        throw new UnsupportedOperationException();
+    }
+
     static {
         register(new NoteCodec());
         register(new NpubCodec());

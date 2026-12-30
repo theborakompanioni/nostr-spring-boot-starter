@@ -8,7 +8,6 @@ import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.ProfileMetadata;
 import tools.jackson.jr.ob.JSON;
 
-import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 

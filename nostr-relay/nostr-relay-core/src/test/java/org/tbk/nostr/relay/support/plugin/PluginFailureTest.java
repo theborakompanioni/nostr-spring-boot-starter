@@ -30,7 +30,7 @@ import static org.tbk.nostr.relay.support.plugin.PluginTestContext.event;
 @ExtendWith(OutputCaptureExtension.class)
 class PluginFailureTest {
 
-    private static class FailingPlugin implements PublishPolicy, MessagePolicy, CommandHandler {
+    private static final class FailingPlugin implements PublishPolicy, MessagePolicy, CommandHandler {
         @Override
         public Decision check(PublishRequest request) {
             throw new IllegalStateException("on purpose");

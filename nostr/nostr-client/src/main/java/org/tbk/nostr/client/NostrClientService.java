@@ -98,7 +98,7 @@ public interface NostrClientService {
      * Connects again after the given delay and sends the {@code REQ}s of the open subscriptions again.
      *
      * @return {@code true} if reconnected, {@code false} if the client is not running; ends with an error if the
-     * attempt failed
+     *     attempt failed
      */
     Mono<Boolean> reconnect(Duration delay);
 
