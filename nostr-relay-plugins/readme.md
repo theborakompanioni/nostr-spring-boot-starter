@@ -1,6 +1,7 @@
 # nostr-relay-plugins
 
 - [nostr-relay-plugin-pubkey-access](nostr-relay-plugin-pubkey-access/readme.md): who may publish, by public key
+- [nostr-relay-plugin-rate-limit](nostr-relay-plugin-rate-limit/readme.md): how many events and requests a client may send
 
 ## Writing a plugin
 
