@@ -11,3 +11,4 @@ org.tbk.nostr.relay.config.nip62.Nip62AutoConfiguration
 org.tbk.nostr.relay.config.nip62.Nip62StoreAutoConfiguration
 org.tbk.nostr.relay.config.nip70.Nip70AutoConfiguration
 org.tbk.nostr.relay.config.plugin.PluginAutoConfiguration
+org.tbk.nostr.relay.config.TrustedPortAutoConfiguration

@@ -19,13 +19,20 @@ dependencies {
     compileOnly project(':nostr-store:nostr-store-core')
 
     compileOnly 'org.springframework:spring-websocket'
+    compileOnly 'org.springframework.boot:spring-boot-tomcat'
+    compileOnly 'org.apache.tomcat.embed:tomcat-embed-core'
+    compileOnly 'org.springframework.boot:spring-boot-jetty'
+    compileOnly 'org.eclipse.jetty:jetty-server'
     implementation 'org.springframework.boot:spring-boot-autoconfigure'
 
     annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation project(':nostr-relay:nostr-relay-nip11')
-    testImplementation 'jakarta.servlet:jakarta.servlet-api'
+    testImplementation 'org.springframework.boot:spring-boot-tomcat'
+    testImplementation 'org.apache.tomcat.embed:tomcat-embed-core'
+    testImplementation 'org.springframework.boot:spring-boot-jetty'
+    testImplementation 'org.eclipse.jetty:jetty-server'
     testImplementation project(':nostr-relay:nostr-relay-nip42')
     testImplementation 'org.springframework.security:spring-security-core'
     testImplementation project(':nostr-relay:nostr-relay-nip62')

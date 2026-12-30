@@ -22,6 +22,7 @@ class ConfigurationMetadataTest {
                 "org.tbk.nostr.relay.max-filter-count",
                 "org.tbk.nostr.relay.ping-interval",
                 "org.tbk.nostr.relay.hosts",
+                "org.tbk.nostr.relay.trusted-port",
                 "org.tbk.nostr.nip11.enabled",
                 "org.tbk.nostr.nip11.relay-info.name",
                 "org.tbk.nostr.nip13.min-pow-difficulty",

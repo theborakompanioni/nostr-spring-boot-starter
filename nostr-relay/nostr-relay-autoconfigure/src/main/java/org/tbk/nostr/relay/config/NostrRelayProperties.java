@@ -95,6 +95,19 @@ public class NostrRelayProperties implements Validator {
     @Nullable
     private Map<String, String> plugin;
 
+    /**
+     * A port (1 to 65535) on which the web server also listens, on the loopback address only, for the tools of the
+     * operator (Tomcat and Jetty). Plugins can tell clients on it from all others, e.g. to not limit them. Off if empty.
+     */
+    // optional: an empty value would fail as unbound
+    @Nullable
+    private Optional<Integer> trustedPort;
+
+    @Nullable
+    public Integer getTrustedPort() {
+        return trustedPort == null ? null : trustedPort.orElse(null);
+    }
+
     public List<String> getHosts() {
         return hosts == null ? List.of() : List.copyOf(hosts);
     }
@@ -186,6 +199,10 @@ public class NostrRelayProperties implements Validator {
                 String errorMessage = "'hosts' must contain host names only (e.g. 'relay.example.org' - without scheme, port or path): '%s'".formatted(host);
                 errors.rejectValue("hosts", "hosts.invalid", errorMessage);
             }
+        }
+        if (properties.getTrustedPort() != null && (properties.getTrustedPort() < 1 || properties.getTrustedPort() > 65535)) {
+            String errorMessage = "'trustedPort' must be between 1 and 65535";
+            errors.rejectValue("trustedPort", "trustedPort.invalid", errorMessage);
         }
         if (properties.getCreatedAtLowerLimit() != null) {
             if (properties.getCreatedAtLowerLimit() < 0) {
