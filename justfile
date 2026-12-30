@@ -107,9 +107,9 @@ update-lockfiles *args='':
 # check style
 [group("development")]
 checkstyle *args='':
-    @./gradlew checkstyleMain checkstyleTest checkstyleIntegTest checkstyleE2eTest {{args}}
+    @./gradlew checkstyleMain checkstyleTest checkstyleTestFixtures checkstyleIntegTest checkstyleE2eTest {{args}}
 
-# spot bugs
+# spot bugs (add `-PspotbugsAllSourceSets` to include tests)
 [group("development")]
 spotbugs *args='':
     @./gradlew spotbugsMain spotbugsTest spotbugsIntegTest spotbugsE2eTest {{args}}

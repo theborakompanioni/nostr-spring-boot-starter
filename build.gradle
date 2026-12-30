@@ -305,10 +305,14 @@ subprojects {
         reportLevel = Confidence.valueOf('LOW')
         ignoreFailures = false
         excludeFilter = rootProject.file('./spotbugs-exclude.xml')
-        reportsDir = rootProject.file("$rootProject.layout.buildDirectory/reports/spotbugs/$project.name")
+        reportsDir = rootProject.layout.buildDirectory.dir("reports/spotbugs/$project.name").get().asFile
     }
+    // only main code is analysed, run with `-PspotbugsAllSourceSets` to include tests
+    def spotbugsAllSourceSets = providers.gradleProperty('spotbugsAllSourceSets').isPresent()
     tasks.withType(SpotBugsTask).configureEach {
-        onlyIf { gradle.taskGraph.hasTask('build') }
+        enabled = spotbugsAllSourceSets || name == 'spotbugsMain'
+        // each task forks a short-lived jvm: with many running in parallel, their JIT and GC threads compete for the cpu
+        jvmArgs = ['-XX:TieredStopAtLevel=1', '-XX:+UseSerialGC']
         reports {
             html.required = true
             xml.required = false
@@ -319,11 +323,12 @@ subprojects {
         toolVersion = "${rootProject.ext.checkstyleVersion}"
         configFile = rootProject.file('./checkstyle.xml')
         maxErrors = 0
+        // checkstyle.xml reports violations with severity 'warning': fail the build on any of them
+        maxWarnings = 0
         ignoreFailures = false
-        reportsDir = rootProject.file("$rootProject.layout.buildDirectory/reports/checkstyle/$project.name")
+        reportsDir = rootProject.layout.buildDirectory.dir("reports/checkstyle/$project.name").get().asFile
     }
     tasks.withType(Checkstyle).configureEach {
-        onlyIf { gradle.taskGraph.hasTask('build') }
         reports {
             html.required = true
             xml.required = false

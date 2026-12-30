@@ -59,6 +59,12 @@
         <property name="checks" value=".*"/>
     </module>
 
+    <!-- Comments may consist of tags only (e.g. '@param'), the first sentence is still checked if there is one -->
+    <module name="SuppressionSingleFilter">
+        <property name="message" value="^Summary javadoc is missing\.$"/>
+        <property name="checks" value="SummaryJavadoc"/>
+    </module>
+
     <!-- Checks for whitespace                               -->
     <!-- See http://checkstyle.org/config_whitespace.html -->
     <module name="FileTabCharacter">
