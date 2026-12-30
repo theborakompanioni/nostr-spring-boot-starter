@@ -133,7 +133,7 @@ implementation "io.github.theborakompanioni:nostr-proto:${nostrSpringBootStarter
 ## Development
 
 ### Requirements
-- java >=21
+- java >=25
 - docker
 
 ### Build

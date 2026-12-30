@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Breaking
+- Java 25 is required (was 21)
 - plugin-pubkey-access: replaces the allowlist plugin and all its modules. A key is allowed or banned; with
   `mode: restricted` (default) only allowed keys may publish, with `open` everyone but banned ones
 - plugin-pubkey-access: properties are in `org.tbk.nostr.relay.plugin.pubkey-access`, former ones fail startup; the plugin
