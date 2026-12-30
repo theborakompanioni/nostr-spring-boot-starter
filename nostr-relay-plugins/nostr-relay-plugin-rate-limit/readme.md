@@ -43,6 +43,9 @@ none: it needs both). Values below 1 fail startup.
 - All users of an onion service (e.g. with `tor-spring-boot-starter`, which publishes `server.port`) arrive as localhost
   and share one limit. Raise the limits for a busy one; this raises them for every other IP, too. Limiting who may publish
   (pubkey access) with login required, and `events-per-pubkey`, tells users apart.
+- Without a proxy, leave forwarded headers off: Tor can connect to the relay directly.
+- With an onion service and forwarded headers, Tor must connect to the proxy, not to the relay, and the proxy must replace
+  the header, not append to it. Otherwise, onion users choose their address, and escape every limit per IP.
 - Tor exits are IPs like any other. Raise the limits if many users share one: mobile networks, offices, bots.
 - Localhost is limited like any other address. The first refusal of it is logged as a warning.
 
