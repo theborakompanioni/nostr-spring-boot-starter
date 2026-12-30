@@ -297,6 +297,7 @@ API:
 - client: stopping no longer waits for a pending connect (up to `connectTimeout`), on start or reconnect (except for
   resolving the host name of the relay)
 - client: `SubscriptionClosedException` can be serialized
+- relay-nip11: the relay information document is served if the application has a context path
 
 ### Changed
 - nostr-core: `MoreEvents#verifySignature` rejects an invalid public key with `Invalid signature.` (or `Invalid id.`),

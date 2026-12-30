@@ -49,9 +49,7 @@ public final class MoreHttpRequests {
         if (request.getQueryString() != null) {
             uri += "?" + request.getQueryString();
         }
-        if ("".equals(request.getContextPath())) {
-            return expectedValueMatcher.test(uri);
-        }
-        return expectedValueMatcher.test(uri.substring(0, uri.lastIndexOf(request.getContextPath())));
+        String contextPath = request.getContextPath();
+        return expectedValueMatcher.test(uri.startsWith(contextPath) ? uri.substring(contextPath.length()) : uri);
     }
 }

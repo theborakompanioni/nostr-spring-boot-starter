@@ -39,7 +39,12 @@ class Nip11AutoConfigurationTest {
     }
 
     private static String relayInfo(RelayInfoWriterFilter filter) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+        return relayInfo(filter, "", "/");
+    }
+
+    private static String relayInfo(RelayInfoWriterFilter filter, String contextPath, String requestUri) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", requestUri);
+        request.setContextPath(contextPath);
         request.addHeader("Accept", "application/nostr+json");
         MockHttpServletResponse response = new MockHttpServletResponse();
         filter.doFilter(request, response, new MockFilterChain());
@@ -78,6 +83,19 @@ class Nip11AutoConfigurationTest {
         runner.withBean(RelayInfoContributor.class, () -> RelayInfo::restrictedWrites)
                 .withBean(RelayInfoDocumentCustomizer.class, () -> (document, limitation) -> limitation.restrictedWrites(false))
                 .run(context -> assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), containsString("\"restricted_writes\":false")));
+    }
+
+    @Test
+    void itShouldServeTheDocumentBelowAContextPath() {
+        runner.run(context -> {
+            RelayInfoWriterFilter filter = context.getBean(RelayInfoWriterFilter.class);
+            assertThat(relayInfo(filter, "/relay", "/relay/"), containsString("\"name\":\"test\""));
+            assertThat(relayInfo(filter, "/relay", "/relay/other"), is(emptyString()));
+        });
+        runner.withPropertyValues("org.tbk.nostr.relay.websocket-path=/relay").run(context -> {
+            RelayInfoWriterFilter filter = context.getBean(RelayInfoWriterFilter.class);
+            assertThat(relayInfo(filter, "/relay", "/relay/relay"), containsString("\"name\":\"test\""));
+        });
     }
 
     @Test
