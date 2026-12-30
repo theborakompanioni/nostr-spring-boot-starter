@@ -1,7 +1,7 @@
 package org.tbk.nostr.base;
 
 // from https://github.com/nbd-wtf/go-nostr/blob/master/kinds.go
-public class Kinds {
+public final class Kinds {
     public static final Kind kindProfileMetadata = Kind.of(0);
     public static final Kind kindTextNote = Kind.of(1);
     public static final Kind kindRecommendServer = Kind.of(2);
@@ -134,4 +134,8 @@ public class Kinds {
     public static final Kind kindShortVideoEvent = Kind.of(34236);
     public static final Kind kindVideoViewEvent = Kind.of(34237);
     public static final Kind kindCommunityDefinition = Kind.of(34550);
+
+    private Kinds() {
+        throw new UnsupportedOperationException();
+    }
 }
