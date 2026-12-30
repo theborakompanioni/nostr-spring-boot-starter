@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `org.tbk.nostr.store.sqlite.reader-pool-size` (was `spring.datasource.reader.hikari.*`)
 - relay-example: `purge.batch-size` is removed: expired events are deleted in transactions of
   `org.tbk.nostr.store.delete-chunk-size`
+- base: the constants of `Kinds` are `final`
 NIP-01 compliance (relay behaviour visible to clients):
 - relay: duplicate events are acknowledged with `["OK", <id>, true, "duplicate: ..."]` (was `false`)
 - relay-nip1: replaced versions of replaceable/addressable events are deleted after the new version has been handled
