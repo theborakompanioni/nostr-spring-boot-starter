@@ -6,7 +6,16 @@ description = 'nostr relay plugin jdbc package'
 
 dependencies {
     api project(':nostr-relay-plugins:nostr-relay-plugin-api')
+    api 'org.springframework:spring-jdbc'
 
+    implementation 'com.zaxxer:HikariCP'
     implementation 'org.flywaydb:flyway-core'
+    implementation 'org.springframework.boot:spring-boot-autoconfigure'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+
+    annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation 'org.springframework.boot:spring-boot-jdbc'
+    testImplementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
 }

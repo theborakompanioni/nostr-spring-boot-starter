@@ -83,6 +83,23 @@ Flyway history `nostr_relay_plugin_<name>_schema_history`.
 - no references to tables of the store, of other plugins or of the application
 - read tables on startup: a missing one fails there, not on the first event
 
+### Reading tables
+
+Inject `PluginReads` of `nostr-relay-plugin-jdbc`. It does not wait for the store's writes on SQLite:
+
+```java
+String status = reads.read(jdbc -> jdbc.queryForObject("SELECT status FROM ...", String.class, key));
+```
+
+SQLite files in WAL mode are read through connections of their own, shared by all plugins. Everything else is read through
+the application's datasource. Writes always use that one.
+
+- outside a transaction, only what is committed is visible; within one of the application's datasource, its changes are, too
+- queries must be short, as others wait for the same connections: on SQLite files in WAL mode at most 5 seconds, then they
+  fail; elsewhere, as long as the pool of the application is set to
+- slow queries are stopped after 5 seconds on postgres, but not on SQLite
+- `org.tbk.nostr.relay.plugin.jdbc.sqlite-reader-pool-size` (default: 4) is the number of these connections
+
 ### Trusted clients
 
 `Client#isTrusted()` is true for a tool of the operator: it connected from this machine to the trusted port

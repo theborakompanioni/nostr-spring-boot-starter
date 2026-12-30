@@ -172,6 +172,7 @@ API:
 - plugin-api: experimental API for relay plugins (`nostr-relay-plugin-api`, and `nostr-relay-plugin-jdbc` for tables):
   decide which events are published and which messages are handled, handle commands, read stored events, and add to the
   relay information document (see `nostr-relay-plugins/readme.md`)
+- plugin-jdbc: `PluginReads` reads the tables of plugins; on SQLite, without waiting for the store's writes
 - plugin-pubkey-access: advertises `limitation.restricted_writes` (NIP-11) in `restricted` mode
 - plugin-rate-limit: limits how many events and requests a client may send, per IP and optionally per logged-in pubkey;
   off unless enabled
