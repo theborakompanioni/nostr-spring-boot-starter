@@ -33,7 +33,7 @@ public class SimpleNostrAuthenticationToken extends AbstractAuthenticationToken 
         super((Collection<? extends GrantedAuthority>) null);
         this.principal = new SimplePublicKeyPrincipal(principal);
         this.credentials = credentials;
-        setAuthenticated(false);
+        super.setAuthenticated(false);
     }
 
     public SimpleNostrAuthenticationToken(XonlyPublicKey principal, Object credentials,
