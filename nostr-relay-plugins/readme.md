@@ -85,11 +85,17 @@ Flyway history `nostr_relay_plugin_<name>_schema_history`.
 ### Client address behind a proxy
 
 `Client#address()` is the address of the connection, i.e. the one of the proxy. To get the one of the client
-(`X-Forwarded-For`), set `server.forward-headers-strategy`:
+(`X-Forwarded-For`), set `server.request.header.forwarded.strategy`:
 
-- `native`: the header counts if it is sent by a trusted proxy. With Tomcat, these are private addresses, unless
-  `server.tomcat.remoteip.internal-proxies` is set.
-- `framework`: the header of anyone counts. The relay must not be reachable around the proxy.
+- `web-server` with Tomcat (recommended): the header counts if it is sent by a trusted proxy. These are private addresses,
+  unless `server.tomcat.remoteip.internal-proxies` is set. The proxy may append to the header: the last address that is
+  not one of a trusted proxy counts.
+- `web-server` with Jetty, and `framework`: the header of anyone counts, and its first address. The relay must not be
+  reachable around the proxy, and the proxy must replace the header, not append to it: otherwise clients choose their
+  address, and escape every limit.
+
+`Forwarded` is ignored, unless `server.request.header.forwarded.naming` is `rfc-7239` (not supported by `web-server` with
+Tomcat). Then it counts instead, and the proxy must replace it.
 
 ### Protocol features
 

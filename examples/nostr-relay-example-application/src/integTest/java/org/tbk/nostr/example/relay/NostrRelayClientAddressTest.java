@@ -31,7 +31,7 @@ class NostrRelayClientAddressTest {
 
     private static final String FORWARDED_FOR = "203.0.113.7";
 
-    private static final String STRATEGY = "server.forward-headers-strategy=";
+    private static final String STRATEGY = "server.request.header.forwarded.strategy=";
 
     // the test client is none of them
     private static final String OTHER_PROXIES = "server.tomcat.remoteip.internal-proxies=10\\\\.1\\\\.\\\\d+\\\\.\\\\d+";
@@ -71,8 +71,8 @@ class NostrRelayClientAddressTest {
     }
 
     @Nested
-    @TestPropertySource(properties = STRATEGY + "native")
-    class Native {
+    @TestPropertySource(properties = STRATEGY + "web-server")
+    class WebServer {
         @Test
         void itShouldUseTheHeader(@Autowired RelayUri relayUri, @Autowired AddressRecorder recorder) {
             assertThat(addressOf(relayUri, recorder).getHostAddress(), is(FORWARDED_FOR));
@@ -80,8 +80,8 @@ class NostrRelayClientAddressTest {
     }
 
     @Nested
-    @TestPropertySource(properties = {STRATEGY + "native", OTHER_PROXIES})
-    class NativeFromOthers {
+    @TestPropertySource(properties = {STRATEGY + "web-server", OTHER_PROXIES})
+    class WebServerUntrustedProxy {
         @Test
         void itShouldIgnoreTheHeader(@Autowired RelayUri relayUri, @Autowired AddressRecorder recorder) {
             assertThat(addressOf(relayUri, recorder).isLoopbackAddress(), is(true));
@@ -100,7 +100,7 @@ class NostrRelayClientAddressTest {
     // the header of anyone counts: the relay must not be reachable around the proxy
     @Nested
     @TestPropertySource(properties = {STRATEGY + "framework", OTHER_PROXIES})
-    class FrameworkFromOthers {
+    class FrameworkUntrustedProxy {
         @Test
         void itShouldUseTheHeader(@Autowired RelayUri relayUri, @Autowired AddressRecorder recorder) {
             assertThat(addressOf(relayUri, recorder).getHostAddress(), is(FORWARDED_FOR));
