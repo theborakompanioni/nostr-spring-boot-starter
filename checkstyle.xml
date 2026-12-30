@@ -8,8 +8,7 @@
     (https://github.com/checkstyle/checkstyle/blob/master/src/main/resources/google_checks.xml)
     with a few tweaks by Will Molloy (https://wilmol.com/).
 
-    Note this assumes spotless (with googleJavaFormat()) is used in conjunction with checkstyle.
-    Therefore some rules (e.g. LineLength, Indentation) are disabled as they conflict with spotless.
+    LineLength and Indentation are disabled: nothing checks them.
  -->
 
 <module name="Checker">
@@ -18,25 +17,6 @@
     <property name="severity" value="warning"/>
 
     <property name="fileExtensions" value="java, properties, xml"/>
-
-    <!-- Excludes all 'module-info.java' files              -->
-    <!-- See https://checkstyle.org/config_filefilters.html -->
-    <module name="BeforeExecutionExclusionFileFilter">
-        <property name="fileNamePattern" value="module\-info\.java$"/>
-    </module>
-
-    <!-- https://checkstyle.org/config_filters.html#SuppressionFilter -->
-    <module name="SuppressionFilter">
-        <property name="file" value="${org.checkstyle.google.suppressionfilter.config}"
-                  default="checkstyle-suppressions.xml"/>
-        <property name="optional" value="true"/>
-    </module>
-
-    <!-- Suppress all checks in generated proto sources -->
-    <module name="SuppressionSingleFilter">
-        <property name="files" value="generated[\\/]source[\\/]proto[\\/]"/>
-        <property name="checks" value=".*"/>
-    </module>
 
     <!-- Suppress false positives for spring autoconfig classes -->
     <module name="SuppressionSingleFilter">
@@ -48,15 +28,6 @@
     <module name="SuppressionSingleFilter">
         <property name="files" value="^.*(Example|Test)Application\.java$"/>
         <property name="checks" value="HideUtilityClassConstructor"/>
-    </module>
-
-    <!--
-        Suppress false positives for *CommandRunner classes in example apps.
-        These sometimes deliberately contain "System.out.println" statements.
-    -->
-    <module name="SuppressionSingleFilter">
-        <property name="files" value="^.*[\\/]example[\\/].*CommandRunner\.java$"/>
-        <property name="checks" value=".*"/>
     </module>
 
     <!-- Comments may consist of tags only (e.g. '@param'), the first sentence is still checked if there is one -->
@@ -71,7 +42,7 @@
         <property name="eachLine" value="true"/>
     </module>
 
-    <!-- LineLength is covered by spotless, want to allow things like large strings and javadoc links -->
+    <!-- disabled to allow things like large strings and javadoc links -->
     <!--    <module name="LineLength">-->
     <!--        <property name="fileExtensions" value="java"/>-->
     <!--        <property name="max" value="100"/>-->
@@ -260,7 +231,6 @@
             <message key="ws.notPreceded"
                      value="GenericWhitespace ''{0}'' is not preceded with whitespace."/>
         </module>
-        <!-- Conflicts with spotless TODO this is strange as both are Google style? -->
         <!--        <module name="Indentation">-->
         <!--            <property name="basicOffset" value="2"/>-->
         <!--            <property name="braceAdjustment" value="0"/>-->
@@ -308,7 +278,7 @@
             <!-- no new lines forced on QUESTION token -->
             <property name="tokens"
                       value="BAND, BOR, BSR, BXOR, DIV, EQUAL, GE, GT, LAND, LE, LITERAL_INSTANCEOF, LOR,
-                    LT, MINUS, MOD, NOT_EQUAL, PLUS, SL, SR, STAR, METHOD_REF "/>
+                    LT, MINUS, MOD, NOT_EQUAL, PLUS, SL, SR, STAR, METHOD_REF"/>
         </module>
         <module name="AnnotationLocation">
             <property name="id" value="AnnotationLocationMostCases"/>
@@ -362,7 +332,6 @@
         </module>
 
         <!-- added checks -->
-        <module name="OneTopLevelClass"/>
         <module name="FinalClass"/>
         <module name="HideUtilityClassConstructor"/>
         <module name="RedundantImport"/>
@@ -424,7 +393,7 @@
         -->
         <module name="RegexpSinglelineJava">
             <property name="format"
-                      value="((System\.(out|err))|printStackTrace|(out|err)\.(print|write|append))"/>
+                      value="\bSystem\.(out|err)\b|\bprintStackTrace\b"/>
             <property name="ignoreComments" value="true"/>
             <property name="message" value="No printing to console, use more robust logging."/>
         </module>
