@@ -2,7 +2,6 @@ package org.tbk.nostr.relay.plugin.pubkeyaccess.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -11,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.tbk.nostr.relay.plugin.PubkeyAccess;
 import org.tbk.nostr.relay.plugin.RelayInfoContributor;
+import org.tbk.nostr.relay.plugin.jdbc.PluginReads;
 import org.tbk.nostr.relay.plugin.jdbc.PluginSchema;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessPolicy;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.StaticPubkeyAccess;
@@ -44,17 +44,11 @@ class PubkeyAccessPluginAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean(PubkeyAccess.class)
         @DependsOnDatabaseInitialization
-        JdbcPubkeyAccess pubkeyAccess(DataSource dataSource, PubkeyAccessPluginProperties properties) {
+        JdbcPubkeyAccess pubkeyAccess(DataSource dataSource, PluginReads reads, PubkeyAccessPluginProperties properties) {
             if (properties.getDatabase().isInitializeSchema()) {
                 PluginSchema.migrate(dataSource, "pubkey_access", JdbcPubkeyAccess.class);
             }
-            return new JdbcPubkeyAccess(dataSource, Clock.systemUTC());
-        }
-
-        @Bean
-        @ConditionalOnBean(JdbcPubkeyAccess.class)
-        PubkeyAccessRefresher pubkeyAccessRefresher(JdbcPubkeyAccess access, PubkeyAccessPluginProperties properties) {
-            return new PubkeyAccessRefresher(access, properties.getDatabase().getRefreshInterval());
+            return new JdbcPubkeyAccess(dataSource, reads, Clock.systemUTC());
         }
     }
 

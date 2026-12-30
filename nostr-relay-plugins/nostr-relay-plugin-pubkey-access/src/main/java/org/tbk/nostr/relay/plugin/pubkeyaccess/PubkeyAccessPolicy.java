@@ -22,12 +22,13 @@ public class PubkeyAccessPolicy implements PublishPolicy {
     @Override
     public Decision check(PublishRequest request) {
         XonlyPublicKey author = request.author();
+        // a key is not both: one lookup is enough to accept
+        if (restricted && access.isAllowed(author)) {
+            return Decision.accept();
+        }
         if (access.isBanned(author)) {
             return Decision.blocked("pubkey is banned.");
         }
-        if (restricted && !access.isAllowed(author)) {
-            return Decision.notAllowed("pubkey is not allowed.");
-        }
-        return Decision.accept();
+        return restricted ? Decision.notAllowed("pubkey is not allowed.") : Decision.accept();
     }
 }

@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - plugin-pubkey-access: properties are in `org.tbk.nostr.relay.plugin.pubkey-access`, former ones fail startup; the plugin
   is off unless `enabled: true` (the allowlist plugin was on by default); an empty list allows nobody;
   `source: properties|database` picks where the keys are
-- plugin-pubkey-access: the new table `nostr_relay_plugin_pubkey_access` is served from memory; entries of
+- plugin-pubkey-access: the new table `nostr_relay_plugin_pubkey_access` is queried for every event; entries of
   `plugin_allowlist_entry` must be added again; JPA is no longer used
 - plugin-pubkey-access: checks events after their validation and after authentication, and nothing else, i.e. anyone can
   authenticate (NIP-42); requests to vanish (NIP-62) of authors with events in the store, or who have vanished before,

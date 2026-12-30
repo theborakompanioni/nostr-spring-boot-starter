@@ -12,7 +12,6 @@ import org.tbk.nostr.nip19.Nip19Type;
 import org.tbk.nostr.nip19.Npub;
 import org.tbk.nostr.util.MorePublicKeys;
 
-import java.time.Duration;
 import java.util.List;
 
 @ConfigurationProperties(prefix = "org.tbk.nostr.relay.plugin.pubkey-access")
@@ -87,16 +86,9 @@ public class PubkeyAccessPluginProperties implements Validator {
          */
         private final boolean initializeSchema;
 
-        /**
-         * How often the table is read again.
-         */
-        private final Duration refreshInterval;
-
         @ConstructorBinding
-        public Database(@DefaultValue("true") boolean initializeSchema,
-                        @DefaultValue("1m") Duration refreshInterval) {
+        public Database(@DefaultValue("true") boolean initializeSchema) {
             this.initializeSchema = initializeSchema;
-            this.refreshInterval = refreshInterval;
         }
     }
 
@@ -117,9 +109,6 @@ public class PubkeyAccessPluginProperties implements Validator {
     public void validate(Object target, Errors errors) {
         PubkeyAccessPluginProperties properties = (PubkeyAccessPluginProperties) target;
 
-        if (!properties.database.refreshInterval.isPositive()) {
-            errors.rejectValue("database.refreshInterval", "refreshInterval.invalid", "refresh-interval must be positive");
-        }
         validateKeys("allowed", properties.allowed, properties.source, errors);
         validateKeys("banned", properties.banned, properties.source, errors);
     }

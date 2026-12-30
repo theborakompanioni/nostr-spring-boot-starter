@@ -6,8 +6,8 @@ description = 'nostr relay plugin pubkey access package'
 
 dependencies {
     api project(':nostr-relay-plugins:nostr-relay-plugin-api')
+    api project(':nostr-relay-plugins:nostr-relay-plugin-jdbc')
 
-    implementation project(':nostr-relay-plugins:nostr-relay-plugin-jdbc')
     implementation project(':nostr:nostr-nip19')
 
     implementation 'org.springframework:spring-jdbc'

@@ -16,6 +16,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.tbk.nostr.identity.SimpleSigner;
 import org.tbk.nostr.relay.plugin.Decision;
 import org.tbk.nostr.relay.plugin.PublishPolicy;
@@ -24,16 +26,20 @@ import org.tbk.nostr.relay.plugin.PubkeyAccess;
 import org.tbk.nostr.relay.plugin.PubkeyAccessManager;
 import org.tbk.nostr.relay.plugin.RelayInfo;
 import org.tbk.nostr.relay.plugin.RelayInfoContributor;
+import org.tbk.nostr.relay.plugin.jdbc.PluginJdbcAutoConfiguration;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.StaticPubkeyAccess;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.jdbc.JdbcPubkeyAccess;
 import org.tbk.nostr.util.MorePublicKeys;
 
 import javax.sql.DataSource;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.time.Duration;
 import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -65,7 +71,7 @@ class PubkeyAccessPluginAutoConfigurationTest {
     private final ApplicationContextRunner enabled = runner.withPropertyValues(PREFIX + "enabled=true");
 
     private ApplicationContextRunner database(String file) {
-        return enabled.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class))
+        return enabled.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class, PluginJdbcAutoConfiguration.class))
                 .withPropertyValues(
                         "spring.datasource.url=jdbc:sqlite:" + directory.resolve(file),
                         "spring.datasource.hikari.maximum-pool-size=1",
@@ -171,18 +177,34 @@ class PubkeyAccessPluginAutoConfigurationTest {
     }
 
     @Test
-    void itShouldReloadTheDatabase() {
-        database("reload.db").withPropertyValues(PREFIX + "database.refresh-interval=50ms").run(context -> {
-            assertThat(context.getStartupFailure(), is(nullValue()));
-            XonlyPublicKey pubkey = key();
-            new JdbcTemplate(context.getBean(DataSource.class)).update(
-                    "INSERT INTO nostr_relay_plugin_pubkey_access (pubkey, status, updated_at) VALUES (?, 'allowed', 1)", pubkey.value.toHex());
+    void itShouldNotWaitForTheWriterOfSqlite() {
+        database("busy.db?journal_mode=WAL").run(context -> {
+            XonlyPublicKey allowed = key();
+            context.getBean(PubkeyAccessManager.class).allow(allowed, null);
 
-            long deadline = System.currentTimeMillis() + 5_000;
-            while (!context.getBean(PubkeyAccess.class).isAllowed(pubkey) && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20);
+            try (Connection ignored = context.getBean(DataSource.class).getConnection()) {
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                    assertThat(check(context, allowed), is(ACCEPTED));
+                    assertThat(check(context, key()), is(NOT_ALLOWED));
+                    assertThat(context.getBean(PubkeyAccess.class).allowed(), contains(allowed));
+                });
             }
-            assertThat(context.getBean(PubkeyAccess.class).isAllowed(pubkey), is(true));
+        });
+    }
+
+    @Test
+    void itShouldLookUpWithinTheTransaction() {
+        database("transaction.db?journal_mode=WAL").run(context -> {
+            XonlyPublicKey pubkey = key();
+            TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(context.getBean(DataSource.class)));
+
+            transaction.executeWithoutResult(status -> {
+                context.getBean(PubkeyAccessManager.class).allow(pubkey, null);
+                assertThat(check(context, pubkey), is(ACCEPTED));
+                status.setRollbackOnly();
+            });
+
+            assertThat(check(context, pubkey), is(NOT_ALLOWED));
         });
     }
 
@@ -200,9 +222,10 @@ class PubkeyAccessPluginAutoConfigurationTest {
                 .run(context -> assertThat(context.getStartupFailure(), is(notNullValue())));
     }
 
-    @Test
-    void itShouldNotTouchTheSchemaIfToldSo() {
-        database("untouched.db").withPropertyValues(PREFIX + "database.initialize-schema=false").run(context -> {
+    @ParameterizedTest
+    @ValueSource(strings = {"restricted", "open"})
+    void itShouldNotTouchTheSchemaIfToldSo(String mode) {
+        database("untouched.db").withPropertyValues(PREFIX + "mode=" + mode, PREFIX + "database.initialize-schema=false").run(context -> {
             // without migration the table is missing: it cannot be read
             assertThat(rootCauseMessage(context.getStartupFailure()), containsString("nostr_relay_plugin_pubkey_access"));
             try (HikariDataSource dataSource = new HikariDataSource()) {
@@ -260,17 +283,10 @@ class PubkeyAccessPluginAutoConfigurationTest {
     }
 
     @Test
-    void itShouldRefuseANonPositiveRefreshInterval() {
-        database("interval.db").withPropertyValues(PREFIX + "database.refresh-interval=0s")
-                .run(context -> assertThat(rootCauseMessage(context.getStartupFailure()),
-                        is("refresh-interval must be positive")));
-    }
-
-    @Test
     void itShouldRefuseAnUnsupportedDatabase() throws Exception {
         DataSource dataSource = mock(DataSource.class, RETURNS_DEEP_STUBS);
         when(dataSource.getConnection().getMetaData().getDatabaseProductName()).thenReturn("H2");
-        enabled.withBean(DataSource.class, () -> dataSource)
+        enabled.withConfiguration(AutoConfigurations.of(PluginJdbcAutoConfiguration.class)).withBean(DataSource.class, () -> dataSource)
                 .withPropertyValues(PREFIX + "source=database")
                 .run(context -> assertThat(rootCauseMessage(context.getStartupFailure()),
                         is("Plugins support postgres and sqlite, not: H2")));

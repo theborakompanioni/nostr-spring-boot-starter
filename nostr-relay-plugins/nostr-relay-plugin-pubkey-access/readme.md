@@ -17,7 +17,6 @@ org.tbk.nostr.relay.plugin.pubkey-access:
   banned: []              # hex or npub, with source properties only
   database:
     initialize-schema: true   # false: the table is not created, it must exist
-    refresh-interval: 1m      # must be positive
 ```
 
 Only publishing is restricted: anyone can read and authenticate (NIP-42). In `restricted` mode, the relay advertises
@@ -32,8 +31,11 @@ With `source: database`, the keys are in the table `nostr_relay_plugin_pubkey_ac
 (postgres or sqlite). It has its own flyway history, and is migrated after the application's tables. Adding Spring Boot's
 flyway later to a database with this table needs `spring.flyway.baseline-on-migrate: true`.
 
-Change it with the bean `PubkeyAccessManager`. Allowing a banned key does nothing: lift the ban first. Lookups are served
-from memory. Changes of other processes are picked up on the next refresh.
+Change it with the bean `PubkeyAccessManager`. Allowing a banned key does nothing: lift the ban first. Changes count at
+once, also those of other processes.
+
+Every event is looked up in the table, by primary key: once if it is accepted, and at most twice if it is refused. If the
+database cannot be reached, events are refused.
 
 Inside a Spring transaction of the same datasource, changes join it and count when it is committed. All others are
 committed at once.

@@ -14,13 +14,12 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.tbk.nostr.identity.SimpleSigner;
+import org.tbk.nostr.relay.plugin.jdbc.PluginReads;
 import org.tbk.nostr.relay.plugin.jdbc.PluginSchema;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry;
 import org.tbk.nostr.relay.plugin.pubkeyaccess.PubkeyAccessEntry.Status;
 
 import javax.sql.DataSource;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -31,14 +30,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiConsumer;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -55,7 +51,6 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     private static final Instant NOW = Instant.ofEpochSecond(1_700_000_000);
 
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
-    private final AtomicInteger connections = new AtomicInteger();
 
     private DataSource dataSource;
 
@@ -83,19 +78,23 @@ public abstract class AbstractJdbcPubkeyAccessTest {
 
     @BeforeEach
     void setUp() {
-        DataSource database = newDatabase();
-        this.dataSource = (DataSource) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{DataSource.class},
-                (proxy, method, args) -> {
-                    if (method.getName().equals("getConnection")) {
-                        connections.incrementAndGet();
-                    }
-                    return method.invoke(database, args);
-                });
+        this.dataSource = newDatabase();
         PluginSchema.migrate(dataSource, "pubkey_access", JdbcPubkeyAccess.class);
     }
 
+    /**
+     * How the table is read.
+     */
+    protected PluginReads reads(DataSource dataSource) {
+        return PluginReads.of(dataSource);
+    }
+
+    private JdbcPubkeyAccess access(DataSource dataSource) {
+        return new JdbcPubkeyAccess(dataSource, reads(dataSource), clock);
+    }
+
     private JdbcPubkeyAccess access() {
-        return new JdbcPubkeyAccess(dataSource, clock);
+        return access(dataSource);
     }
 
     private static XonlyPublicKey key() {
@@ -231,28 +230,10 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         JdbcPubkeyAccess access = access();
         XonlyPublicKey pubkey = key();
         access().ban(pubkey, "spam");
-        assertThat(access.isBanned(pubkey), is(false));
 
         assertThat(access.allow(pubkey, "invited"), is(false));
 
         assertBanned(access, pubkey);
-    }
-
-    @Test
-    void itShouldKeepWhatIsIteratedDuringChanges() {
-        JdbcPubkeyAccess access = access();
-        XonlyPublicKey first = key();
-        XonlyPublicKey second = key();
-        access.allow(first, null);
-        access.ban(key(), null);
-
-        Iterable<XonlyPublicKey> before = access.allowed();
-        access.allow(second, null);
-        access.unallow(first);
-
-        assertThat(before, contains(first));
-        assertThat("can be iterated again", before, contains(first));
-        assertThat(access.allowed(), contains(second));
     }
 
     private void assertBanned(JdbcPubkeyAccess access, XonlyPublicKey pubkey) {
@@ -298,41 +279,59 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     }
 
     @Test
-    void itShouldNotQueryOnLookup() {
+    void itShouldSeeChangesOfOthersAtOnce() throws SQLException {
         JdbcPubkeyAccess access = access();
         XonlyPublicKey pubkey = key();
-        access.allow(pubkey, null);
+        assertNeither(access, pubkey);
 
-        connections.set(0);
-        for (int i = 0; i < 100; i++) {
-            access.isAllowed(pubkey);
-            access.isAllowed(key());
-        }
-        assertThat(connections.get(), is(0));
-    }
-
-    @Test
-    void itShouldPickUpRowsAfterReload() throws SQLException {
-        JdbcPubkeyAccess access = access();
-        XonlyPublicKey pubkey = key();
         execute("INSERT INTO nostr_relay_plugin_pubkey_access (pubkey, status, updated_at) VALUES ('%s', 'allowed', %d)"
                 .formatted(pubkey.value.toHex(), NOW.getEpochSecond()));
-
-        assertThat(access.isAllowed(pubkey), is(false));
-        access.reload();
         assertThat(access.isAllowed(pubkey), is(true));
+
+        execute("UPDATE nostr_relay_plugin_pubkey_access SET status = 'banned'");
+        assertBanned(access, pubkey);
     }
 
+    // neither allowed nor banned would let banned keys publish in open mode
     @Test
-    void itShouldKeepTheListIfReloadFails() throws SQLException {
+    void itShouldFailIfTheTableCannotBeRead() throws SQLException {
         JdbcPubkeyAccess access = access();
-        XonlyPublicKey pubkey = key();
-        access.allow(pubkey, null);
-
         execute("DROP TABLE nostr_relay_plugin_pubkey_access");
-        access.reload();
 
-        assertThat(access.isAllowed(pubkey), is(true));
+        assertThrows(DataAccessException.class, () -> access.isAllowed(key()));
+        assertThrows(DataAccessException.class, () -> access.isBanned(key()));
+        assertThrows(DataAccessException.class, () -> access.allowed().iterator().hasNext());
+        IllegalStateException e = assertThrows(IllegalStateException.class, this::access);
+        assertThat(e.getMessage(), containsString("nostr_relay_plugin_pubkey_access"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {PubkeyAccessTable.BATCH_SIZE, 2 * PubkeyAccessTable.BATCH_SIZE + 1})
+    void itShouldIterateAllAllowedKeys(int size) {
+        JdbcPubkeyAccess access = access();
+        Set<XonlyPublicKey> expected = new HashSet<>();
+        transaction().executeWithoutResult(status -> {
+            while (expected.size() < size) {
+                XonlyPublicKey pubkey = key();
+                access.allow(pubkey, null);
+                expected.add(pubkey);
+                access.ban(key(), null);
+            }
+        });
+
+        List<XonlyPublicKey> actual = new ArrayList<>();
+        // the pool may have a single connection: none may be held in between
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
+            for (XonlyPublicKey pubkey : access.allowed()) {
+                actual.add(pubkey);
+                if (actual.size() % 500 == 1) {
+                    assertThat(access.isAllowed(pubkey), is(true));
+                }
+            }
+        });
+
+        assertThat(actual, hasSize(size));
+        assertThat(new HashSet<>(actual), is(expected));
     }
 
     @Test
@@ -350,9 +349,9 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         execute("INSERT INTO nostr_relay_plugin_pubkey_access (pubkey, status, updated_at) VALUES ('%s', 'allowed', %d)"
                 .formatted(pubkey.value.toHex(), NOW.getEpochSecond()));
 
-        access.reload();
-
         assertThat(access.isAllowed(pubkey), is(true));
+        assertThat(access.allowed(), hasItem(pubkey));
+        assertThat(access.allowed(), not(hasItem(uppercase)));
         assertThat(access.isAllowed(uppercase), is(false));
         assertThat(access.list(), contains(new PubkeyAccessEntry(pubkey, Status.ALLOWED, null, NOW)));
         assertThat(access().isAllowed(pubkey), is(true));
@@ -360,22 +359,29 @@ public abstract class AbstractJdbcPubkeyAccessTest {
 
     // tables that were not created by the plugin have no constraint
     @Test
-    void itShouldSkipRowsOfUnknownStatus() throws SQLException {
+    void itShouldRefuseRowsOfUnknownStatus() throws SQLException {
         execute("DROP TABLE nostr_relay_plugin_pubkey_access");
         execute("CREATE TABLE nostr_relay_plugin_pubkey_access (pubkey TEXT PRIMARY KEY, status TEXT, reason TEXT, updated_at BIGINT)");
         XonlyPublicKey pubkey = key();
         execute("INSERT INTO nostr_relay_plugin_pubkey_access VALUES ('%s', 'BANNED', NULL, 1)".formatted(pubkey.value.toHex()));
-        execute("INSERT INTO nostr_relay_plugin_pubkey_access VALUES ('%s', NULL, NULL, 1)".formatted(key().value.toHex()));
+        XonlyPublicKey none = key();
+        execute("INSERT INTO nostr_relay_plugin_pubkey_access VALUES ('%s', NULL, NULL, 1)".formatted(none.value.toHex()));
 
         JdbcPubkeyAccess access = access();
 
-        assertNeither(access, pubkey);
+        // it could be a ban
+        for (XonlyPublicKey it : List.of(pubkey, none)) {
+            IllegalStateException e = assertThrows(IllegalStateException.class, () -> access.isBanned(it));
+            assertThat(e.getMessage(), containsString(it.value.toHex()));
+            assertThrows(IllegalStateException.class, () -> access.isAllowed(it));
+        }
+        assertThat(access.allowed(), is(emptyIterable()));
         assertThat(access.list(), is(empty()));
     }
 
     @Test
     void itShouldKeepWritesOnConnectionsThatDoNotCommitByThemselves() {
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(noAutoCommit(dataSource), clock);
+        JdbcPubkeyAccess access = access(noAutoCommit(dataSource));
         XonlyPublicKey kept = key();
         XonlyPublicKey removed = key();
 
@@ -391,12 +397,13 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void itShouldKeepWritesInATransactionOfAnotherDatasource(boolean rollback) {
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(noAutoCommit(dataSource), clock);
+        JdbcPubkeyAccess access = access(noAutoCommit(dataSource));
         DataSource other = mock(DataSource.class, RETURNS_DEEP_STUBS);
         XonlyPublicKey pubkey = key();
 
         new TransactionTemplate(new DataSourceTransactionManager(other)).executeWithoutResult(status -> {
             assertThat(access.list(), is(empty()));
+            assertThat(access.isBanned(pubkey), is(false));
             access.ban(pubkey, null);
             assertThat(access.isBanned(pubkey), is(true));
             if (rollback) {
@@ -411,7 +418,7 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     @Test
     void itShouldKeepWritesOnABoundConnectionWithoutATransaction() {
         DataSource pool = noAutoCommit(dataSource);
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(pool, clock);
+        JdbcPubkeyAccess access = access(pool);
         TransactionTemplate supports = new TransactionTemplate(new DataSourceTransactionManager(pool));
         supports.setPropagationBehavior(TransactionDefinition.PROPAGATION_SUPPORTS);
         XonlyPublicKey pubkey = key();
@@ -435,7 +442,7 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             transaction().executeWithoutResult(status -> {
                 access.allow(committed, null);
-                assertThat("not before commit", access.isAllowed(committed), is(false));
+                assertThat("within the transaction", access.isAllowed(committed), is(true));
             });
             transaction().executeWithoutResult(status -> {
                 access.allow(rolledBack, null);
@@ -443,16 +450,15 @@ public abstract class AbstractJdbcPubkeyAccessTest {
             });
         });
 
-        for (JdbcPubkeyAccess it : List.of(access, access())) {
-            assertThat(it.allowed(), contains(committed));
-        }
+        assertThat(access.allowed(), contains(committed));
+        assertThat(access.isAllowed(rolledBack), is(false));
     }
 
     // the connection is still bound, but nobody commits it anymore
     @Test
     void itShouldKeepWritesAfterTheTransactionEnded() {
         DataSource pool = noAutoCommit(dataSource);
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(pool, clock);
+        JdbcPubkeyAccess access = access(pool);
         XonlyPublicKey pubkey = key();
 
         new TransactionTemplate(new DataSourceTransactionManager(pool)).executeWithoutResult(status ->
@@ -470,7 +476,7 @@ public abstract class AbstractJdbcPubkeyAccessTest {
     @Test
     void itShouldJoinTheCallersTransactionBehindATransactionAwareProxy() throws SQLException {
         execute("CREATE TABLE other (id INTEGER)");
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(new TransactionAwareDataSourceProxy(dataSource), clock);
+        JdbcPubkeyAccess access = access(new TransactionAwareDataSourceProxy(dataSource));
         XonlyPublicKey pubkey = key();
 
         transaction().executeWithoutResult(status -> {
@@ -482,29 +488,6 @@ public abstract class AbstractJdbcPubkeyAccessTest {
         assertThat(count("SELECT count(*) FROM other"), is(0L));
         assertNeither(access, pubkey);
         assertThat(access.list(), is(empty()));
-    }
-
-    @Test
-    void itShouldReloadOnceWhenTheTransactionEnds() {
-        AtomicInteger reloads = new AtomicInteger();
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(dataSource, clock) {
-            @Override
-            public void reload() {
-                reloads.incrementAndGet();
-                super.reload();
-            }
-        };
-        XonlyPublicKey first = key();
-        XonlyPublicKey second = key();
-
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> transaction().executeWithoutResult(status -> {
-            access.allow(first, null);
-            access.allow(second, null);
-            access.unallow(first);
-        }));
-
-        assertThat(reloads.get(), is(1));
-        assertThat(access.allowed(), contains(second));
     }
 
     private TransactionTemplate transaction() {
@@ -520,166 +503,5 @@ public abstract class AbstractJdbcPubkeyAccessTest {
                     }
                     return result;
                 });
-    }
-
-    @Test
-    void itShouldNotLoseAWriteDuringAReload() throws Exception {
-        Pause pause = new Pause();
-        // held after the read, before the change in memory
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(afterClose(dataSource, pause::here), clock);
-        XonlyPublicKey pubkey = key();
-
-        CompletableFuture<Void> reload = pause.runUntilPaused(access::reload);
-        try {
-            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> access.allow(pubkey, null));
-        } finally {
-            pause.end();
-        }
-        reload.get(5, TimeUnit.SECONDS);
-
-        assertThat(access.isAllowed(pubkey), is(true));
-    }
-
-    @Test
-    void itShouldMatchTheTableAfterOverlappingWrites() throws Exception {
-        Pause pause = new Pause();
-        // held after the write, before the change in memory
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(afterClose(dataSource, pause::here), clock);
-        XonlyPublicKey pubkey = key();
-
-        // in the table: allowed, then removed; in memory the other way round
-        CompletableFuture<Void> allow = pause.runUntilPaused(() -> access.allow(pubkey, null));
-        try {
-            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> access.unallow(pubkey));
-        } finally {
-            pause.end();
-        }
-        allow.get(5, TimeUnit.SECONDS);
-
-        assertThat(access.list(), is(empty()));
-        assertThat(access.isAllowed(pubkey), is(false));
-    }
-
-    @Test
-    void itShouldKeepABanDuringAnAllowIfTheTableCannotBeReadAfterwards() throws Exception {
-        assertBanWinsDuring((access, pubkey) -> access.allow(pubkey, null));
-    }
-
-    @Test
-    void itShouldKeepABanDuringAnUnbanIfTheTableCannotBeReadAfterwards() throws Exception {
-        assertBanWinsDuring(JdbcPubkeyAccess::unban);
-    }
-
-    private void assertBanWinsDuring(BiConsumer<JdbcPubkeyAccess, XonlyPublicKey> write) throws Exception {
-        Pause pause = new Pause();
-        AtomicBoolean unreadable = new AtomicBoolean();
-        // held after the write, before the change in memory
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(afterClose(unreadableIf(unreadable), pause::here), clock);
-        XonlyPublicKey pubkey = key();
-
-        CompletableFuture<Void> overlapping = pause.runUntilPaused(() -> write.accept(access, pubkey));
-        try {
-            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> access.ban(pubkey, null));
-            unreadable.set(true);
-        } finally {
-            pause.end();
-        }
-        overlapping.get(5, TimeUnit.SECONDS);
-
-        assertThrows(DataAccessException.class, access::list);
-        assertBanned(access, pubkey);
-    }
-
-    @Test
-    void itShouldKeepAWriteIfTheTableCannotBeReadAfterwards() {
-        AtomicBoolean unreadable = new AtomicBoolean();
-        JdbcPubkeyAccess access = new JdbcPubkeyAccess(unreadableIf(unreadable), clock);
-        XonlyPublicKey allowed = key();
-        XonlyPublicKey banned = key();
-        access.allow(allowed, null);
-        access.ban(banned, null);
-
-        unreadable.set(true);
-        access.unallow(allowed);
-        access.unban(banned);
-
-        assertThrows(DataAccessException.class, access::list);
-        assertNeither(access, allowed);
-        assertNeither(access, banned);
-    }
-
-    private DataSource unreadableIf(AtomicBoolean unreadable) {
-        return connections(dataSource, (connection, method, args) -> {
-            if (unreadable.get() && method.getName().equals("prepareStatement") && ((String) args[0]).startsWith("SELECT")) {
-                throw new SQLException("unreadable");
-            }
-            return method.invoke(connection, args);
-        });
-    }
-
-    private static DataSource afterClose(DataSource dataSource, Runnable action) {
-        return connections(dataSource, (connection, method, args) -> {
-            Object result = method.invoke(connection, args);
-            if (method.getName().equals("close")) {
-                action.run();
-            }
-            return result;
-        });
-    }
-
-    /**
-     * A datasource whose connections pass all calls to the handler.
-     */
-    private static DataSource connections(DataSource dataSource, InvocationHandler handler) {
-        ClassLoader classLoader = AbstractJdbcPubkeyAccessTest.class.getClassLoader();
-        return (DataSource) Proxy.newProxyInstance(classLoader, new Class<?>[]{DataSource.class}, (proxy, method, args) -> {
-            Object result = method.invoke(dataSource, args);
-            if (!(result instanceof Connection connection)) {
-                return result;
-            }
-            return Proxy.newProxyInstance(classLoader, new Class<?>[]{Connection.class},
-                    (connectionProxy, connectionMethod, connectionArgs) -> {
-                        try {
-                            return handler.invoke(connection, connectionMethod, connectionArgs);
-                        } catch (InvocationTargetException e) {
-                            throw e.getCause();
-                        }
-                    });
-        });
-    }
-
-    /**
-     * Holds one thread at {@link #here()}; all others pass.
-     */
-    private static final class Pause {
-        private final CountDownLatch reached = new CountDownLatch(1);
-        private final CountDownLatch ended = new CountDownLatch(1);
-        private volatile Thread paused;
-
-        CompletableFuture<Void> runUntilPaused(Runnable action) throws InterruptedException {
-            CompletableFuture<Void> result = CompletableFuture.runAsync(() -> {
-                paused = Thread.currentThread();
-                action.run();
-            });
-            assertThat(reached.await(5, TimeUnit.SECONDS), is(true));
-            return result;
-        }
-
-        void here() {
-            if (Thread.currentThread() == paused) {
-                reached.countDown();
-                try {
-                    ended.await();
-                } catch (InterruptedException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-        }
-
-        void end() {
-            // only the first pass of the thread is held
-            paused = null;
-            ended.countDown();
-        }
     }
 }
