@@ -113,4 +113,245 @@
         </Or>
     </Match>
 
+    <Match>
+        <!-- every access is in a block synchronized on 'delivered', also in the callers of 'remember' -->
+        <Class name="org.tbk.nostr.store.postgres.PostgresLiveDelivery"/>
+        <Or>
+            <Method name="remember"/>
+            <Method name="deliver"/>
+        </Or>
+        <Bug pattern="AT_UNSAFE_RESOURCE_ACCESS_IN_THREAD"/>
+    </Match>
+
+    <Match>
+        <!-- one instance per websocket session, whose messages are delivered one after another -->
+        <Class name="org.tbk.nostr.relay.MessageAssembler"/>
+        <Or>
+            <Method name="append"/>
+            <Method name="reset"/>
+        </Or>
+        <Or>
+            <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE"/>
+            <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!--
+            compares schemes, hosts, http methods and headers, and settings of sqlite with ASCII constants: nothing
+            is gained with characters that become ASCII when their case changes
+        -->
+        <Or>
+            <Class name="org.tbk.nostr.base.RelayUri"/>
+            <Class name="org.tbk.nostr.nip21.NostrUri"/>
+            <Class name="org.tbk.nostr.relay.config.NostrRelayProperties"/>
+            <Class name="org.tbk.nostr.relay.nip11.RelayInfoWriterFilter"/>
+            <Class name="org.tbk.nostr.relay.plugin.jdbc.JdbcPluginReads"/>
+            <Class name="org.tbk.nostr.relay.utils.MoreHttpRequests"/>
+            <Class name="org.tbk.nostr.store.internal.RelayUrls"/>
+            <Class name="org.tbk.nostr.store.sqlite.SqliteDataSources"/>
+        </Or>
+        <Bug pattern="IMPROPER_UNICODE"/>
+    </Match>
+
+    <Match>
+        <!-- 'URI#toASCIIString' only percent-encodes other characters -->
+        <Or>
+            <Class name="org.tbk.nostr.nip19.codec.NaddrCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NeventCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NprofileCodec"/>
+        </Or>
+        <Bug pattern="IMPROPER_UNICODE"/>
+    </Match>
+
+    <Match>
+        <!-- 'supports' has checked the type -->
+        <Or>
+            <Class name="org.tbk.nostr.nip19.codec.NaddrCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NeventCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NoteCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NprofileCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NpubCodec"/>
+            <Class name="org.tbk.nostr.nip19.codec.NsecCodec"/>
+        </Or>
+        <Method name="encode"/>
+        <Bug pattern="BC_UNCONFIRMED_CAST"/>
+    </Match>
+
+    <Match>
+        <!-- never null: the default value of 'orElse' is not -->
+        <Or>
+            <Class name="org.tbk.nostr.relay.config.KeepAliveEnabledCondition"/>
+            <Class name="org.tbk.nostr.relay.plugin.pubkeyaccess.config.PubkeyAccessNotEnabledAutoConfiguration"/>
+        </Or>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+    </Match>
+
+    <Match>
+        <!-- the principal of a 'NostrAuthentication' is never null, unlike the one of other authentications -->
+        <Class name="org.tbk.nostr.relay.nip42.handler.SimpleAuthRequestHandler"/>
+        <Method name="handleAuthMessage"/>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+    </Match>
+
+    <Match>
+        <!-- responses of Ollama always have a result -->
+        <Or>
+            <Class name="org.tbk.nostr.example.agentic.NostrAgenticExampleApplication"/>
+            <Class name="org.tbk.nostr.example.agentic.api.AgenticNostrApi"/>
+        </Or>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+    </Match>
+
+    <Match>
+        <!-- any failure is handled: the message is refused -->
+        <Class name="org.tbk.nostr.relay.request.NostrRequestReader"/>
+        <Method name="withRespondableContext"/>
+        <Bug pattern="REC_CATCH_EXCEPTION"/>
+    </Match>
+
+    <Match>
+        <!-- any failure is handled: the event is refused -->
+        <Class name="org.tbk.nostr.relay.nip18.validation.RepostEventValidator"/>
+        <Method name="validateEvent"/>
+        <Bug pattern="REC_CATCH_EXCEPTION"/>
+    </Match>
+
+    <Match>
+        <!-- any failure is handled: the listener reconnects -->
+        <Class name="org.tbk.nostr.store.postgres.PostgresLiveDelivery"/>
+        <Method name="run"/>
+        <Bug pattern="REC_CATCH_EXCEPTION"/>
+    </Match>
+
+    <Match>
+        <!-- any failure is handled: it is passed on to the subscriber -->
+        <Class name="org.tbk.nostr.template.SimpleNostrTemplate"/>
+        <Method name="~lambda\$publishPlain\$\d+"/>
+        <Bug pattern="REC_CATCH_EXCEPTION"/>
+    </Match>
+
+    <Match>
+        <!-- the sql is a constant or built by the store, values are bound -->
+        <Class name="org.tbk.nostr.store.jdbc.JdbcStoreConnection"/>
+        <Method name="prepare"/>
+        <Bug pattern="SQL_INJECTION_JDBC"/>
+    </Match>
+
+    <Match>
+        <!-- the sql is a constant, values are bound -->
+        <Class name="org.tbk.nostr.relay.plugin.pubkeyaccess.jdbc.PubkeyAccessTable"/>
+        <Method name="~lambda\$write\$\d+"/>
+        <Bug pattern="SQL_INJECTION_JDBC"/>
+    </Match>
+
+    <Match>
+        <!-- pragmas cannot be parameterized: the page size consists of digits only -->
+        <Class name="org.tbk.nostr.store.sqlite.SqliteDataSources"/>
+        <Method name="initializeNewFile"/>
+        <Or>
+            <Bug pattern="SQL_INJECTION_JDBC"/>
+            <Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!-- kept in the memory of the websocket session only, never serialized -->
+        <Class name="org.tbk.nostr.relay.nip42.impl.SimpleNostrAuthenticationToken"/>
+        <Field name="principal"/>
+        <Or>
+            <Bug pattern="SE_BAD_FIELD"/>
+            <Bug pattern="SE_BAD_FIELD_STORE"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!-- values are only parsed to validate them -->
+        <Or>
+            <Class name="org.tbk.nostr.example.agentic.NostrAgenticExampleApplicationProperties$ClientProperties"/>
+            <Class name="org.tbk.nostr.example.client.NostrClientExampleApplicationProperties"/>
+            <Class name="org.tbk.nostr.relay.config.nip11.Nip11Properties$RelayInfoProperties"/>
+        </Or>
+        <Method name="validate"/>
+        <Bug pattern="DLS_DEAD_LOCAL_STORE"/>
+    </Match>
+
+    <Match>
+        <!-- jitter of reconnect delays, not a secret -->
+        <Or>
+            <Class name="org.tbk.nostr.client.Backoff"/>
+            <Class name="org.tbk.nostr.client.ReconnectOnClose"/>
+        </Or>
+        <Bug pattern="PREDICTABLE_RANDOM"/>
+    </Match>
+
+    <Match>
+        <!--
+            the document is JSON from the configuration, and NIP-11 requires relays to accept CORS requests; the
+            header is only checked for presence
+        -->
+        <Class name="org.tbk.nostr.relay.nip11.RelayInfoWriterFilter"/>
+        <Or>
+            <Bug pattern="XSS_SERVLET"/>
+            <Bug pattern="PERMISSIVE_CORS"/>
+            <Bug pattern="SERVLET_HEADER"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!-- the query string is only compared -->
+        <Class name="org.tbk.nostr.relay.utils.MoreHttpRequests"/>
+        <Method name="requestUriMatches"/>
+        <Bug pattern="SERVLET_QUERY_STRING"/>
+    </Match>
+
+    <Match>
+        <!-- null is a documented result: 'no key' differs from an empty one -->
+        <Class name="org.tbk.nostr.store.codec.EventCodec"/>
+        <Method name="dKey"/>
+        <Bug pattern="PZLA_PREFER_ZERO_LENGTH_ARRAYS"/>
+    </Match>
+
+    <Match>
+        <!-- null is a documented result: the value is not valid hex -->
+        <Class name="org.tbk.nostr.store.codec.Hex"/>
+        <Method name="decodeOrNull"/>
+        <Bug pattern="PZLA_PREFER_ZERO_LENGTH_ARRAYS"/>
+    </Match>
+
+    <Match>
+        <!-- NIP-44 specifies ChaCha20 with a separate MAC, which 'Nip44' verifies before decrypting -->
+        <Class name="org.tbk.nostr.nip44.ChaCha20"/>
+        <Method name="chacha20"/>
+        <Bug pattern="CIPHER_INTEGRITY"/>
+    </Match>
+
+    <Match>
+        <!-- protobuf messages are immutable -->
+        <Class name="org.tbk.nostr.nips.Nip70"/>
+        <Method name="protectedTag"/>
+        <Bug pattern="MS_EXPOSE_REP"/>
+    </Match>
+
+    <Match>
+        <!-- the task runs again whether it has been woken or the interval has passed -->
+        <Class name="org.tbk.nostr.store.internal.BackgroundWorker"/>
+        <Method name="run"/>
+        <Bug pattern="RV_RETURN_VALUE_IGNORED"/>
+    </Match>
+
+    <Match>
+        <!-- called once per store, and 'SecureRandom' is not predictable if used once -->
+        <Class name="org.tbk.nostr.store.postgres.PostgresEventStores"/>
+        <Method name="newInstanceId"/>
+        <Bug pattern="DMI_RANDOM_USED_ONLY_ONCE"/>
+    </Match>
+
+    <Match>
+        <!-- the callback is private and only stored, not called -->
+        <Class name="org.tbk.nostr.client.SimpleNostrClientService"/>
+        <Method name="&lt;init&gt;"/>
+        <Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR"/>
+    </Match>
+
 </FindBugsFilter>
