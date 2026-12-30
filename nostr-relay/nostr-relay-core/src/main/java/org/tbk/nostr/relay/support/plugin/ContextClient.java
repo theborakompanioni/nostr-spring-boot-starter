@@ -25,6 +25,11 @@ record ContextClient(NostrRequestContext context) implements Client {
     }
 
     @Override
+    public boolean isTrusted() {
+        return Boolean.TRUE.equals(context.getSession().getAttributes().get(TrustedPort.SESSION_ATTRIBUTE));
+    }
+
+    @Override
     public Set<XonlyPublicKey> authenticatedKeys() {
         return context.getAuthentications().stream()
                 .map(Principal::getName)

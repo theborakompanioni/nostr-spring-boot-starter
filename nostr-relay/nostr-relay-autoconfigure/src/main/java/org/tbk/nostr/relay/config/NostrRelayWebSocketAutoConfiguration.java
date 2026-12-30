@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistration;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 import org.springframework.web.socket.handler.LoggingWebSocketHandlerDecorator;
 import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
@@ -31,9 +32,13 @@ public class NostrRelayWebSocketAutoConfiguration implements WebSocketConfigurer
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(new LoggingWebSocketHandlerDecorator(nostrWebSocketHandlerDispatcher), relayProperties.getWebsocketPath())
+        WebSocketHandlerRegistration registration = registry
+                .addHandler(new LoggingWebSocketHandlerDecorator(nostrWebSocketHandlerDispatcher), relayProperties.getWebsocketPath())
                 .addInterceptors(new HttpSessionHandshakeInterceptor(), new ClientAddressInterceptor())
                 .setAllowedOrigins("*");
+        if (relayProperties.getTrustedPort() != null) {
+            registration.addInterceptors(new TrustedPortInterceptor(relayProperties.getTrustedPort()));
+        }
     }
 
     @Bean

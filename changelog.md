@@ -173,6 +173,8 @@ API:
   decide which events are published and which messages are handled, handle commands, read stored events, and add to the
   relay information document (see `nostr-relay-plugins/readme.md`)
 - plugin-pubkey-access: advertises `limitation.restricted_writes` (NIP-11) in `restricted` mode
+- relay: `org.tbk.nostr.relay.trusted-port` opens a port on 127.0.0.1 for tools of the operator: plugins can tell its
+  clients apart (`Client#isTrusted`)
 - relay: `Refusals` refuses a request with the response its type requires, `InterceptorOrder` names the order of the
   interceptors, `AccessControlExemption` beans name events that must pass whatever the status of their author
 - nostr-store: `EventStore#isVanished` tells whether an author has vanished

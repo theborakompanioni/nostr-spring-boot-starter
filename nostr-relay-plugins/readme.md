@@ -82,6 +82,12 @@ Flyway history `nostr_relay_plugin_<name>_schema_history`.
 - no references to tables of the store, of other plugins or of the application
 - read tables on startup: a missing one fails there, not on the first event
 
+### Trusted clients
+
+`Client#isTrusted()` is true for a tool of the operator: it connected from this machine to the trusted port
+(`org.tbk.nostr.relay.trusted-port`, on `127.0.0.1`, off unless set). It says nothing about who the client is. Forwarded
+headers cannot make a client trusted.
+
 ### Client address behind a proxy
 
 `Client#address()` is the address of the connection, i.e. the one of the proxy. To get the one of the client

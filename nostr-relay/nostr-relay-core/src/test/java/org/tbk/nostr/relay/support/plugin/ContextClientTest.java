@@ -51,4 +51,17 @@ class ContextClientTest {
         assertThat(new ContextClient(new PluginTestContext().address(address).context).address(), is(Optional.of(address.getAddress())));
         assertThat(new ContextClient(new PluginTestContext().context).address(), is(Optional.empty()));
     }
+
+    @Test
+    void itShouldTrustSessionsOfTheTrustedPort() {
+        PluginTestContext client = new PluginTestContext();
+        when(client.session.getAttributes()).thenReturn(Map.of(TrustedPort.SESSION_ATTRIBUTE, true));
+
+        assertThat(new ContextClient(client.context).isTrusted(), is(true));
+    }
+
+    @Test
+    void itShouldNotTrustOtherSessions() {
+        assertThat(new ContextClient(new PluginTestContext().context).isTrusted(), is(false));
+    }
 }
