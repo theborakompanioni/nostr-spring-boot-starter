@@ -25,7 +25,7 @@ buildscript {
 plugins {
     id 'idea'
     id 'nebula.release' version '21.2.0'
-    id 'nebula.lint' version '21.4.2'
+    id 'nebula.lint' version '21.4.3'
     id 'com.netflix.nebula.facet' version '13.1.2'
     id 'com.netflix.nebula.project' version '13.1.2'
     id 'org.jreleaser' version '1.27.0' apply false
@@ -81,7 +81,7 @@ allprojects {
             // fail eagerly on version conflict (includes transitive dependencies)
             // e.g. multiple different versions of the same dependency (group and name are equal)
             failOnVersionConflict()
-            force 'com.google.errorprone:error_prone_annotations:2.53.0'
+            force 'com.google.errorprone:error_prone_annotations:2.54.0'
             force 'io.swagger.core.v3:swagger-annotations-jakarta:2.2.56'
             force "org.springdoc:springdoc-openapi-starter-webmvc-api:${rootProject.ext.springdocOpenApiVersion}"
         }
