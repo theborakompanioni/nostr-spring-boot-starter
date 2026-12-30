@@ -32,6 +32,10 @@ e.g. to publish to your local maven repository:
 ```
 
 
+### Maven Central
+See [deploy.md](deploy.md).
+
+
 ## Resources
 - Signing Plugin: https://docs.gradle.org/current/userguide/signing_plugin.html#signing_plugin
 - Nebula Publishing Plugin: https://github.com/nebula-plugins/nebula-publishing-plugin
