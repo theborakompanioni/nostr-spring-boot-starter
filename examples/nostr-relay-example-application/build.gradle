@@ -6,6 +6,7 @@ dependencies {
     implementation project(':nostr-relay:nostr-relay-starter')
     implementation project(':nostr-store:nostr-store-starter')
     implementation project(':nostr-relay-plugins:nostr-relay-plugin-pubkey-access')
+    implementation project(':nostr-relay-plugins:nostr-relay-plugin-rate-limit')
 
     implementation "fr.acinq.bitcoin:bitcoin-kmp-jvm:${rootProject.ext.acinqBitcoinKmpVersion}"
     implementation "fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:${rootProject.ext.acinqSecp256k1KmpVersion}"
