@@ -4,11 +4,17 @@ package org.tbk.nostr.base;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
 
+import java.io.Serial;
+import java.io.Serializable;
+
 import static java.util.Objects.requireNonNull;
 
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @ToString(onlyExplicitlyIncluded = true)
-public final class SubscriptionId {
+public final class SubscriptionId implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     public static SubscriptionId of(String id) {
         return new SubscriptionId(id);

@@ -296,6 +296,7 @@ API:
   other messages
 - client: stopping no longer waits for a pending connect (up to `connectTimeout`), on start or reconnect (except for
   resolving the host name of the relay)
+- client: `SubscriptionClosedException` can be serialized
 
 ### Changed
 - nostr-core: `MoreEvents#verifySignature` rejects an invalid public key with `Invalid signature.` (or `Invalid id.`),
