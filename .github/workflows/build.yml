@@ -5,6 +5,8 @@ on:
     branches:
       - master
       - devel
+  # release tags are built by calling this workflow from deploy.yml
+  workflow_call:
 
 permissions:
   contents: read
@@ -18,6 +20,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
+    env:
+      # on release tags, use the tag as version (release tags have no "v" prefix, see deploy.md).
+      # must be passed to every gradle invocation, otherwise jars are rebuilt with a development version.
+      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
     steps:
       - name: Checkout Code
@@ -39,16 +46,16 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/devel' }}
 
       - name: Lint Gradle File
-        run: ./gradlew autoLintGradle --no-parallel
+        run: ./gradlew autoLintGradle --no-parallel ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Build project
-        run: ./gradlew build javadoc -PjavadocEnabled -x test
+        run: ./gradlew build javadoc -PjavadocEnabled -x test ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Unit Test
-        run: ./gradlew test
+        run: ./gradlew test ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Integration Test
-        run: ./gradlew integrationTest
+        run: ./gradlew integrationTest ${RELEASE_VERSION:+"-Prelease.version=$RELEASE_VERSION"}
 
       - name: Upload Reports
         uses: actions/upload-artifact@v7
