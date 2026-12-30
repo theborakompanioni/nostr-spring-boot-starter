@@ -23,6 +23,9 @@ public class RateLimitPolicy implements MessagePolicy {
     private static final Decision TOO_MANY_EVENTS = Decision.rateLimited("too many events, slow down.");
     private static final Decision TOO_MANY_REQUESTS = Decision.rateLimited("too many requests, slow down.");
 
+    // not the key of an address
+    private static final String NO_ADDRESS = "none";
+
     private final RateLimiter eventsPerIp;
     private final RateLimiter requestsPerIp;
     @Nullable
@@ -74,10 +77,10 @@ public class RateLimitPolicy implements MessagePolicy {
         Optional<InetAddress> address = client.address();
         if (address.isEmpty()) {
             if (noAddressWarned.compareAndSet(false, true)) {
-                log.warn("Clients without an address are not limited per IP. Behind a proxy, check the forwarded headers: "
+                log.warn("Clients without an address share one limit. Behind a proxy, check the forwarded headers: "
                         + "the address must be a plain IP.");
             }
-            return true;
+            return limiter.tryAcquire(NO_ADDRESS);
         }
         if (limiter.tryAcquire(IpKeys.keyOf(address.get()))) {
             return true;

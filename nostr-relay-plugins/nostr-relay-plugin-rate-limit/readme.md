@@ -38,8 +38,8 @@ none: it needs both). Values below 1 fail startup.
 
 - Behind a proxy, set up forwarded headers (see [Client address behind a proxy](../readme.md#client-address-behind-a-proxy)).
   Otherwise all clients share the limit of the proxy.
-- The forwarded address must be a plain IP. If it cannot be read (e.g. `unknown`), the client is not limited per IP, and
-  a warning is logged once.
+- The forwarded address must be a plain IP, without a port. All clients whose address cannot be read (e.g. `unknown`)
+  share one limit, and a warning is logged once.
 - All users of an onion service (e.g. with `tor-spring-boot-starter`, which publishes `server.port`) arrive as localhost
   and share one limit. Raise the limits for a busy one; this raises them for every other IP, too. Limiting who may publish
   (pubkey access) with login required, and `events-per-pubkey`, tells users apart.

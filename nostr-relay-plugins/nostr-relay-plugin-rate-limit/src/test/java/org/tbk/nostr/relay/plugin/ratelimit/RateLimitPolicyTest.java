@@ -227,14 +227,16 @@ class RateLimitPolicyTest {
     }
 
     @Test
-    void itShouldOnlyCountPubkeysWithoutAnAddress() {
-        IntStream.range(0, 10).forEach(i -> assertThat(policy.check(event(null)), is(ACCEPTED)));
-        IntStream.range(0, 10).forEach(i -> assertThat(policy.check(request(MessageType.REQ, null)), is(ACCEPTED)));
+    void itShouldShareOneLimitWithoutAnAddress() {
+        assertThat(policy.check(event(null, key())), is(ACCEPTED));
+        assertThat(policy.check(event(null, key())), is(ACCEPTED));
+        assertThat(policy.check(event(null, key())), is(TOO_MANY_EVENTS));
+        assertThat(policy.check(event(ip(1))), is(ACCEPTED));
 
-        XonlyPublicKey pubkey = key();
-        assertThat(policy.check(event(null, pubkey)), is(ACCEPTED));
-        assertThat(policy.check(event(null, pubkey)), is(ACCEPTED));
-        assertThat(policy.check(event(null, pubkey)), is(TOO_MANY_EVENTS));
+        assertThat(policy.check(request(MessageType.REQ, null)), is(ACCEPTED));
+        assertThat(policy.check(request(MessageType.REQ, null)), is(ACCEPTED));
+        assertThat(policy.check(request(MessageType.REQ, null)), is(TOO_MANY_REQUESTS));
+        assertThat(policy.check(request(MessageType.REQ, ip(1))), is(ACCEPTED));
     }
 
     @ParameterizedTest
