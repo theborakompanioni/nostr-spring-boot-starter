@@ -17,6 +17,33 @@
                 can be removed when #600 is merged: https://github.com/spotbugs/spotbugs/pull/1575/files
              -->
             <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <!-- disable some known risks or minor warnings in example apps -->
+        <Package name="~org\.tbk\..*\.example\.?.*"/>
+        <Or>
+            <!-- disable 'Persistent objects should never be returned by APIs.' warning in example apps -->
+            <Bug pattern="ENTITY_LEAK"/>
+            <!-- disable 'Spring CSRF protection disabled' warning in example apps -->
+            <Bug pattern="SPRING_CSRF_PROTECTION_DISABLED"/>
+        </Or>
+    </Match>
+
+    <Match>
+        <Or>
+            <!-- all classes named '*Api' or '*Ctrl' are known to be Spring endpoints and should not be reported -->
+            <Class name="~.*Api"/>
+            <Class name="~.*Ctrl"/>
+        </Or>
+        <Bug pattern="SPRING_ENDPOINT"/>
+    </Match>
+
+    <!-- exceptions of this project -->
+
+    <Match>
+        <Or>
             <!--
                 'Exceptions in constructors can leave objects partially initialized (Finalizer attacks)':
                 finalization is deprecated for removal (JEP 421) and constructors validating their arguments
@@ -39,77 +66,6 @@
                 '%replace(%msg){...}').
             -->
             <Bug pattern="CRLF_INJECTION_LOGS"/>
-        </Or>
-    </Match>
-    <Match>
-        <!-- disable some known risks or minor warnings in example apps -->
-        <Package name="~org\.tbk\..*\.example\.?.*" />
-        <Or>
-            <!-- disable 'Persistent objects should never be returned by APIs.' warning in example apps -->
-            <Bug pattern="ENTITY_LEAK"/>
-            <!-- disable 'Spring CSRF protection disabled' warning in example apps -->
-            <Bug pattern="SPRING_CSRF_PROTECTION_DISABLED"/>
-        </Or>
-    </Match>
-
-    <Match>
-        <!-- prevents jMolecules class name pattern errors, e.g. 'The class name$jMolecules$oTL6KGeP doesn't start with an upper case letter' -->
-        <Class name="~.*\$jMolecules\$.*"/>
-        <Bug pattern="NM_CLASS_NAMING_CONVENTION"/>
-    </Match>
-
-    <Match>
-        <!-- prevents protobuf false positives, e.g. 'Useless control flow' in generated builder classes -->
-        <Class name="~.*\$Builder"/>
-        <Method name="maybeForceBuilderInitialization"/>
-        <Bug pattern="UCF_USELESS_CONTROL_FLOW"/>
-    </Match>
-
-    <Match>
-        <!-- prevents false positives in flyway migration scripts -->
-        <Class name="~.*V\d+__.*"/>
-        <Method name="migrate"/>
-        <Or>
-            <!-- e.g. 'A prepared statement is generated from a nonconstant String in [..].V1__init.migrate(Context) -->
-            <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
-            <!-- e.g. 'prepareStatement(Ljava/lang/String;)Ljava/sql/PreparedStatement; can be vulnerable to SQL injection (with JDBC) -->
-            <Bug pattern="SQL_INJECTION_JDBC"/>
-        </Or>
-    </Match>
-
-    <Match>
-        <!--
-            prevents false positives in spring boot:
-            HealthContributorAutoConfigs cannot be an inner static class - would not be picked up by spring correctly
-        -->
-        <Class name="~.*HealthContributorAutoConfiguration"/>
-        <Bug pattern="SIC_INNER_SHOULD_BE_STATIC"/>
-    </Match>
-
-    <Match>
-        <Or>
-            <!-- all classes named '*Api' or '*Ctrl' are known to be Spring endpoints and should not be reported -->
-            <Class name="~.*Api"/>
-            <Class name="~.*Ctrl"/>
-        </Or>
-        <Bug pattern="SPRING_ENDPOINT"/>
-    </Match>
-
-    <Match>
-        <!-- prevents false positives in constructors of domain classes extending org.springframework.data.domain.AbstractAggregateRoot -->
-        <Method name="&lt;init&gt;"/>
-        <Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/>
-    </Match>
-
-    <Match>
-        <!--
-            DDL statements cannot be parameterized: index names are validated against a strict identifier pattern,
-            and index definitions are constants of the migration classes.
-        -->
-        <Class name="org.tbk.nostr.example.relay.db.migration.postgres.ConcurrentIndexes"/>
-        <Or>
-            <Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/>
-            <Bug pattern="SQL_INJECTION_JDBC"/>
         </Or>
     </Match>
 
@@ -353,5 +309,4 @@
         <Method name="&lt;init&gt;"/>
         <Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR"/>
     </Match>
-
 </FindBugsFilter>
