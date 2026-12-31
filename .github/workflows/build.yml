@@ -65,7 +65,7 @@ jobs:
         with:
           name: reports
           path: |
-            build/reports/
-            **/build/reports/
-            **/build/test-results/
+            ./**/build/reports/
+            ./**/build/test-results/
           retention-days: 7
+          if-no-files-found: ignore
