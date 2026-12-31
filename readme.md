@@ -1,6 +1,6 @@
 [![Build](https://github.com/theborakompanioni/nostr-spring-boot-starter/actions/workflows/build.yml/badge.svg)](https://github.com/theborakompanioni/nostr-spring-boot-starter/actions/workflows/build.yml)
 [![GitHub Release](https://img.shields.io/github/release/theborakompanioni/nostr-spring-boot-starter.svg?maxAge=3600)](https://github.com/theborakompanioni/nostr-spring-boot-starter/releases/latest)
-[![Maven Central](https://img.shields.io/maven-central/v/io.github.theborakompanioni/nostr-proto.svg?maxAge=3600)](https://search.maven.org/#search|g%3A%22io.github.theborakompanioni%22)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.theborakompanioni/nostr-relay-starter.svg?maxAge=3600)](https://central.sonatype.com/artifact/io.github.theborakompanioni/nostr-relay-starter)
 [![License](https://img.shields.io/github/license/theborakompanioni/nostr-spring-boot-starter.svg?maxAge=2592000)](https://github.com/theborakompanioni/nostr-spring-boot-starter/blob/master/LICENSE)
 
 
@@ -114,7 +114,14 @@ repositories {
 ```
 
 ```groovy
-implementation "io.github.theborakompanioni:nostr-proto:${nostrSpringBootStarterVersion}"
+// publish and fetch events (`NostrTemplate`)
+implementation "io.github.theborakompanioni:nostr-starter:${nostrSpringBootStarterVersion}"
+
+// run a relay
+implementation "io.github.theborakompanioni:nostr-relay-starter:${nostrSpringBootStarterVersion}"
+
+// store events (sqlite or postgres)
+implementation "io.github.theborakompanioni:nostr-store-starter:${nostrSpringBootStarterVersion}"
 ```
 
 
