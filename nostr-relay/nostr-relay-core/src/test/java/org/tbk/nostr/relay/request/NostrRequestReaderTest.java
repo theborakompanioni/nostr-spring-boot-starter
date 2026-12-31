@@ -330,6 +330,45 @@ class NostrRequestReaderTest {
         }
     }
 
+    // the reason does not matter: an event with such an id cannot be answered with an OK
+    @ParameterizedTest
+    @ValueSource(strings = {"EVENT", "AUTH"})
+    void itShouldRejectUnreadableEventsWithNonCanonicalId(String type) {
+        for (String id : java.util.List.of("", "xyz", "AB".repeat(32), "ab".repeat(31))) {
+            InvalidRequestException e = invalid("[\"%s\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(type, id));
+            assertThat(id, e.getEventId().isPresent(), is(false));
+            assertThat(id, e.getType().orElseThrow(), is(type));
+            assertThat(id, e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+        }
+    }
+
+    // answered with a NOTICE that gives the reason of JsonReader
+    @ParameterizedTest
+    @ValueSource(strings = {"EVENT", "AUTH"})
+    void itShouldRejectEventsWithoutId(String type) {
+        for (String message : java.util.List.of("[\"%s\"]", "[\"%s\",1]", "[\"%s\",{}]", "[\"%s\",{\"id\":1}]", "[\"%s\",{\"id\":null}]")) {
+            assertThrows(InvalidMessageException.class, () -> sut.read(message.formatted(type)), message);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[\"EVENT\",%s]", " [ \"EVENT\" , %s ] ", "[\"\\u0045VENT\",%s]"})
+    void itShouldExposeEventIdRegardlessOfNotation(String message) {
+        for (String event : java.util.List.of("{\"id\":\"%s\",\"kind\":\"invalid\"}", "{\"id\":\"%s\",\"kind\":1,\"kind\":1}")) {
+            InvalidRequestException e = invalid(message.formatted(event.formatted(HEX0)));
+            assertThat(e.getEventId().orElseThrow(), is(HEX0));
+            assertThat(e.getType().orElseThrow(), is("EVENT"));
+        }
+    }
+
+    @Test
+    void itShouldExposeEventIdOfEventsWithTrailingContent() {
+        InvalidRequestException e = invalid(("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,"
+                                             + "\"tags\":[],\"content\":\"\",\"sig\":\"%s%s\"}] x").formatted(HEX0, HEX1, HEX0, HEX0));
+        assertThat(e.getEventId().orElseThrow(), is(HEX0));
+        assertThat(e.getMessage(), startsWith("invalid: "));
+    }
+
     // the type is read like any other JSON string: escapes must not bypass the filter semantics
     @Test
     void itShouldReadEscapedMessageTypes() {

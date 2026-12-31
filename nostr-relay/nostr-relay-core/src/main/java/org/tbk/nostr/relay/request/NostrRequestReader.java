@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -55,12 +56,15 @@ import java.util.regex.Pattern;
  */
 public class NostrRequestReader {
     private static final Pattern HEX_64_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    // the type of messages read by JsonReader only (types written differently, e.g. escaped, are found by parsing the message)
+    private static final Pattern EVENT_MESSAGE_PATTERN = Pattern.compile("^[ \\t\\r\\n]*\\[[ \\t\\r\\n]*\"(EVENT|AUTH)\"");
     private static final Pattern TAG_FILTER_KEY_PATTERN = Pattern.compile("^#[a-zA-Z]$");
 
     /**
      * The maximum length of subscription ids (NIP-01: "an arbitrary, non-empty string of max length 64 chars").
      */
     public static final int MAX_SUBSCRIPTION_ID_LENGTH = 64;
+    private static final int EVENT_ID_BYTES = 32;
     private static final int MAX_KIND = 65_535;
 
     private static final Set<String> NULLABLE_FILTER_KEYS = Set.of("since", "until", "limit");
@@ -100,6 +104,11 @@ public class NostrRequestReader {
     }
 
     public Request read(String message) {
+        Matcher eventMessage = EVENT_MESSAGE_PATTERN.matcher(message);
+        if (eventMessage.lookingAt()) {
+            return readEvent(eventMessage.group(1), message);
+        }
+
         Object value;
         try {
             value = json.anyFrom(message);
@@ -116,7 +125,7 @@ public class NostrRequestReader {
         return switch (type) {
             case "REQ", "COUNT" -> readFilters(type, values);
             case "CLOSE" -> readClose(values);
-            case "EVENT", "AUTH" -> readEvent(type, values, message);
+            case "EVENT", "AUTH" -> readEvent(type, message);
             default -> JsonReader.fromJson(message, Request.newBuilder());
         };
     }
@@ -206,28 +215,35 @@ public class NostrRequestReader {
         return new InvalidRequestException("invalid: " + e.getMessage(), type, subscriptionId, eventId, e);
     }
 
-    // TODO: get the id of unreadable events from InvalidMessageException#getEventId (no second parse)
-    private static Request readEvent(String type, List<?> values, String message) {
-        String eventId = values.size() > 1 && values.get(1) instanceof Map<?, ?> event
-                         && event.get("id") instanceof String id ? id : null;
-        if (eventId != null && !HEX_64_PATTERN.matcher(eventId).matches()) {
-            throw nonCanonicalEventId(type);
-        }
+    private static Request readEvent(String type, String message) {
         Request request;
         try {
             request = JsonReader.fromJson(message, Request.newBuilder());
-        } catch (RuntimeException e) {
-            if (eventId != null) {
-                // NIP-01 and NIP-42: an OK is possible, as the id can be sent back
-                String reason = e instanceof InvalidMessageException ? e.getMessage() : "Cannot read event.";
-                throw new InvalidRequestException("invalid: " + reason, type, null, eventId, e);
-            }
-            throw e;
+        } catch (InvalidMessageException e) {
+            throw unreadableEvent(type, e, message);
         }
-        if (eventId == null) {
+        // JsonReader accepts lowercase hex only, but of any length
+        ByteString eventId = (request.hasAuth() ? request.getAuth().getEvent() : request.getEvent().getEvent()).getId();
+        if (eventId.size() != EVENT_ID_BYTES) {
             throw nonCanonicalEventId(type);
         }
         return request;
+    }
+
+    private static RuntimeException unreadableEvent(String type, InvalidMessageException e, String message) {
+        String eventId = e.getEventId().orElse(null);
+        if (eventId != null) {
+            // NIP-01 and NIP-42: an OK is possible, as the id can be sent back
+            return new InvalidRequestException("invalid: " + e.getMessage(), type, null, eventId, e);
+        }
+        if (e.getType().isEmpty()) {
+            // not parsed at all, e.g. malformed JSON or duplicate keys
+            return withRespondableContext(e, message);
+        }
+        // parsed again to tell ids that must not be sent back from missing ones
+        boolean hasStringId = json.anyFrom(message) instanceof List<?> values && values.size() > 1
+                              && values.get(1) instanceof Map<?, ?> event && event.get("id") instanceof String;
+        return hasStringId ? nonCanonicalEventId(type) : e;
     }
 
     // without the id, as it must not be sent back
