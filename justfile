@@ -55,12 +55,12 @@ test-integration *args='':
 # run integration tests  (with `--rerun-tasks`)
 [group("development")]
 test-integration-force *args='':
-    @just test-e2e --rerun-tasks {{args}}
+    @just test-integration --rerun-tasks {{args}}
 
 # run end-to-end tests
 [group("development")]
 test-e2e *args='':
-    @./gradlew e2eTest --no-parallel
+    @./gradlew e2eTest --no-parallel {{args}}
 
 # run end-to-end tests (with `--rerun-tasks`)
 [group("development")]
