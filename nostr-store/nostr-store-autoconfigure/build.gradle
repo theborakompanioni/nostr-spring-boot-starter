@@ -35,5 +35,5 @@ dependencies {
 
 configurations.matching { it.name.startsWith('integTest') }.configureEach {
     // testcontainers and kotlin-stdlib (via nostr-core) ask for different versions
-    resolutionStrategy.force 'org.jetbrains:annotations:17.0.0'
+    resolutionStrategy.force 'org.jetbrains:annotations:26.1.0'
 }
