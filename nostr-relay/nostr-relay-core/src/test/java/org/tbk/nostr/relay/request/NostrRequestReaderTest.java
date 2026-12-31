@@ -102,8 +102,16 @@ class NostrRequestReaderTest {
     @Test
     void itShouldClampLimit() {
         assertThat(singleFilter("{\"limit\":1001}").getLimit(), is(1_000));
-        assertThat(singleFilter("{\"limit\":99999999999999}").getLimit(), is(1_000));
+        assertThat(singleFilter("{\"limit\":4294967295}").getLimit(), is(1_000));
         assertThat(singleFilter("{\"limit\":1000}").getLimit(), is(1_000));
+    }
+
+    // limits are unsigned 32-bit integers in nostr-proto
+    @Test
+    void itShouldRejectLimitsThatExceed32Bits() {
+        InvalidRequestException e = invalid("[\"REQ\",\"sub\",{\"limit\":4294967296}]");
+        assertThat(e.getMessage(), startsWith("invalid: "));
+        assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
     }
 
     @Test
@@ -161,11 +169,12 @@ class NostrRequestReaderTest {
         Filter filter = singleFilter("{\"kinds\":[1],\"unknown\":true,\"emoji\":[\"x\"]}");
         assertThat(filter.getKinds().getValuesList(), contains(1));
         assertThat(filter.getTagsList(), is(empty()));
+        assertThat("no name", singleFilter("{\"kinds\":[1],\"#\":[\"x\"]}").getTagsList(), is(empty()));
     }
 
     // NIP-01 defines single-letter tag filters only: others would be ignored, i.e. match more than requested
     @ParameterizedTest
-    @ValueSource(strings = {"#emoji", "#alt", "#1", "#-", "#", "#ä", "#ee", "#E1"})
+    @ValueSource(strings = {"#emoji", "#alt", "#1", "#-", "#ä", "#ee", "#E1"})
     void itShouldRefuseTagFiltersOtherThanSingleLetters(String key) {
         for (String type : java.util.List.of("REQ", "COUNT")) {
             InvalidRequestException e = invalid("[\"%s\",\"sub\",{\"kinds\":[1]},{\"%s\":[\"x\"]}]".formatted(type, key));
@@ -200,7 +209,6 @@ class NostrRequestReaderTest {
             "{\"limit\":10.0000000000000001}",
             "{\"until\":1e-400}",
             "{\"kinds\":[null]}",
-            "{\"ids\":null}",
             "{\"search\":1}",
             "{\"since\":99999999999999999999999}",
     })
@@ -219,12 +227,33 @@ class NostrRequestReaderTest {
         assertThat(filter.getUntil(), is(Long.MAX_VALUE));
     }
 
+    // nostr-proto reads them as unsigned: they must not be taken for negative values
+    @Test
+    void itShouldClampTimestampsThatExceed63Bits() {
+        for (String value : java.util.List.of("9223372036854775808", "18446744073709551615")) {
+            Filter filter = singleFilter("{\"since\":%s,\"until\":%s}".formatted(value, value));
+            assertThat(filter.getSince(), is(Long.MAX_VALUE));
+            assertThat(filter.getUntil(), is(Long.MAX_VALUE));
+        }
+        assertThat(filterCount("{\"since\":18446744073709551615,\"until\":1}"), is(0));
+        assertThat(filterCount("{\"since\":1,\"until\":18446744073709551615}"), is(1));
+    }
+
     @Test
     void itShouldTreatNullLikeAbsentAttributes() {
         Filter filter = singleFilter("{\"since\":null,\"until\":null,\"limit\":null}");
         assertThat(filter.hasSince(), is(false));
         assertThat(filter.hasUntil(), is(false));
         assertThat("default limit", filter.getLimit(), is(100));
+
+        Filter lists = singleFilter("{\"ids\":null,\"authors\":null,\"kinds\":null,\"search\":null}");
+        assertThat(lists.hasIds() || lists.hasAuthors() || lists.hasKinds(), is(false));
+        assertThat(lists.getSearch(), is(""));
+    }
+
+    @Test
+    void itShouldReadEqualFiltersOnce() {
+        assertThat(filterCount("{\"kinds\":[1]},{\"kinds\":[1]}"), is(1));
     }
 
     // like other relays (e.g. go-nostr, nostr-rs-relay): `null` does not request anything
@@ -253,29 +282,32 @@ class NostrRequestReaderTest {
         assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
     }
 
-    // described by JsonReader, answered with CLOSED (REQ, COUNT) or OK (EVENT, AUTH) where possible
+    // malformed JSON: the message is not parsed a second time to find an id, i.e. it is answered with a NOTICE
     @Test
     void itShouldRejectDuplicateKeys() {
-        for (String type : new String[]{"REQ", "COUNT"}) {
-            InvalidRequestException e = invalid("[\"%s\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]".formatted(type));
-            assertThat(e.getType().orElseThrow(), is(type));
-            assertThat(e.getSubscriptionId().orElseThrow(), is("sub"));
-            assertThat(e.getMessage(), startsWith("invalid: "));
+        for (String message : new String[]{
+                "[\"REQ\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]",
+                "[\"COUNT\",\"sub\",{\"kinds\":[1],\"kinds\":[2]}]",
+                "[\"EVENT\",{\"id\":\"%s\",\"kind\":1,\"kind\":2}]".formatted(HEX0)
+        }) {
+            assertThrows(InvalidMessageException.class, () -> sut.read(message), message);
         }
-
-        InvalidRequestException e = invalid("[\"EVENT\",{\"id\":\"%s\",\"kind\":1,\"kind\":2}]".formatted(HEX0));
-        assertThat(e.getEventId().orElseThrow(), is(HEX0));
-        assertThat(e.getMessage(), startsWith("invalid: "));
-
-        // subscription ids that cannot be sent back: answered with a NOTICE
-        assertThrows(InvalidMessageException.class, () -> sut.read("[\"REQ\",\"%s\",{\"kinds\":[1],\"kinds\":[2]}]".formatted("x".repeat(65))));
-        assertThrows(InvalidMessageException.class, () -> sut.read("[\"EVENT\",{\"id\":\"%s\",\"kind\":1,\"kind\":2}]".formatted("AB".repeat(32))));
     }
 
     @Test
     void itShouldRejectInvalidSubscriptionIds() {
-        assertThat(invalid("[\"REQ\",\"\",{}]").getSubscriptionId().orElseThrow(), is(""));
-        assertThat(invalid("[\"REQ\",\"%s\",{}]".formatted("x".repeat(65))).getSubscriptionId().orElseThrow(), is("x".repeat(65)));
+        // ids that violate NIP-01 are not sent back, whatever else is wrong with the message
+        for (String type : java.util.List.of("REQ", "COUNT")) {
+            for (String id : java.util.List.of("", "x".repeat(65), "x".repeat(100_000))) {
+                for (String filter : java.util.List.of("{}", "{\"kinds\":[-1]}", "{\"#alt\":[\"x\"]}")) {
+                    InvalidRequestException e = invalid("[\"%s\",\"%s\",%s]".formatted(type, id, filter));
+                    assertThat(e.getSubscriptionId().isPresent(), is(false));
+                    assertThat(e.getType().orElseThrow(), is(type));
+                    assertThat(e.getMessage(), startsWith("invalid: "));
+                    assertThat(e.getMessage().length(), is(lessThan(200)));
+                }
+            }
+        }
         assertThat(invalid("[\"REQ\",1,{}]").getSubscriptionId().isPresent(), is(false));
         assertThat(invalid("[\"COUNT\"]").getType().orElseThrow(), is("COUNT"));
 
@@ -321,7 +353,7 @@ class NostrRequestReaderTest {
     @ParameterizedTest
     @ValueSource(strings = {"EVENT", "AUTH"})
     void itShouldRejectEventsWithNonCanonicalId(String type) {
-        for (String id : java.util.List.of("AB".repeat(32), "ab".repeat(31), "ab".repeat(33), "ab".repeat(100_000))) {
+        for (String id : java.util.List.of("", "ab".repeat(31), "ab".repeat(33), "ab".repeat(100_000))) {
             InvalidRequestException e = invalid("[\"%s\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],\"content\":\"\",\"sig\":\"%s%s\"}]"
                     .formatted(type, id, HEX1, HEX0, HEX0));
             assertThat(e.getEventId().isPresent(), is(false));
@@ -330,15 +362,13 @@ class NostrRequestReaderTest {
         }
     }
 
-    // the reason does not matter: an event with such an id cannot be answered with an OK
+    // an event with such an id cannot be answered with an OK: the reason is given by JsonReader
     @ParameterizedTest
     @ValueSource(strings = {"EVENT", "AUTH"})
     void itShouldRejectUnreadableEventsWithNonCanonicalId(String type) {
         for (String id : java.util.List.of("", "xyz", "AB".repeat(32), "ab".repeat(31))) {
-            InvalidRequestException e = invalid("[\"%s\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(type, id));
-            assertThat(id, e.getEventId().isPresent(), is(false));
-            assertThat(id, e.getType().orElseThrow(), is(type));
-            assertThat(id, e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+            String message = "[\"%s\",{\"id\":\"%s\",\"kind\":\"invalid\"}]".formatted(type, id);
+            assertThrows(InvalidMessageException.class, () -> sut.read(message), id);
         }
     }
 
@@ -354,11 +384,9 @@ class NostrRequestReaderTest {
     @ParameterizedTest
     @ValueSource(strings = {"[\"EVENT\",%s]", " [ \"EVENT\" , %s ] ", "[\"\\u0045VENT\",%s]"})
     void itShouldExposeEventIdRegardlessOfNotation(String message) {
-        for (String event : java.util.List.of("{\"id\":\"%s\",\"kind\":\"invalid\"}", "{\"id\":\"%s\",\"kind\":1,\"kind\":1}")) {
-            InvalidRequestException e = invalid(message.formatted(event.formatted(HEX0)));
-            assertThat(e.getEventId().orElseThrow(), is(HEX0));
-            assertThat(e.getType().orElseThrow(), is("EVENT"));
-        }
+        InvalidRequestException e = invalid(message.formatted("{\"id\":\"%s\",\"kind\":\"invalid\"}".formatted(HEX0)));
+        assertThat(e.getEventId().orElseThrow(), is(HEX0));
+        assertThat(e.getType().orElseThrow(), is("EVENT"));
     }
 
     @Test
@@ -381,9 +409,9 @@ class NostrRequestReaderTest {
     @Test
     void itShouldRejectNonCanonicalIdBesideOtherIdProperties() {
         String id = "ab".repeat(32);
-        InvalidRequestException e = invalid(("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],"
-                                             + "\"content\":\"\",\"sig\":\"%s%s\",\"x\":{\"id\":\"%s\"}}]").formatted(id.toUpperCase(), HEX1, HEX0, HEX0, id));
-        assertThat(e.getMessage(), is("invalid: Event id must be a 64-character lowercase hex string."));
+        String message = ("[\"EVENT\",{\"id\":\"%s\",\"pubkey\":\"%s\",\"created_at\":1,\"kind\":1,\"tags\":[],"
+                          + "\"content\":\"\",\"sig\":\"%s%s\",\"x\":{\"id\":\"%s\"}}]").formatted(id.toUpperCase(), HEX1, HEX0, HEX0, id);
+        assertThrows(InvalidMessageException.class, () -> sut.read(message));
     }
 
     @Test

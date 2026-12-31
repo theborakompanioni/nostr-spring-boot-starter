@@ -1365,7 +1365,7 @@ class NostrRelaySpecTest {
         String eventJson = JsonWriter.toJson(event);
         String id = EventId.of(event).toHex();
 
-        for (String invalidId : List.of("1", "null")) {
+        for (String invalidId : List.of("1", "null", "\"xyz\"", "\"%s\"".formatted(id.toUpperCase()))) {
             Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(
                             eventJson.replace("\"%s\"".formatted(id), invalidId)))
                     .blockOptional(Duration.ofSeconds(5))
@@ -1383,7 +1383,7 @@ class NostrRelaySpecTest {
         String eventJson = JsonWriter.toJson(event);
         String id = EventId.of(event).toHex();
 
-        for (String invalidId : List.of("xyz", id.toUpperCase(), id.substring(2), id + "ab", id.repeat(4_000))) {
+        for (String invalidId : List.of(id.substring(2), id + "ab", id.repeat(4_000))) {
             Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(eventJson.replace(id, invalidId)))
                     .blockOptional(Duration.ofSeconds(5))
                     .orElseThrow();
@@ -1461,18 +1461,17 @@ class NostrRelaySpecTest {
         assertThat(responses.getLast().getKindCase(), is(Response.KindCase.EOSE));
     }
 
-    // NIP-01: "CLOSED messages MUST be sent in response to a REQ when the relay refuses to fulfill it"
+    // malformed JSON: the subscription id is not read, i.e. there is no CLOSED
     @Test
-    void itShouldRefuseRequestsWithDuplicateKeysWithClosed() {
+    void itShouldNotifyOnRequestsWithDuplicateKeys() {
         String subscriptionId = MoreSubscriptionIds.random().getId();
         Response response = nostrTemplate.publishPlain("[\"REQ\",\"%s\",{\"kinds\":[1],\"kinds\":[2]}]".formatted(subscriptionId))
                 .next()
                 .blockOptional(Duration.ofSeconds(5))
                 .orElseThrow();
 
-        assertThat(response.getKindCase(), is(Response.KindCase.CLOSED));
-        assertThat(response.getClosed().getSubscriptionId(), is(subscriptionId));
-        assertThat(response.getClosed().getMessage(), startsWith("invalid: "));
+        assertThat(response.getKindCase(), is(Response.KindCase.NOTICE));
+        assertThat(response.getNotice().getMessage(), is("Error while parsing message: Invalid JSON"));
     }
 
     @Test

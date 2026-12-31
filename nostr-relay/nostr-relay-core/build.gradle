@@ -10,6 +10,4 @@ dependencies {
     api project(':nostr-relay-plugins:nostr-relay-plugin-api')
 
     api 'io.projectreactor:reactor-core'
-
-    implementation 'tools.jackson.jr:jackson-jr-all'
 }

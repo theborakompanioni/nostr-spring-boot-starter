@@ -218,13 +218,11 @@ class NostrRelayComplianceTest {
     @Test
     void itShouldValidateSubscriptionIds() {
         try (RawNostrClient client = connect()) {
-            String tooLong = "x".repeat(65);
-            Response response = queryExpectingClosed(client, tooLong, "{}");
-            assertThat(response.getClosed().getSubscriptionId(), is(tooLong));
-            assertThat(response.getClosed().getMessage(), startsWith("invalid: "));
-
-            Response empty = queryExpectingClosed(client, "", "{}");
-            assertThat(empty.getClosed().getMessage(), startsWith("invalid: "));
+            // such ids are not sent back, i.e. there is no CLOSED
+            for (String id : List.of("", "x".repeat(65), "x".repeat(100_000))) {
+                client.send("[\"REQ\",\"%s\",{}]".formatted(id));
+                assertThat(client.next(Response::hasNotice).getNotice().getMessage(), startsWith("invalid: "));
+            }
 
             assertThat(query(client, "x".repeat(64), "{\"limit\":0}"), is(empty()));
         }
