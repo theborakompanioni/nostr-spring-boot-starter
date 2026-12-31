@@ -206,11 +206,13 @@ public class NostrRequestReader {
         return new InvalidRequestException("invalid: " + e.getMessage(), type, subscriptionId, eventId, e);
     }
 
-    // TODO: let nostr-proto reject non-canonical ids and expose the id of unreadable events (no second parse)
+    // TODO: get the id of unreadable events from InvalidMessageException#getEventId (no second parse)
     private static Request readEvent(String type, List<?> values, String message) {
-        // the id is read from the JSON: the bytes of the event do not tell whether it was lowercase
         String eventId = values.size() > 1 && values.get(1) instanceof Map<?, ?> event
-                         && event.get("id") instanceof String id && HEX_64_PATTERN.matcher(id).matches() ? id : null;
+                         && event.get("id") instanceof String id ? id : null;
+        if (eventId != null && !HEX_64_PATTERN.matcher(eventId).matches()) {
+            throw nonCanonicalEventId(type);
+        }
         Request request;
         try {
             request = JsonReader.fromJson(message, Request.newBuilder());
@@ -223,9 +225,14 @@ public class NostrRequestReader {
             throw e;
         }
         if (eventId == null) {
-            throw new InvalidRequestException("invalid: Event id must be a 64-character lowercase hex string.", type, null);
+            throw nonCanonicalEventId(type);
         }
         return request;
+    }
+
+    // without the id, as it must not be sent back
+    private static InvalidRequestException nonCanonicalEventId(String type) {
+        return new InvalidRequestException("invalid: Event id must be a 64-character lowercase hex string.", type, null);
     }
 
     private Optional<Filter> readFilter(Map<?, ?> filter, boolean applyLimit) {

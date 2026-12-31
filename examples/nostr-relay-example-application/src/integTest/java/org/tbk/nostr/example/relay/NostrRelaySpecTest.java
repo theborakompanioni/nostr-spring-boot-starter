@@ -1365,7 +1365,7 @@ class NostrRelaySpecTest {
         String eventJson = JsonWriter.toJson(event);
         String id = EventId.of(event).toHex();
 
-        for (String invalidId : List.of("\"xyz\"", "1", "null")) {
+        for (String invalidId : List.of("1", "null")) {
             Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(
                             eventJson.replace("\"%s\"".formatted(id), invalidId)))
                     .blockOptional(Duration.ofSeconds(5))
@@ -1383,7 +1383,7 @@ class NostrRelaySpecTest {
         String eventJson = JsonWriter.toJson(event);
         String id = EventId.of(event).toHex();
 
-        for (String invalidId : List.of(id.toUpperCase(), id.substring(2), id + "ab", id.repeat(4_000))) {
+        for (String invalidId : List.of("xyz", id.toUpperCase(), id.substring(2), id + "ab", id.repeat(4_000))) {
             Response response = nostrTemplate.publishPlainMono("[\"EVENT\",%s]".formatted(eventJson.replace(id, invalidId)))
                     .blockOptional(Duration.ofSeconds(5))
                     .orElseThrow();

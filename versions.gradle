@@ -13,7 +13,7 @@ ext {
     checkstyleVersion = '14.6.0'
     spotbugsVersion = '4.10.5'
     findsecbugsPluginVersion = '1.14.0'
-    nostrProtoVersion = '0.6.0'
+    nostrProtoVersion = '0.7.0'
     springBootGradlePluginVersion = '4.2.1'
     springBootVersion = springBootGradlePluginVersion
     springShellVersion = '4.0.4'

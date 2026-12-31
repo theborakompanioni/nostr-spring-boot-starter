@@ -97,9 +97,10 @@ NIP-01 compliance (relay behaviour visible to clients):
   protected event are rejected
 
 API:
-- update nostr-proto to 0.6.0 (see its changelog): `ids`, `authors` and `kinds` of `Filter` are `IdList`/`KindList`
+- update nostr-proto to 0.7.0 (see its changelog): `ids`, `authors` and `kinds` of `Filter` are `IdList`/`KindList`
   messages (e.g. `setKinds(KindList.newBuilder().addValues(1))` instead of `addKinds(1)`), `since`, `until` and
-  `limit` have presence (e.g. `hasLimit()`), messages of unknown types are read as `UNKNOWN`
+  `limit` have presence (e.g. `hasLimit()`), messages of unknown types are read as `UNKNOWN`, hex is read only in
+  lowercase, and `protobuf-java-util` (and with it Gson) is no longer a runtime dependency
 - nostr-core: `MoreFilters#matches`: an empty `ids`, `authors` or `kinds` list matches no event (absent ones match all)
 - relay: messages of unknown types (e.g. `NEG-OPEN` of NIP-77) are passed to the `UnknownRequestHandler`, which
   answers with a `NOTICE`; events with empty tags (`[]`) or non-string tag values (e.g. `["t",1]`) are refused with
