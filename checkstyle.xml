@@ -16,7 +16,36 @@
 
     <property name="severity" value="warning"/>
 
+    <!-- suppressions match english messages -->
+    <property name="localeLanguage" value="en"/>
+    <property name="localeCountry" value="US"/>
+
     <property name="fileExtensions" value="java, properties, xml"/>
+
+    <!-- Excludes all 'module-info.java' files              -->
+    <!-- See https://checkstyle.org/config_filefilters.html -->
+    <module name="BeforeExecutionExclusionFileFilter">
+        <property name="fileNamePattern" value="module\-info\.java$"/>
+    </module>
+
+    <!-- https://checkstyle.org/config_filters.html#SuppressionFilter -->
+    <module name="SuppressionFilter">
+        <property name="file" value="${org.checkstyle.google.suppressionfilter.config}"
+                  default="checkstyle-suppressions.xml"/>
+        <property name="optional" value="true"/>
+    </module>
+
+    <!-- Suppress all checks in generated proto sources -->
+    <module name="SuppressionSingleFilter">
+        <property name="files" value="generated[\\/]sources?[\\/]proto[\\/]"/>
+        <property name="checks" value=".*"/>
+    </module>
+
+    <!-- Comments may consist of tags only (e.g. '@param'), the first sentence is still checked if there is one -->
+    <module name="SuppressionSingleFilter">
+        <property name="message" value="^Summary javadoc is missing\.$"/>
+        <property name="checks" value="SummaryJavadoc"/>
+    </module>
 
     <!-- Suppress false positives for spring autoconfig classes -->
     <module name="SuppressionSingleFilter">
@@ -24,16 +53,19 @@
         <property name="checks" value="HideUtilityClassConstructor"/>
     </module>
 
-    <!-- Suppress false positives for example application main classes -->
+    <!-- Suppress false positives for application main classes -->
     <module name="SuppressionSingleFilter">
-        <property name="files" value="^.*(Example|Test)Application\.java$"/>
+        <property name="files" value="^.*Application(With\w+)?\.java$"/>
         <property name="checks" value="HideUtilityClassConstructor"/>
     </module>
 
-    <!-- Comments may consist of tags only (e.g. '@param'), the first sentence is still checked if there is one -->
+    <!--
+        Suppress false positives for *CommandRunner classes in example apps.
+        These sometimes deliberately contain "System.out.println" statements.
+    -->
     <module name="SuppressionSingleFilter">
-        <property name="message" value="^Summary javadoc is missing\.$"/>
-        <property name="checks" value="SummaryJavadoc"/>
+        <property name="files" value="^.*[\\/]example[\\/].*CommandRunner\.java$"/>
+        <property name="checks" value=".*"/>
     </module>
 
     <!-- Checks for whitespace                               -->
@@ -191,17 +223,20 @@
                      value="Parameter name ''{0}'' must match pattern ''{1}''."/>
         </module>
         <module name="LambdaParameterName">
-            <property name="format" value="^[a-z][a-zA-Z0-9]*$"/>
+            <!-- "_" for unnamed variables (Java 22+) -->
+            <property name="format" value="^([a-z][a-zA-Z0-9]*|_)$"/>
             <message key="name.invalidPattern"
                      value="Lambda parameter name ''{0}'' must match pattern ''{1}''."/>
         </module>
         <module name="CatchParameterName">
-            <property name="format" value="^[a-z][a-zA-Z0-9]*$"/>
+            <!-- "_" for unnamed variables (Java 22+) -->
+            <property name="format" value="^([a-z][a-zA-Z0-9]*|_)$"/>
             <message key="name.invalidPattern"
                      value="Catch parameter name ''{0}'' must match pattern ''{1}''."/>
         </module>
         <module name="LocalVariableName">
-            <property name="format" value="^[a-z][a-zA-Z0-9]*$"/>
+            <!-- "_" for unnamed variables (Java 22+) -->
+            <property name="format" value="^([a-z][a-zA-Z0-9]*|_)$"/>
             <message key="name.invalidPattern"
                      value="Local variable name ''{0}'' must match pattern ''{1}''."/>
         </module>
@@ -231,6 +266,7 @@
             <message key="ws.notPreceded"
                      value="GenericWhitespace ''{0}'' is not preceded with whitespace."/>
         </module>
+        <!-- Conflicts with spotless TODO this is strange as both are Google style? -->
         <!--        <module name="Indentation">-->
         <!--            <property name="basicOffset" value="2"/>-->
         <!--            <property name="braceAdjustment" value="0"/>-->
@@ -240,6 +276,7 @@
         <!--            <property name="arrayInitIndent" value="2"/>-->
         <!--        </module>-->
         <module name="AbbreviationAsWordInName">
+            <property name="allowedAbbreviations" value="API"/>
             <property name="ignoreFinal" value="false"/>
             <property name="allowedAbbreviationLength" value="1"/>
             <property name="tokens"
@@ -358,7 +395,7 @@
         <!-- Regexp for test files (note assumes checkstyle runs on test files!) -->
         <!-- Ensure only JUnit 5 is used -->
         <module name="RegexpSinglelineJava">
-            <property name="format" value="junit\.(?!jupiter)"/>
+            <property name="format" value="(?&lt;!(jazzer|archunit)\.)junit\.(?!jupiter)"/>
             <property name="ignoreComments" value="true"/>
             <property name="message" value="Use JUnit 5."/>
         </module>
@@ -393,7 +430,7 @@
         -->
         <module name="RegexpSinglelineJava">
             <property name="format"
-                      value="\bSystem\.(out|err)\b|\bprintStackTrace\b"/>
+                      value="\bSystem\.((out|err)\b|\*)|\bprintStackTrace\b"/>
             <property name="ignoreComments" value="true"/>
             <property name="message" value="No printing to console, use more robust logging."/>
         </module>
