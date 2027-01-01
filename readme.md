@@ -92,6 +92,11 @@ Event event = MoreEvents.finalize(signer, Nip40.expire(
 template.send(event).block(Duration.ofSeconds(5));
 ```
 
+### `nostr-relay` and `nostr-store`
+
+Make your application a relay, and store events in its database or one of their own: see
+[nostr-relay](nostr-relay/readme.md) and [nostr-store](nostr-store/readme.md).
+
 ## Table of Contents
 
 - [Install](#install)
@@ -133,6 +138,7 @@ implementation "io.github.theborakompanioni:nostr-store-starter:${nostrSpringBoo
 |-----------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | [nostr-agentic](examples/nostr-agentic-example-application/readme.md) | A simple Nostr example application with AI capabilities.                         |
 | [nostr-client](examples/nostr-client-example-application/readme.md)   | A simple Nostr client example application that subscribes to all kind `1` notes. |
+| [nostr-embedded-relay](examples/nostr-embedded-relay-example-application/readme.md) | An ordinary application (pages, login, database) that also is a relay. |
 | [nostr-relay](examples/nostr-relay-example-application/readme.md)     | A simple Nostr relay example application.                                        |
 | [nostr-shell](examples/nostr-shell-example-application/readme.md)     | A simple Nostr shell example application, e.g. to "mine" notes (NIP-13).         |
 
