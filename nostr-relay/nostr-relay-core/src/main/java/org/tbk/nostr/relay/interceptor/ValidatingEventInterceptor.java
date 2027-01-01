@@ -13,6 +13,7 @@ import org.tbk.nostr.relay.validation.EventValidator;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -39,19 +40,25 @@ public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
     }
 
     private boolean handleEventMessage(NostrRequestContext context, Request request, Event event) {
-        BindException errors = new BindException(event, "event");
+        return validate(event)
+                .map(message -> Refusals.refuse(context, request, message))
+                .orElse(true);
+    }
 
+    /**
+     * @return why the event is refused, with a machine-readable prefix, or empty if it is valid
+     */
+    public Optional<String> validate(Event event) {
+        BindException errors = new BindException(event, "event");
         for (EventValidator validator : validators) {
             ValidationUtils.invokeValidator(validator, event, errors);
-
             // skip remaining validators early in case of any error
             if (errors.hasErrors()) {
                 break;
             }
         }
-
         if (!errors.hasErrors()) {
-            return true;
+            return Optional.empty();
         }
 
         String message = errors.getAllErrors().stream().findFirst()
@@ -60,7 +67,7 @@ public class ValidatingEventInterceptor implements RequestHandlerInterceptor {
 
         log.debug("Validation of event {} failed: {}", event.getId(), message);
 
-        return Refusals.refuse(context, request, withOkResponseErrorMessagePrefixIfNecessary(message, "invalid"));
+        return Optional.of(withOkResponseErrorMessagePrefixIfNecessary(message, "invalid"));
     }
 
     private String withOkResponseErrorMessagePrefixIfNecessary(String errorMessage, String defaultPrefix) {

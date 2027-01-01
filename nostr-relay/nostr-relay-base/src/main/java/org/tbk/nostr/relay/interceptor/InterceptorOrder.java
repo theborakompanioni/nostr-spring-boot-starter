@@ -45,6 +45,11 @@ public final class InterceptorOrder {
     public static final int COMMANDS = 210;
 
     /**
+     * Tells the application about received events in {@code postHandle}: after they have been passed on.
+     */
+    public static final int EVENT_RECEIVED = 240;
+
+    /**
      * Passes events on to subscribers in {@code postHandle}: after the interceptors below, which might drop them.
      */
     public static final int EVENT_STREAM = 250;
