@@ -15,5 +15,13 @@ interface StoreEngine {
      */
     String productName();
 
+    /**
+     * Opens the store on a datasource of the application.
+     */
     EventStore open(DataSource dataSource) throws SQLException;
+
+    /**
+     * Opens the store on a database of its own.
+     */
+    EventStore open(String url, String username, String password);
 }

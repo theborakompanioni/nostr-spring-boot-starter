@@ -8,6 +8,16 @@ import java.time.Duration;
  * Settings of the event store.
  *
  * @param enabled          whether the store is created
+ * @param url              the jdbc url of a database of the store's own (sqlite or postgres); if not set, events are
+ *                         stored in a database of the application
+ * @param username         the user of the store's own database
+ * @param password         the password of the store's own database
+ * @param dataSource       the name of the application's {@code DataSource} bean to store events in, if there are several;
+ *                         the primary one if not set
+ * @param failFast         whether the application fails to start if the store cannot be opened; if not, only the store
+ *                         is unavailable, and opened once its database can be reached
+ * @param maxConnections   the most connections the store takes at a time on postgres, or for reading from sqlite without
+ *                         WAL mode (default: half of the application's pool, 10 for a database of its own)
  * @param initializeSchema whether the store migrates its schema on start (own flyway history
  *                         {@code nostr_store_schema_history}); if not, the schema is left alone
  * @param applyVanishRequests whether requests to vanish (kind 62) are applied, whichever relay they are addressed
@@ -27,6 +37,12 @@ import java.time.Duration;
  */
 @ConfigurationProperties(prefix = "org.tbk.nostr.store")
 public record NostrStoreProperties(Boolean enabled,
+                                   String url,
+                                   String username,
+                                   String password,
+                                   String dataSource,
+                                   Boolean failFast,
+                                   Integer maxConnections,
                                    Boolean initializeSchema,
                                    Boolean applyVanishRequests,
                                    Boolean verifyId,
@@ -56,6 +72,10 @@ public record NostrStoreProperties(Boolean enabled,
 
     public NostrStoreProperties {
         enabled = enabled == null || enabled;
+        failFast = failFast != null && failFast;
+        if (maxConnections != null && maxConnections <= 0) {
+            throw new IllegalArgumentException("'maxConnections' must be greater than zero");
+        }
         initializeSchema = initializeSchema == null || initializeSchema;
         applyVanishRequests = applyVanishRequests == null || applyVanishRequests;
         verifyId = verifyId == null || verifyId;
@@ -63,5 +83,13 @@ public record NostrStoreProperties(Boolean enabled,
         strictTieOrder = strictTieOrder != null && strictTieOrder;
         sqlite = sqlite == null ? new Sqlite(null) : sqlite;
         postgres = postgres == null ? new Postgres(null, null) : postgres;
+    }
+
+    /**
+     * Leaves out the url and the credentials.
+     */
+    @Override
+    public String toString() {
+        return "NostrStoreProperties[enabled=%s, dataSource=%s, failFast=%s]".formatted(enabled, dataSource, failFast);
     }
 }

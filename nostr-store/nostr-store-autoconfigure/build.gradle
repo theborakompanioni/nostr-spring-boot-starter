@@ -12,9 +12,10 @@ dependencies {
 
     compileOnly 'com.zaxxer:HikariCP'
     compileOnly 'org.flywaydb:flyway-core'
-    compileOnly 'org.springframework.boot:spring-boot-jdbc'
-    compileOnly 'org.springframework.boot:spring-boot-flyway'
+    compileOnly "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
     implementation 'org.springframework.boot:spring-boot-autoconfigure'
+    implementation 'org.springframework.boot:spring-boot-sql'
+    implementation 'org.springframework:spring-jdbc'
 
     annotationProcessor 'org.springframework.boot:spring-boot-autoconfigure-processor'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
@@ -24,6 +25,7 @@ dependencies {
     testImplementation project(':nostr:nostr-core')
     testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
     testImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    testRuntimeOnly 'com.h2database:h2'
     testImplementation "org.xerial:sqlite-jdbc:${rootProject.ext.sqliteVersion}"
 }
 
@@ -31,6 +33,7 @@ dependencies {
     integTestImplementation project(':nostr-store:nostr-store-postgres')
     integTestImplementation "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
     integTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integTestImplementation 'org.springframework.boot:spring-boot-hibernate'
 }
 
 configurations.matching { it.name.startsWith('integTest') }.configureEach {
