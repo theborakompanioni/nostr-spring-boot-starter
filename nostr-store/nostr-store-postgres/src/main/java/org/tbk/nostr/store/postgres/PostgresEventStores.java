@@ -3,6 +3,7 @@ package org.tbk.nostr.store.postgres;
 import com.zaxxer.hikari.HikariDataSource;
 import org.tbk.nostr.store.StoreConfig;
 import org.tbk.nostr.store.jdbc.StoreSchema;
+import org.tbk.nostr.store.spi.ConnectionSource;
 
 import javax.sql.DataSource;
 import java.security.SecureRandom;
@@ -10,6 +11,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.HexFormat;
 import java.util.concurrent.Callable;
+import java.util.function.UnaryOperator;
 
 /**
  * Opens stores on Postgres.
@@ -29,12 +31,20 @@ public final class PostgresEventStores {
      */
     public static PostgresEventStore open(String url, String username, String password, StoreConfig config,
                                           PostgresStoreSettings settings) {
+        return open(url, username, password, config, settings, DEFAULT_POOL_SIZE);
+    }
+
+    /**
+     * Same as {@link #open(String, String, String, StoreConfig, PostgresStoreSettings)}, with a pool of the given size.
+     */
+    public static PostgresEventStore open(String url, String username, String password, StoreConfig config,
+                                          PostgresStoreSettings settings, int poolSize) {
         HikariDataSource dataSource = new HikariDataSource();
         dataSource.setJdbcUrl(url);
         dataSource.setUsername(username);
         dataSource.setPassword(password);
         dataSource.setPoolName(POOL_NAME);
-        dataSource.setMaximumPoolSize(DEFAULT_POOL_SIZE);
+        dataSource.setMaximumPoolSize(poolSize);
         try {
             return open(dataSource, () -> DriverManager.getConnection(url, username, password), config, settings, dataSource::close);
         } catch (RuntimeException e) {
@@ -53,20 +63,34 @@ public final class PostgresEventStores {
      */
     public static PostgresEventStore open(DataSource dataSource, Callable<Connection> listenerConnections,
                                           StoreConfig config, PostgresStoreSettings settings, Runnable onClose) {
+        return open(dataSource, listenerConnections, config, settings, onClose, UnaryOperator.identity());
+    }
+
+    /**
+     * Same as {@link #open(DataSource, Callable, StoreConfig, PostgresStoreSettings, Runnable)}, with another source of
+     * connections.
+     *
+     * @param decorator wraps the source of connections, e.g. to take part in transactions of the application
+     */
+    public static PostgresEventStore open(DataSource dataSource, Callable<Connection> listenerConnections,
+                                          StoreConfig config, PostgresStoreSettings settings, Runnable onClose,
+                                          UnaryOperator<ConnectionSource> decorator) {
         if (config.initializeSchema()) {
             migrate(dataSource);
         }
         String instanceId = settings.liveDelivery() ? newInstanceId() : null;
         return new PostgresEventStore(new PostgresDialect(),
-                new PostgresConnectionSource(dataSource, queryTimeoutSeconds(config.queryTimeoutMs()), onClose),
+                decorator.apply(new PostgresConnectionSource(dataSource, queryTimeoutSeconds(config.queryTimeoutMs()), onClose)),
                 config,
                 !settings.liveDelivery() ? null : new PostgresNotifier(dataSource, instanceId),
                 !settings.liveDelivery() ? null : consumer -> new PostgresLiveDelivery(listenerConnections, instanceId,
                         settings.catchUpWindow(), settings.reconnectDelayMs(), settings.listenerTimeoutMs(), config.clock(), consumer));
     }
 
-    // the driver counts in seconds, and zero is no timeout: rounded up
-    static int queryTimeoutSeconds(long queryTimeoutMs) {
+    /**
+     * The driver counts in seconds, and zero is no timeout: rounded up.
+     */
+    public static int queryTimeoutSeconds(long queryTimeoutMs) {
         return (int) Math.ceil(queryTimeoutMs / 1000.0);
     }
 

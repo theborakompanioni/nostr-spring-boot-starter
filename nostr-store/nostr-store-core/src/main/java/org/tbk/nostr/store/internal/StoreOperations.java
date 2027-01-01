@@ -97,15 +97,21 @@ public final class StoreOperations {
             try {
                 Ingestor.Outcome outcome = connections.write(c -> ingest(c, prepared, positions, relay, results));
                 // never before the commit
-                outcome.stored.forEach(it -> publish(it, true));
-                if (outcome.vanishPending) {
-                    onVanishPending.run();
+                if (!outcome.stored.isEmpty() || outcome.vanishPending) {
+                    connections.afterCommit(() -> {
+                        outcome.stored.forEach(it -> publish(it, true));
+                        if (outcome.vanishPending) {
+                            onVanishPending.run();
+                        }
+                    });
                 }
             } catch (EventFailedException e) {
                 // its result says so
             }
         }
-        ephemeral.forEach(it -> publish(it, true));
+        if (!ephemeral.isEmpty()) {
+            connections.afterCommit(() -> ephemeral.forEach(it -> publish(it, true)));
+        }
         return Arrays.asList(results);
     }
 

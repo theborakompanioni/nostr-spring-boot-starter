@@ -19,6 +19,14 @@ public interface ConnectionSource extends AutoCloseable {
      */
     <T> T write(Function<StoreConnection, T> work);
 
+    /**
+     * Runs the action once the last write of the calling thread is committed: at once, unless the write is part of a
+     * transaction of the caller. Never, if that is rolled back.
+     */
+    default void afterCommit(Runnable action) {
+        action.run();
+    }
+
     @Override
     void close();
 }

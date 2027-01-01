@@ -4,8 +4,10 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.tbk.nostr.store.DefaultEventStore;
 import org.tbk.nostr.store.StoreConfig;
 import org.tbk.nostr.store.jdbc.StoreSchema;
+import org.tbk.nostr.store.spi.ConnectionSource;
 
 import javax.sql.DataSource;
+import java.util.function.UnaryOperator;
 
 /**
  * Opens stores on SQLite.
@@ -74,8 +76,18 @@ public final class SqliteEventStores {
      * @param reader a pool of read-only connections, or {@code null} to read through the writer
      */
     public static DefaultEventStore open(DataSource writer, DataSource reader, StoreConfig config, Runnable onClose) {
+        return open(writer, reader, config, onClose, UnaryOperator.identity());
+    }
+
+    /**
+     * Same as {@link #open(DataSource, DataSource, StoreConfig, Runnable)}, with another source of connections.
+     *
+     * @param decorator wraps the source of connections, e.g. to take part in transactions of the application
+     */
+    public static DefaultEventStore open(DataSource writer, DataSource reader, StoreConfig config, Runnable onClose,
+                                         UnaryOperator<ConnectionSource> decorator) {
         return new DefaultEventStore(new SqliteDialect(),
-                new SqliteConnectionSource(writer, reader, DEFAULT_MAX_GROUP_SIZE, onClose), config);
+                decorator.apply(new SqliteConnectionSource(writer, reader, DEFAULT_MAX_GROUP_SIZE, onClose)), config);
     }
 
     /**

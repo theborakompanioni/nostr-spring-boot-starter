@@ -11,6 +11,9 @@ import java.util.Optional;
  * Stores Nostr events and answers NIP-01 filters.
  *
  * <p>Events must be verified (id and signature) before they are passed to the store.
+ *
+ * <p>Changes are committed when a method returns, unless the store takes part in a transaction of the caller (see the
+ * readme of {@code nostr-store}): then they are kept if that is committed.
  */
 public interface EventStore extends AutoCloseable {
 
@@ -46,7 +49,7 @@ public interface EventStore extends AutoCloseable {
     boolean isVanished(byte[] pubkey);
 
     /**
-     * Stores the events in one transaction. An event that cannot be stored does not affect the others.
+     * Stores the events together. An event that cannot be stored does not affect the others.
      */
     default List<IngestResult> ingestAll(List<Event> events) {
         return ingestAll(events, null);
@@ -126,6 +129,9 @@ public interface EventStore extends AutoCloseable {
      */
     int deleteCreatedBefore(long createdAt, int limit);
 
+    /**
+     * Adds a listener for stored events. It is called after the commit.
+     */
     void addListener(StoreListener listener);
 
     void removeListener(StoreListener listener);

@@ -41,7 +41,10 @@ public final class PostgresConnectionSource implements ConnectionSource {
     @Override
     public <T> T write(Function<StoreConnection, T> work) {
         try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
+            boolean autoCommit = connection.getAutoCommit();
+            if (autoCommit) {
+                connection.setAutoCommit(false);
+            }
             try {
                 T result = work.apply(connections.of(connection));
                 connection.commit();
@@ -50,7 +53,9 @@ public final class PostgresConnectionSource implements ConnectionSource {
                 connection.rollback();
                 throw e;
             } finally {
-                connection.setAutoCommit(true);
+                if (autoCommit) {
+                    connection.setAutoCommit(true);
+                }
             }
         } catch (SQLException e) {
             throw new StoreException("Could not write: " + e.getMessage(), e);

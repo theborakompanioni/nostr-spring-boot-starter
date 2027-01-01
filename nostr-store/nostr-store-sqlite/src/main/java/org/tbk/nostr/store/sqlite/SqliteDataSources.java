@@ -9,7 +9,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Connection pools for SQLite: one connection for writing, and - for file databases - a pool of read-only
@@ -54,6 +56,31 @@ public final class SqliteDataSources {
      */
     public static String defaultUrl(String file) {
         return "jdbc:sqlite:" + file + "?" + DEFAULT_URL_SETTINGS;
+    }
+
+    /**
+     * Adds the default settings of the store that the url does not name itself (file databases only).
+     */
+    public static String withDefaultSettings(String url) {
+        if (!isFileDatabase(url)) {
+            return url;
+        }
+        int query = url.indexOf('?');
+        Set<String> present = new HashSet<>();
+        if (query >= 0) {
+            for (String setting : url.substring(query + 1).split("&")) {
+                present.add(setting.split("=", 2)[0].toLowerCase(Locale.ROOT));
+            }
+        }
+        StringBuilder result = new StringBuilder(url);
+        char separator = query < 0 ? '?' : '&';
+        for (String setting : DEFAULT_URL_SETTINGS.split("&")) {
+            if (!present.contains(setting.split("=", 2)[0])) {
+                result.append(separator).append(setting);
+                separator = '&';
+            }
+        }
+        return result.toString();
     }
 
     public static HikariDataSource writer(String url) {
