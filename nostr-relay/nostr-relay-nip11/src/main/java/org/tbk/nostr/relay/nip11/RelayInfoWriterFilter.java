@@ -8,9 +8,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.utils.MoreHttpRequests;
+import org.tbk.nostr.relay.utils.RequestPathMatcher;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 import static java.util.Objects.requireNonNull;
 
@@ -18,14 +20,16 @@ import static java.util.Objects.requireNonNull;
 public class RelayInfoWriterFilter implements Filter {
     private static final MediaType APPLICATION_JSON_NOSTR = new MediaType("application", "nostr+json");
 
-    private final String path;
+    private static final Set<String> READ_METHODS = Set.of(HttpMethod.GET.name(), HttpMethod.HEAD.name());
+
+    private final RequestPathMatcher path;
 
     private final String json;
 
     private final int contentLength;
 
     public RelayInfoWriterFilter(String path, RelayInfoDocument relayInfoDocument) {
-        this.path = requireNonNull(path);
+        this.path = new RequestPathMatcher(path);
         this.json = requireNonNull(relayInfoDocument).toJson();
         this.contentLength = this.json.getBytes(StandardCharsets.UTF_8).length;
     }
@@ -68,8 +72,9 @@ public class RelayInfoWriterFilter implements Filter {
 
     private boolean isRelayInfoDocumentPreflightRequest(HttpServletRequest request) {
         return HttpMethod.OPTIONS.name().equalsIgnoreCase(request.getMethod())
-               && request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD) != null
-               && MoreHttpRequests.requestUriMatches(request, this.path);
+               // others are for the application, e.g. a form at the same path
+               && READ_METHODS.contains(request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD))
+               && path.matches(request);
     }
 
     private static boolean acceptsRelayInfoDocument(String acceptHeaderValue) {
@@ -90,7 +95,7 @@ public class RelayInfoWriterFilter implements Filter {
         if (MoreHttpRequests.isWebSocketHandshakeRequest(request)) {
             return false;
         }
-        boolean isWebsocketPath = MoreHttpRequests.requestUriMatches(request, this.path);
+        boolean isWebsocketPath = path.matches(request);
         if (!isWebsocketPath) {
             return false;
         }

@@ -7,4 +7,6 @@ description = 'nostr relay utils package'
 dependencies {
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
     api 'org.springframework:spring-web'
+
+    testImplementation 'jakarta.servlet:jakarta.servlet-api'
 }
