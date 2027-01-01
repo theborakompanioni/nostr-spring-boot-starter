@@ -1,0 +1,17 @@
+apply plugin: 'org.springframework.boot'
+
+description = 'nostr embedded relay example application package'
+
+dependencies {
+    // an ordinary application: pages, a login, a database, and a websocket of its own...
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    runtimeOnly 'com.h2database:h2'
+
+    // ...that also is a relay
+    implementation project(':nostr-relay:nostr-relay-starter')
+    implementation project(':nostr-store:nostr-store-starter')
+    implementation project(':nostr:nostr-identity')
+}

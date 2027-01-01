@@ -72,5 +72,6 @@ include 'nostr-relay-plugins:nostr-relay-plugin-rate-limit'
 
 include 'examples:nostr-client-example-application'
 include 'examples:nostr-relay-example-application'
+include 'examples:nostr-embedded-relay-example-application'
 include 'examples:nostr-shell-example-application'
 include 'examples:nostr-agentic-example-application'

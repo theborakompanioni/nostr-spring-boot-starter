@@ -1,0 +1,13 @@
+spring.application.name: 'nostr-embedded-relay-example'
+
+# the application
+spring.datasource.url: 'jdbc:h2:mem:guestbook'
+spring.security.user:
+  name: alice
+  password: wonderland
+
+# the relay
+org.tbk.nostr.relay:
+  websocket-path: '/' # the home page of the application is there, too
+org.tbk.nostr.store:
+  url: 'jdbc:sqlite:nostr_embedded_relay_example.db'
