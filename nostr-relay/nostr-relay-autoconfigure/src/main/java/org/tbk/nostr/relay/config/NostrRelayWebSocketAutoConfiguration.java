@@ -19,6 +19,7 @@ import org.tbk.nostr.relay.NostrWebSocketHandlerDispatcher;
 @ConditionalOnWebApplication
 @ConditionalOnClass(WebSocketConfigurer.class)
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @RequiredArgsConstructor
 public class NostrRelayWebSocketAutoConfiguration implements WebSocketConfigurer {
 

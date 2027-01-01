@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.relay.nip9.Nip9Support;
@@ -16,6 +17,7 @@ import org.tbk.nostr.relay.nip9.validation.DeletionEventValidator;
 
 @Slf4j
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
 @ConditionalOnClass(Nip9Support.class)
 @ConditionalOnBean(Nip9Support.class)

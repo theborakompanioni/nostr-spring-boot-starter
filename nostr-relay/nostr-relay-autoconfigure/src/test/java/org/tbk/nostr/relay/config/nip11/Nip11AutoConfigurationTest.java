@@ -3,7 +3,9 @@ package org.tbk.nostr.relay.config.nip11;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletPath;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mock.web.MockFilterChain;
@@ -20,7 +22,7 @@ import static org.hamcrest.Matchers.*;
 
 class Nip11AutoConfigurationTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
             .withUserConfiguration(RelayPropertiesConfig.class)
             .withConfiguration(AutoConfigurations.of(Nip11AutoConfiguration.class))
             .withPropertyValues("org.tbk.nostr.nip11.enabled=true", "org.tbk.nostr.nip11.relay-info.name=test");
@@ -100,10 +102,16 @@ class Nip11AutoConfigurationTest {
 
     @Test
     void itShouldStartWithoutRelayInfo() {
-        new ApplicationContextRunner()
+        new WebApplicationContextRunner()
                 .withUserConfiguration(RelayPropertiesConfig.class)
                 .withConfiguration(AutoConfigurations.of(Nip11AutoConfiguration.class))
                 .withPropertyValues("org.tbk.nostr.nip11.enabled=true")
                 .run(context -> assertThat(relayInfo(context.getBean(RelayInfoWriterFilter.class)), containsString("\"limitation\"")));
+    }
+
+    @Test
+    void itShouldStayOutOfApplicationsWithoutSpringMvc() {
+        runner.withClassLoader(new FilteredClassLoader(DispatcherServletPath.class))
+                .run(context -> assertThat(context.getBeansOfType(RelayInfoWriterFilter.class), is(anEmptyMap())));
     }
 }

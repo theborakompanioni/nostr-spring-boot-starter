@@ -2,6 +2,7 @@ package org.tbk.nostr.relay.plugin.pubkeyaccess.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -22,6 +23,7 @@ import java.time.Clock;
 
 @Slf4j
 @AutoConfiguration
+@ConditionalOnBooleanProperty(name = "org.tbk.nostr.relay.enabled", matchIfMissing = true)
 @EnableConfigurationProperties(PubkeyAccessPluginProperties.class)
 @ConditionalOnProperty("org.tbk.nostr.relay.plugin.pubkey-access.enabled")
 class PubkeyAccessPluginAutoConfiguration {

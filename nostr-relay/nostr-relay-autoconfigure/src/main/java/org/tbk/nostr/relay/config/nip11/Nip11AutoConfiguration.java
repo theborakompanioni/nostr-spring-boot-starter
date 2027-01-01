@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
@@ -23,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @AutoConfigureAfter(NostrRelayAutoConfiguration.class)
 @EnableConfigurationProperties(Nip11Properties.class)
 @ConditionalOnClass(RelayInfoWriterFilter.class)

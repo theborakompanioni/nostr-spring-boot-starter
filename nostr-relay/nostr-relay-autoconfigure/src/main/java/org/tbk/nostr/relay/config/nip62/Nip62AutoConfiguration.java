@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
@@ -24,6 +25,7 @@ import java.util.List;
  */
 @Slf4j
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
 @EnableConfigurationProperties({Nip62Properties.class, NostrRelayProperties.class})
 @ConditionalOnClass(VanishRequestUnsupportedValidator.class)

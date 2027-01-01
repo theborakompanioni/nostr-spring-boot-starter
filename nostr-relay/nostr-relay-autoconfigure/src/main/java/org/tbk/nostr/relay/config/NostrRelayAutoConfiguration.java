@@ -5,7 +5,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
 import org.springframework.beans.factory.ObjectProvider;
@@ -26,8 +25,8 @@ import org.tbk.nostr.relay.validation.EventValidator;
 
 import java.util.List;
 
-@ConditionalOnWebApplication
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @EnableConfigurationProperties(NostrRelayProperties.class)
 @RequiredArgsConstructor
 public class NostrRelayAutoConfiguration {

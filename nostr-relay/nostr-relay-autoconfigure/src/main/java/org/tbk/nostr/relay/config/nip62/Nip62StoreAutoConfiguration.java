@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
@@ -21,6 +22,7 @@ import org.tbk.nostr.store.EventStore;
         after = Nip62AutoConfiguration.class,
         afterName = "org.tbk.nostr.store.config.NostrStoreAutoConfiguration"
 )
+@ConditionalOnRelayEnabled
 @ConditionalOnClass({EventStore.class, VanishRequestValidator.class})
 @ConditionalOnBean({EventStore.class, VanishRequestValidator.class})
 class Nip62StoreAutoConfiguration {

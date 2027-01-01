@@ -111,4 +111,10 @@ class RateLimitPluginAutoConfigurationTest {
             assertThat(validationErrors(context.getStartupFailure()), containsString(field));
         });
     }
+
+    @Test
+    void itShouldBeOffWithTheRelay() {
+        enabled.withPropertyValues("org.tbk.nostr.relay.enabled=false")
+                .run(context -> assertThat(context.getBeansOfType(RateLimitPluginAutoConfiguration.class).isEmpty(), is(true)));
+    }
 }

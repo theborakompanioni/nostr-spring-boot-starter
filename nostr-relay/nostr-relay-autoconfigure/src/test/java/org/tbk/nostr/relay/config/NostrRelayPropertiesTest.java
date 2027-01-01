@@ -18,7 +18,7 @@ import static org.hamcrest.Matchers.*;
 class NostrRelayPropertiesTest {
 
     private static Errors validate(List<String> hosts) {
-        NostrRelayProperties properties = new NostrRelayProperties(null, null, null, null, null, null, null, null, null, hosts, null, null);
+        NostrRelayProperties properties = new NostrRelayProperties(null, null, null, null, null, null, null, null, null, hosts, null, null, null);
         Errors errors = new BeanPropertyBindingResult(properties, "relay");
         properties.validate(properties, errors);
         return errors;
@@ -28,7 +28,7 @@ class NostrRelayPropertiesTest {
     void itShouldNotRequireHosts() {
         assertThat(validate(null).hasErrors(), is(false));
         assertThat(validate(List.of()).hasErrors(), is(false));
-        assertThat(new NostrRelayProperties(null, null, null, null, null, null, null, null, null, null, null, null).getHosts(), is(List.of()));
+        assertThat(new NostrRelayProperties(null, null, null, null, null, null, null, null, null, null, null, null, null).getHosts(), is(List.of()));
     }
 
     @Test

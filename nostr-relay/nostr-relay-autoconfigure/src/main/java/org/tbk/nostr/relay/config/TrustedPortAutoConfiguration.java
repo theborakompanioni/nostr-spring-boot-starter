@@ -19,6 +19,7 @@ import org.tbk.nostr.relay.support.plugin.TrustedPort;
  * {@value TrustedPort#ADDRESS} only. The main port stays the first one.
  */
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @ConditionalOnClass(TrustedPort.class)
 @ConditionalOnExpression("!'${org.tbk.nostr.relay.trusted-port:}'.isBlank()")
 @EnableConfigurationProperties(NostrRelayProperties.class)

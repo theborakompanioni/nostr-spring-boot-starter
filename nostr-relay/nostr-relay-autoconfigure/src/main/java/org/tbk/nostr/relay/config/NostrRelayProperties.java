@@ -103,6 +103,16 @@ public class NostrRelayProperties implements Validator {
     @Nullable
     private Optional<Integer> trustedPort;
 
+    /**
+     * Whether the application is a relay (default: true).
+     */
+    @Nullable
+    private Boolean enabled;
+
+    public boolean isEnabled() {
+        return enabled == null || enabled;
+    }
+
     @Nullable
     public Integer getTrustedPort() {
         return trustedPort == null ? null : trustedPort.orElse(null);

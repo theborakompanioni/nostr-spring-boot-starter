@@ -3,7 +3,7 @@ package org.tbk.nostr.relay.config.nip62;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.validation.BindException;
@@ -30,7 +30,7 @@ class Nip62AutoConfigurationTest {
             .addTags(TagValue.newBuilder().setName("relay").addValues("ALL_RELAYS"))
             .build();
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(Nip62AutoConfiguration.class));
 
     private static boolean accepts(EventValidator validator, Event event) {

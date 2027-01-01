@@ -2,7 +2,7 @@ package org.tbk.nostr.relay.config.nip42;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.core.NestedExceptionUtils;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.EventRequest;
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.verify;
 
 class Nip42AutoConfigurationTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(Nip42AutoConfiguration.class));
 
     @Test

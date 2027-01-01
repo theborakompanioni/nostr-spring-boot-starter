@@ -291,4 +291,12 @@ class PubkeyAccessPluginAutoConfigurationTest {
                 .run(context -> assertThat(rootCauseMessage(context.getStartupFailure()),
                         is("Plugins support postgres and sqlite, not: H2")));
     }
+
+    @Test
+    void itShouldBeOffWithTheRelay() {
+        enabled.withPropertyValues("org.tbk.nostr.relay.enabled=false").run(context -> {
+            assertThat(context.getBeansOfType(PubkeyAccessPluginAutoConfiguration.class).isEmpty(), is(true));
+            assertThat(context.getBeansOfType(PubkeyAccessNotEnabledAutoConfiguration.class).isEmpty(), is(true));
+        });
+    }
 }

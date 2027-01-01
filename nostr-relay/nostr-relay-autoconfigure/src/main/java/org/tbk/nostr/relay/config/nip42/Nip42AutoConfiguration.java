@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
 import org.tbk.nostr.relay.handler.AuthRequestHandler;
@@ -26,6 +27,7 @@ import org.tbk.nostr.relay.nip42.validation.AuthEventValidator;
 import java.time.Clock;
 
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
 @EnableConfigurationProperties({Nip42Properties.class, NostrRelayProperties.class})
 @ConditionalOnClass(Nip42Support.class)

@@ -7,11 +7,13 @@ import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
 import org.tbk.nostr.relay.nip70.interceptor.ProtectedEventInterceptor;
 
 @AutoConfiguration
+@ConditionalOnRelayEnabled
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
 @ConditionalOnClass(ProtectedEventInterceptor.class)
 public class Nip70AutoConfiguration {

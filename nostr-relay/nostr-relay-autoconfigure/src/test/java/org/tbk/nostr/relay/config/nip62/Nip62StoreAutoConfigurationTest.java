@@ -3,7 +3,7 @@ package org.tbk.nostr.relay.config.nip62;
 import com.google.protobuf.ByteString;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.tbk.nostr.proto.Event;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.relay.interceptor.AccessControlExemption;
@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 class Nip62StoreAutoConfigurationTest {
     private static final String ENABLED = "org.tbk.nostr.nip62.enabled=true";
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(Nip62AutoConfiguration.class, Nip62StoreAutoConfiguration.class));
 
     private static EventStore store(boolean appliesVanish) {

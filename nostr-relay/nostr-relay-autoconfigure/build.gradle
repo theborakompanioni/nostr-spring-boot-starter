@@ -15,10 +15,14 @@ dependencies {
     compileOnly project(':nostr-relay:nostr-relay-nip42')
     compileOnly project(':nostr-relay:nostr-relay-nip62')
     compileOnly project(':nostr-relay:nostr-relay-nip70')
+    compileOnly project(':nostr-relay:nostr-relay-store')
+    compileOnly project(':nostr-relay:nostr-relay-utils')
 
     compileOnly project(':nostr-store:nostr-store-core')
 
     compileOnly 'org.springframework:spring-websocket'
+    compileOnly 'org.springframework:spring-webmvc'
+    compileOnly 'org.springframework.boot:spring-boot-webmvc'
     compileOnly 'org.springframework.boot:spring-boot-tomcat'
     compileOnly 'org.apache.tomcat.embed:tomcat-embed-core'
     compileOnly 'org.springframework.boot:spring-boot-jetty'
@@ -29,6 +33,7 @@ dependencies {
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation project(':nostr-relay:nostr-relay-nip11')
+    testImplementation 'org.springframework.boot:spring-boot-webmvc'
     testImplementation 'org.springframework.boot:spring-boot-tomcat'
     testImplementation 'org.apache.tomcat.embed:tomcat-embed-core'
     testImplementation 'org.springframework.boot:spring-boot-jetty'
@@ -37,4 +42,5 @@ dependencies {
     testImplementation 'org.springframework.security:spring-security-core'
     testImplementation project(':nostr-relay:nostr-relay-nip62')
     testImplementation project(':nostr-store:nostr-store-core')
+    testImplementation 'org.springframework:spring-webflux'
 }
