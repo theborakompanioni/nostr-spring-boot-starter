@@ -45,6 +45,7 @@ org.tbk.nostr.relay:
   max-filter-count: 21
 
 org.tbk.nostr.store:
+  fail-fast: true # a relay is of no use without its events
   max-limit: ${org.tbk.nostr.relay.max-limit-per-filter}
   default-limit: ${org.tbk.nostr.example.relay.initial-query-limit}
   max-ranges: 100000 # filters naming more index ranges (authors or tag values, times kinds) are refused

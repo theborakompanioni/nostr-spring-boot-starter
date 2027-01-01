@@ -35,7 +35,8 @@ large (see [WAL checkpoints](https://sqlite.org/wal.html#avoiding_excessively_la
 The store migrates its tables (`nostr_store_*`) on start, with its own flyway history (`nostr_store_schema_history`),
 after the application's flyway. Set `org.tbk.nostr.store.initialize-schema: false` to apply its SQL files yourself.
 Tables of earlier versions of this example are left alone and not read: start with a new database.
-Adding Spring Boot's flyway later to a database with these tables needs `spring.flyway.baseline-on-migrate: true`.
+Adding Spring Boot's flyway later to a database with these tables needs `spring.flyway.baseline-on-migrate: true` and
+`spring.flyway.baseline-version: 0`.
 
 Tag filters must be single letters (NIP-01): only single-letter tags are indexed.
 
