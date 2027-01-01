@@ -212,7 +212,7 @@ public class NostrRelayProperties implements Validator {
         }
         if (properties.getCreatedAtLowerLimit() != null && properties.getCreatedAtUpperLimit() != null) {
             if (properties.getCreatedAtLowerLimit() > properties.getCreatedAtUpperLimit()) {
-                String errorMessage = "'createdAtLowerLimit' must be greater than or equal to 'createdAtLowerLimit'";
+                String errorMessage = "'createdAtUpperLimit' must be greater than or equal to 'createdAtLowerLimit'";
                 errors.rejectValue("createdAtUpperLimit", "createdAtUpperLimit.invalid", errorMessage);
             }
         }
