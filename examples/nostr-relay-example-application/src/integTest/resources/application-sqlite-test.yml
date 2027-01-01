@@ -8,9 +8,6 @@ spring.datasource.driver-class-name: org.sqlite.JDBC
 spring.datasource.hikari.pool-name: SQLitePool
 spring.datasource.hikari.maximum-pool-size: 1 #maximum pool size
 
-spring.docker.compose:
-  enabled: false
-
 org.tbk.nostr.example.relay:
   async-executor:
     max-pool-size: 1

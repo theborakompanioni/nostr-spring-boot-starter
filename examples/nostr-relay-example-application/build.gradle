@@ -50,6 +50,11 @@ dependencies {
     testImplementation project(':nostr:nostr-client')
     testImplementation project(':nostr:nostr-persona')
     integTestImplementation "org.postgresql:postgresql:${rootProject.ext.postgresqlVersion}"
-    integTestImplementation 'org.springframework.boot:spring-boot-docker-compose'
     integTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    integTestImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+configurations.matching { it.name.startsWith('integTest') }.configureEach {
+    // testcontainers and kotlin-stdlib (via nostr-core) ask for different versions
+    resolutionStrategy.force 'org.jetbrains:annotations:26.1.0'
 }

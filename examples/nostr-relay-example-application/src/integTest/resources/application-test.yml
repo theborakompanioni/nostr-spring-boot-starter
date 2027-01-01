@@ -6,22 +6,13 @@ debug: false
 logging.file.name: application-test.log
 logging.level.org.tbk.nostr: TRACE
 
-spring.datasource.url: 'jdbc:postgresql://localhost:15432/regtest_nostr_relay0'
-spring.datasource.username: regtest_nostr_relay0
-spring.datasource.password: regtest_nostr_relay0
+# url, username and password: see PostgresTestConfiguration
 spring.datasource.driver-class-name: org.postgresql.Driver
 spring.datasource.hikari.pool-name: PostgresPool
 spring.datasource.hikari.maximum-pool-size: 10
 # the tests keep many application contexts open: each returns the connections it does not use
 spring.datasource.hikari.minimum-idle: 1
 spring.datasource.hikari.idle-timeout: 45000
-
-spring.docker.compose:
-  enabled: true
-  file: ../../docker/regtest/pg/docker-compose.yml
-  stop.command: DOWN # STOP is default, DOWN stops and removes containers and networks
-  stop.arguments: --volumes
-  skip.in-tests: false
 
 org.tbk.nostr.example.relay:
   async-executor:
