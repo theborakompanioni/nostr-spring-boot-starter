@@ -6,7 +6,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Lazy;
 import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
+import org.tbk.nostr.relay.config.NostrRelaySetupException;
 import org.tbk.nostr.base.Kinds;
 import org.tbk.nostr.proto.Filter;
 import org.tbk.nostr.proto.IdList;
@@ -27,13 +29,15 @@ import org.tbk.nostr.store.EventStore;
 @ConditionalOnBean({EventStore.class, VanishRequestValidator.class})
 class Nip62StoreAutoConfiguration {
 
+    // nobody asks for it
     @Bean
+    @Lazy(false)
     InitializingBean nostrRelayAppliedVanishRequestsCheck(EventStore store) {
         return () -> {
             if (!store.appliesVanish()) {
-                throw new IllegalStateException("NIP-62: requests to vanish are accepted, but the store does not apply them: "
-                                                + "set 'org.tbk.nostr.store.apply-vanish-requests' to true, or "
-                                                + "'org.tbk.nostr.nip62.enabled' to false");
+                throw new NostrRelaySetupException("NIP-62: requests to vanish are accepted, but the store does not apply them",
+                        "set 'org.tbk.nostr.store.apply-vanish-requests' to true, or "
+                        + "'org.tbk.nostr.nip62.enabled' to false");
             }
         };
     }

@@ -8,10 +8,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
+import org.tbk.nostr.relay.config.NostrRelaySetupException;
 import org.tbk.nostr.relay.handler.AuthRequestHandler;
 import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
@@ -27,6 +29,7 @@ import org.tbk.nostr.relay.nip42.validation.AuthEventValidator;
 import java.time.Clock;
 
 @AutoConfiguration
+@Lazy(false)
 @ConditionalOnRelayEnabled
 @AutoConfigureBefore(NostrRelayAutoConfiguration.class)
 @EnableConfigurationProperties({Nip42Properties.class, NostrRelayProperties.class})
@@ -41,8 +44,8 @@ class Nip42AutoConfiguration {
     // also with a custom AuthRequestHandler: the hosts of auth events must be compared with something
     Nip42AutoConfiguration(Nip42Properties properties, NostrRelayProperties relayProperties) {
         if (relayProperties.getHosts().isEmpty()) {
-            throw new IllegalStateException("'org.tbk.nostr.relay.hosts' must not be empty if NIP-42 is enabled: "
-                                            + "configure the public hosts of this relay");
+            throw new NostrRelaySetupException("'org.tbk.nostr.relay.hosts' must not be empty if NIP-42 is enabled",
+                    "configure the public hosts of this relay");
         }
         this.properties = properties;
         this.relayProperties = relayProperties;
