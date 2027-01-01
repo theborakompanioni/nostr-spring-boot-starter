@@ -1,6 +1,7 @@
 package org.tbk.nostr.relay.config.nip18;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -16,7 +17,8 @@ import org.tbk.nostr.relay.validation.DefaultEventValidator;
 class Nip18AutoConfiguration {
 
     @Bean
-    RepostEventValidator repostEventValidator(DefaultEventValidator defaultEventValidator) {
+    @ConditionalOnMissingBean
+    RepostEventValidator nostrRelayRepostEventValidator(DefaultEventValidator defaultEventValidator) {
         return new RepostEventValidator(defaultEventValidator);
     }
 }

@@ -2,6 +2,7 @@ package org.tbk.nostr.relay.config.nip13;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -23,7 +24,8 @@ class Nip13AutoConfiguration {
     private final Nip13Properties properties;
 
     @Bean
-    ProofOfWorkEventValidator proofOfWorkEventValidator() {
+    @ConditionalOnMissingBean
+    ProofOfWorkEventValidator nostrRelayProofOfWorkEventValidator() {
         return new ProofOfWorkEventValidator(this.properties.getMinPowDifficulty(), this.properties.getRequireCommitment());
     }
 }

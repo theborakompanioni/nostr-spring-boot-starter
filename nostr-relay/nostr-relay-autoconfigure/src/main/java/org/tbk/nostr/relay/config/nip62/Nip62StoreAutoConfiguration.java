@@ -26,7 +26,7 @@ import org.tbk.nostr.store.EventStore;
 class Nip62StoreAutoConfiguration {
 
     @Bean
-    InitializingBean appliedVanishRequestsCheck(EventStore store) {
+    InitializingBean nostrRelayAppliedVanishRequestsCheck(EventStore store) {
         return () -> {
             if (!store.appliesVanish()) {
                 throw new IllegalStateException("NIP-62: requests to vanish are accepted, but the store does not apply them: "
@@ -41,7 +41,7 @@ class Nip62StoreAutoConfiguration {
      * others are not exempt: anyone could fill the store with them.
      */
     @Bean
-    AccessControlExemption vanishRequestExemption(EventStore store) {
+    AccessControlExemption nostrRelayVanishRequestExemption(EventStore store) {
         return event -> event.getKind() == Kinds.kindRequestToVanish.getValue()
                         && (store.isVanished(event.getPubkey().toByteArray()) || hasEvents(store, event.getPubkey()));
     }

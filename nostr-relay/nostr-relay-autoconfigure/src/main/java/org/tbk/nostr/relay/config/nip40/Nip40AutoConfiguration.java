@@ -1,5 +1,6 @@
 package org.tbk.nostr.relay.config.nip40;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -20,14 +21,16 @@ import org.tbk.nostr.relay.nip40.validation.ExpiredEventValidator;
 public class Nip40AutoConfiguration {
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(30)
-    ExpiredEventValidator expiredEventValidator() {
+    ExpiredEventValidator nostrRelayExpiredEventValidator() {
         return new ExpiredEventValidator();
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.EXPIRATION)
-    ExpiringEventHandlerInterceptor expiringEventHandlerInterceptor(Nip40Support support) {
+    ExpiringEventHandlerInterceptor nostrRelayExpiringEventHandlerInterceptor(Nip40Support support) {
         return new ExpiringEventHandlerInterceptor(support);
     }
 }

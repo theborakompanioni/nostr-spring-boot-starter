@@ -29,15 +29,17 @@ import java.util.List;
 class PluginAutoConfiguration {
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.MESSAGE_POLICIES)
-    MessagePolicies messagePolicies(ObjectProvider<MessagePolicy> policies,
+    MessagePolicies nostrRelayMessagePolicies(ObjectProvider<MessagePolicy> policies,
                                     ObjectProvider<AuthenticationChallenger> challenger) {
         return new MessagePolicies(policies.orderedStream().toList(), challenger.getIfAvailable());
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.ACCESS_CONTROL)
-    PublishPolicyInterceptor publishPolicyInterceptor(ObjectProvider<PublishPolicy> policies,
+    PublishPolicyInterceptor nostrRelayPublishPolicyInterceptor(ObjectProvider<PublishPolicy> policies,
                                                       ObjectProvider<AccessControlExemption> exemptions,
                                                       CommandInterceptor commandInterceptor,
                                                       ObjectProvider<AuthenticationChallenger> challenger) {
@@ -46,15 +48,16 @@ class PluginAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.COMMANDS)
-    CommandInterceptor commandInterceptor(ObjectProvider<CommandHandler> handlers) {
+    CommandInterceptor nostrRelayCommandInterceptor(ObjectProvider<CommandHandler> handlers) {
         return new CommandInterceptor(handlers.orderedStream().toList());
     }
 
     @Bean
     @ConditionalOnBean(NostrSupport.class)
     @ConditionalOnMissingBean
-    EventReader eventReader(NostrSupport support) {
+    EventReader nostrRelayEventReader(NostrSupport support) {
         return filter -> support.findAll(List.of(filter)).collectList().block();
     }
 }

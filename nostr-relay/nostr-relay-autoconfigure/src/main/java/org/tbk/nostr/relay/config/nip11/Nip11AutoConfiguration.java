@@ -2,6 +2,7 @@ package org.tbk.nostr.relay.config.nip11;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -37,7 +38,8 @@ class Nip11AutoConfiguration {
     private final Nip11Properties properties;
 
     @Bean
-    RelayInfoWriterFilter relayInfoWriterFilter(ObjectProvider<RelayInfoContributor> contributors,
+    @ConditionalOnMissingBean
+    RelayInfoWriterFilter nostrRelayRelayInfoWriterFilter(ObjectProvider<RelayInfoContributor> contributors,
                                                 ObjectProvider<RelayInfoDocumentCustomizer> customizers) {
         RelayInfoDocument.Builder document = properties.getRelayInfo().toRelayInfoDocument();
         RelayInfoDocument.Limitation.Builder limitation = RelayInfoDocument.Limitation.newBuilder()

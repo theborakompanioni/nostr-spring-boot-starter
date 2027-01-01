@@ -48,29 +48,31 @@ class Nip42AutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(Nip42Support.class)
-    Nip42Support simpleNip42Support() {
+    Nip42Support nostrRelaySimpleNip42Support() {
         return new SimpleNip42Support();
     }
 
     @Bean
-    AuthConnectionEstablishedHandler authConnectionEstablishedHandler(Nip42Support nip42Support) {
+    @ConditionalOnMissingBean
+    AuthConnectionEstablishedHandler nostrRelayAuthConnectionEstablishedHandler(Nip42Support nip42Support) {
         return new AuthConnectionEstablishedHandler(nip42Support);
     }
 
     @Bean
     @ConditionalOnMissingBean(AuthenticationChallenger.class)
-    AuthenticationChallenger authenticationChallenger(Nip42Support nip42Support) {
+    AuthenticationChallenger nostrRelayAuthenticationChallenger(Nip42Support nip42Support) {
         return new SimpleAuthenticationChallenger(nip42Support);
     }
 
     @Bean
-    AuthEventValidator authEventValidator() {
+    @ConditionalOnMissingBean
+    AuthEventValidator nostrRelayAuthEventValidator() {
         return new AuthEventValidator();
     }
 
     @Bean
     @ConditionalOnMissingBean(AuthRequestHandler.class)
-    AuthRequestHandler simpleAuthRequestHandler(Nip42Support nip42Support, ApplicationEventPublisher eventPublisher) {
+    AuthRequestHandler nostrRelaySimpleAuthRequestHandler(Nip42Support nip42Support, ApplicationEventPublisher eventPublisher) {
         return new SimpleAuthRequestHandler(
                 nip42Support,
                 eventPublisher,
@@ -83,7 +85,7 @@ class Nip42AutoConfiguration {
     @Bean
     @Order(InterceptorOrder.AUTHENTICATION)
     @ConditionalOnMissingBean(AuthenticationInterceptor.class)
-    AuthenticationInterceptor simpleAuthenticationInterceptor(Nip42Support nip42Support, AuthenticationChallenger challenger) {
+    AuthenticationInterceptor nostrRelaySimpleAuthenticationInterceptor(Nip42Support nip42Support, AuthenticationChallenger challenger) {
         return new SimpleAuthenticationInterceptor(nip42Support, challenger);
     }
 

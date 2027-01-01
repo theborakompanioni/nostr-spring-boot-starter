@@ -1,6 +1,7 @@
 package org.tbk.nostr.relay.config.nip9;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -21,14 +22,16 @@ import org.tbk.nostr.relay.nip9.validation.DeletionEventValidator;
 public class Nip9AutoConfiguration {
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.DELETION)
-    DeletionEventHandlerInterceptor nip9RequestHandlerInterceptor(Nip9Support support) {
+    DeletionEventHandlerInterceptor nostrRelayNip9RequestHandlerInterceptor(Nip9Support support) {
         return new DeletionEventHandlerInterceptor(support);
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(9_000_000)
-    DeletionEventValidator deletionEventValidator() {
+    DeletionEventValidator nostrRelayDeletionEventValidator() {
         return new DeletionEventValidator();
     }
 }

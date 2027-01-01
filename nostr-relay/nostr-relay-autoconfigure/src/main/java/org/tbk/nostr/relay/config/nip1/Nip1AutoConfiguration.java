@@ -1,6 +1,7 @@
 package org.tbk.nostr.relay.config.nip1;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -21,16 +22,18 @@ public class Nip1AutoConfiguration {
 
     // validators
     @Bean
+    @ConditionalOnMissingBean
     @Order(20)
-    AddressableEventValidator addressableEventValidator() {
+    AddressableEventValidator nostrRelayAddressableEventValidator() {
         return new AddressableEventValidator();
     }
     // validators - end
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.REPLACEABLE)
     @ConditionalOnBean(Nip1Support.class)
-    ReplaceableEventInterceptor replaceableEventRequestHandlerInterceptor(Nip1Support support) {
+    ReplaceableEventInterceptor nostrRelayReplaceableEventRequestHandlerInterceptor(Nip1Support support) {
         return new ReplaceableEventInterceptor(support);
     }
 

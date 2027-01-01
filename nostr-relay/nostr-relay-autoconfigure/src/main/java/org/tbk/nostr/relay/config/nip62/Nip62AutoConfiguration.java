@@ -31,7 +31,7 @@ class Nip62AutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(type = "org.tbk.nostr.relay.nip62.validation.VanishRequestValidator")
-    VanishRequestUnsupportedValidator vanishRequestUnsupportedValidator() {
+    VanishRequestUnsupportedValidator nostrRelayVanishRequestUnsupportedValidator() {
         return new VanishRequestUnsupportedValidator();
     }
 
@@ -43,7 +43,7 @@ class Nip62AutoConfiguration {
         @Bean
         @ConditionalOnMissingBean
         @Order(InterceptorOrder.VANISH)
-        VanishRequestInterceptor vanishRequestInterceptor() {
+        VanishRequestInterceptor nostrRelayVanishRequestInterceptor() {
             return new VanishRequestInterceptor();
         }
     }
@@ -55,7 +55,7 @@ class Nip62AutoConfiguration {
 
         @Bean
         @ConditionalOnMissingBean
-        VanishRequestValidator vanishRequestValidator(NostrRelayProperties relayProperties) {
+        VanishRequestValidator nostrRelayVanishRequestValidator(NostrRelayProperties relayProperties) {
             List<String> hosts = relayProperties.getHosts();
             if (hosts.isEmpty()) {
                 log.warn("NIP-62: 'org.tbk.nostr.relay.hosts' is not set. Only requests to vanish addressed to all relays "

@@ -39,13 +39,13 @@ public class NostrRelayAutoConfiguration {
     // relays searching stored events (NIP-50) should provide their own bean, interpreting queries like their storage
     @Bean
     @ConditionalOnMissingBean(SearchMatcher.class)
-    SearchMatcher simpleSearchMatcher() {
+    SearchMatcher nostrRelaySimpleSearchMatcher() {
         return SearchMatcher.simple();
     }
 
     @Bean
     @ConditionalOnMissingBean(SubscriptionSupport.class)
-    SimpleSubscriptionSupport simpleSubscriptionSupport(SearchMatcher searchMatcher) {
+    SimpleSubscriptionSupport nostrRelaySimpleSubscriptionSupport(SearchMatcher searchMatcher) {
         return new SimpleSubscriptionSupport(searchMatcher);
     }
 
@@ -55,48 +55,54 @@ public class NostrRelayAutoConfiguration {
     // methods of interceptors with a higher order value (e.g. NIP-09 and NIP-01 replaceable events, which might delete
     // the handled event)
     @Order(InterceptorOrder.EVENT_STREAM)
-    SimpleEventStreamSupport simpleEventStreamSupport() {
+    SimpleEventStreamSupport nostrRelaySimpleEventStreamSupport() {
         return new SimpleEventStreamSupport();
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @ConditionalOnBean({SubscriptionSupport.class, EventStreamSupport.class})
-    EventToSubscribers eventToSubscribers(SubscriptionSupport subscriptionSupport,
+    EventToSubscribers nostrRelayEventToSubscribers(SubscriptionSupport subscriptionSupport,
                                           EventStreamSupport eventStreamSupport) {
         return new EventToSubscribers(subscriptionSupport, eventStreamSupport);
     }
 
     // validators
     @Bean
+    @ConditionalOnMissingBean
     @Order(0)
-    DefaultEventValidator defaultEventValidator() {
+    DefaultEventValidator nostrRelayDefaultEventValidator() {
         return new DefaultEventValidator();
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(10)
-    CreatedAtLimitEventValidator createdAtLimitEventValidator() {
+    CreatedAtLimitEventValidator nostrRelayCreatedAtLimitEventValidator() {
         return new CreatedAtLimitEventValidator(relayProperties.getCreatedAtLowerLimit(), relayProperties.getCreatedAtUpperLimit());
     }
     // validators - end
 
     // interceptors
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.VALIDATION)
-    ValidatingEventInterceptor validatingEventRequestHandlerInterceptor(List<EventValidator> validators, MessageSource messageSource) {
+    ValidatingEventInterceptor nostrRelayValidatingEventRequestHandlerInterceptor(List<EventValidator> validators, MessageSource messageSource) {
         return new ValidatingEventInterceptor(validators, messageSource);
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.MAX_FILTER_COUNT)
-    MaxFilterCountInterceptor maxFilterCountReqRequestHandlerInterceptor() {
+    MaxFilterCountInterceptor nostrRelayMaxFilterCountReqRequestHandlerInterceptor() {
         return new MaxFilterCountInterceptor(relayProperties.getMaxFilterCount());
     }
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.SUBSCRIPTION)
     @ConditionalOnBean(SubscriptionSupport.class)
-    SubscriptionInterceptor subscriptionHandlerInterceptor(SubscriptionSupport support) {
+    SubscriptionInterceptor nostrRelaySubscriptionHandlerInterceptor(SubscriptionSupport support) {
         return new SubscriptionInterceptor(support);
     }
     // interceptors - end
@@ -105,45 +111,45 @@ public class NostrRelayAutoConfiguration {
     @Bean
     @ConditionalOnBean(NostrSupport.class)
     @ConditionalOnMissingBean(ReqRequestHandler.class)
-    DefaultReqRequestHandler defaultReqRequestHandler(NostrSupport support) {
+    DefaultReqRequestHandler nostrRelayDefaultReqRequestHandler(NostrSupport support) {
         return new DefaultReqRequestHandler(support);
     }
 
     @Bean
     @ConditionalOnBean(NostrSupport.class)
     @ConditionalOnMissingBean(EventRequestHandler.class)
-    DefaultEventRequestHandler defaultEventRequestHandler(NostrSupport support) {
+    DefaultEventRequestHandler nostrRelayDefaultEventRequestHandler(NostrSupport support) {
         return new DefaultEventRequestHandler(support);
     }
 
     @Bean
     @ConditionalOnMissingBean(CloseRequestHandler.class)
-    DefaultCloseRequestHandler defaultCloseRequestHandler() {
+    DefaultCloseRequestHandler nostrRelayDefaultCloseRequestHandler() {
         return new DefaultCloseRequestHandler();
     }
 
 
     @Bean
     @ConditionalOnMissingBean(AuthRequestHandler.class)
-    DefaultAuthRequestHandler defaultAuthRequestHandler() {
+    DefaultAuthRequestHandler nostrRelayDefaultAuthRequestHandler() {
         return new DefaultAuthRequestHandler();
     }
 
     @Bean
     @ConditionalOnMissingBean(CountRequestHandler.class)
-    DefaultCountRequestHandler defaultCountRequestHandler() {
+    DefaultCountRequestHandler nostrRelayDefaultCountRequestHandler() {
         return new DefaultCountRequestHandler();
     }
 
     @Bean
     @ConditionalOnMissingBean(UnknownRequestHandler.class)
-    DefaultUnknownRequestHandler defaultUnknownRequestHandler() {
+    DefaultUnknownRequestHandler nostrRelayDefaultUnknownRequestHandler() {
         return new DefaultUnknownRequestHandler();
     }
 
     @Bean
     @ConditionalOnMissingBean(ParseErrorHandler.class)
-    DefaultParseErrorHandler defaultParseErrorHandler() {
+    DefaultParseErrorHandler nostrRelayDefaultParseErrorHandler() {
         return new DefaultParseErrorHandler();
     }
     // request handler - end
@@ -170,6 +176,7 @@ public class NostrRelayAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
     NostrRequestHandlerExecutionChain nostrRequestHandlerExecutionChain(List<RequestHandlerInterceptor> interceptors) {
         return new NostrRequestHandlerExecutionChain(interceptors);
     }
@@ -183,11 +190,12 @@ public class NostrRelayAutoConfiguration {
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(SessionKeepAlive.class)
     @Conditional(KeepAliveEnabledCondition.class)
-    SessionKeepAlive sessionKeepAlive() {
+    SessionKeepAlive nostrRelaySessionKeepAlive() {
         return new SessionKeepAlive(relayProperties.getPingInterval(), relayProperties.getIdleTimeout());
     }
 
     @Bean
+    @ConditionalOnMissingBean
     NostrWebSocketHandlerDispatcher nostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
                                                                     NostrRequestHandlerExecutionChain executionChain,
                                                                     NostrWebSocketHandler nostrWebSocketHandler,

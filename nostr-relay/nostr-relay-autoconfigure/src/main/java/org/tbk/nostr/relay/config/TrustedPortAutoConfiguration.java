@@ -29,7 +29,7 @@ class TrustedPortAutoConfiguration {
     static class TomcatConfiguration {
 
         @Bean
-        WebServerFactoryCustomizer<TomcatServletWebServerFactory> tomcatTrustedPortCustomizer(NostrRelayProperties properties) {
+        WebServerFactoryCustomizer<TomcatServletWebServerFactory> nostrRelayTomcatTrustedPortCustomizer(NostrRelayProperties properties) {
             return factory -> {
                 Connector connector = new Connector();
                 connector.setPort(properties.getTrustedPort());
@@ -44,7 +44,7 @@ class TrustedPortAutoConfiguration {
     static class JettyConfiguration {
 
         @Bean
-        WebServerFactoryCustomizer<JettyServletWebServerFactory> jettyTrustedPortCustomizer(NostrRelayProperties properties) {
+        WebServerFactoryCustomizer<JettyServletWebServerFactory> nostrRelayJettyTrustedPortCustomizer(NostrRelayProperties properties) {
             return factory -> factory.addServerCustomizers((Server server) -> {
                 ServerConnector connector = new ServerConnector(server);
                 connector.setHost(TrustedPort.ADDRESS);

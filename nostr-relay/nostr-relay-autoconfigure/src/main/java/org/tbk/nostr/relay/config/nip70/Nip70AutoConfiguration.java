@@ -1,5 +1,6 @@
 package org.tbk.nostr.relay.config.nip70;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
@@ -16,8 +17,9 @@ import org.tbk.nostr.relay.nip70.interceptor.ProtectedEventInterceptor;
 public class Nip70AutoConfiguration {
 
     @Bean
+    @ConditionalOnMissingBean
     @Order(InterceptorOrder.PROTECTED_EVENTS)
-    ProtectedEventInterceptor protectedEventInterceptor(@Value("${org.tbk.nostr.nip42.enabled:false}") boolean authenticationSupported) {
+    ProtectedEventInterceptor nostrRelayProtectedEventInterceptor(@Value("${org.tbk.nostr.nip42.enabled:false}") boolean authenticationSupported) {
         return new ProtectedEventInterceptor(authenticationSupported);
     }
 }
