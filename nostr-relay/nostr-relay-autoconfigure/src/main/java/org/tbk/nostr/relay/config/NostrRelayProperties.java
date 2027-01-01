@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 @ConfigurationProperties(
         prefix = "org.tbk.nostr.relay",
@@ -36,6 +37,10 @@ public class NostrRelayProperties implements Validator {
 
     private static final Duration IDLE_TIMEOUT_DEFAULT = Duration.ofSeconds(60);
 
+    /**
+     * The path of the relay, e.g. {@code /relay} (default: {@code /}). Only websocket clients (and NIP-11) are served
+     * there: pages of the application at the same path still work.
+     */
     @Nullable
     private String websocketPath;
 
@@ -109,8 +114,19 @@ public class NostrRelayProperties implements Validator {
     @Nullable
     private Boolean enabled;
 
+    /**
+     * Whether everyone can connect to the relay, whatever the security rules of the application (default: true). If
+     * not, the rules of the application apply to the path of the relay.
+     */
+    @Nullable
+    private Boolean publicAccess;
+
     public boolean isEnabled() {
         return enabled == null || enabled;
+    }
+
+    public boolean isPublicAccess() {
+        return publicAccess == null || publicAccess;
     }
 
     @Nullable
@@ -135,9 +151,19 @@ public class NostrRelayProperties implements Validator {
         }
     }
 
+    /**
+     * No wildcards, and nothing that is encoded or normalized in requests.
+     */
+    private static boolean isPlainPath(String path) {
+        return path.chars().noneMatch(it -> "*{}?#;%\\".indexOf(it) >= 0 || Character.isWhitespace(it))
+               && !path.contains("//")
+               && Stream.of(path.split("/")).noneMatch(it -> it.equals(".") || it.equals(".."));
+    }
+
     public String getWebsocketPath() {
         return Optional.ofNullable(websocketPath)
                 .filter(it -> !it.isBlank())
+                .map(it -> it.startsWith("/") ? it : "/" + it)
                 .orElse(DEFAULT_WEBSOCKET_PATH);
     }
 
@@ -178,6 +204,10 @@ public class NostrRelayProperties implements Validator {
     public void validate(Object target, Errors errors) {
         NostrRelayProperties properties = (NostrRelayProperties) target;
 
+        if (!isPlainPath(properties.getWebsocketPath())) {
+            String errorMessage = "'websocketPath' must be a plain path, e.g. '/relay' (without wildcards, spaces, '?', '#', ';', '%%', '\\', '//', '.' or '..'): '%s'".formatted(properties.getWebsocketPath());
+            errors.rejectValue("websocketPath", "websocketPath.invalid", errorMessage);
+        }
         if (properties.getMaxLimitPerFilter() <= 0) {
             String errorMessage = "'maxLimitPerFilter' must be greater than zero";
             errors.rejectValue("maxLimitPerFilter", "maxLimitPerFilter.invalid", errorMessage);

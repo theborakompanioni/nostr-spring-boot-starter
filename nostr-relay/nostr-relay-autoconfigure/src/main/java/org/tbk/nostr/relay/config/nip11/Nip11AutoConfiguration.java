@@ -10,11 +10,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletPath;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.nip11.RelayInfoDocument;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.config.NostrRelayProperties;
+import org.tbk.nostr.relay.config.RelayFilterOrder;
+import org.tbk.nostr.relay.config.RelayPath;
 import org.tbk.nostr.relay.nip11.RelayInfoWriterFilter;
 import org.tbk.nostr.relay.plugin.RelayInfo;
 import org.tbk.nostr.relay.plugin.RelayInfoContributor;
@@ -42,7 +47,8 @@ class Nip11AutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     RelayInfoWriterFilter nostrRelayRelayInfoWriterFilter(ObjectProvider<RelayInfoContributor> contributors,
-                                                ObjectProvider<RelayInfoDocumentCustomizer> customizers) {
+                                                ObjectProvider<RelayInfoDocumentCustomizer> customizers,
+                                                ObjectProvider<DispatcherServletPath> servlet) {
         RelayInfoDocument.Builder document = properties.getRelayInfo().toRelayInfoDocument();
         RelayInfoDocument.Limitation.Builder limitation = RelayInfoDocument.Limitation.newBuilder()
                 .maxLimit(relayProperties.getMaxLimitPerFilter())
@@ -54,7 +60,14 @@ class Nip11AutoConfiguration {
         contribute(contributors, document, limitation);
         // applications have the last word
         customizers.orderedStream().forEach(it -> it.customize(document, limitation));
-        return new RelayInfoWriterFilter(relayProperties.getWebsocketPath(), document.limitation(limitation.build()).build());
+        return new RelayInfoWriterFilter(RelayPath.of(relayProperties, servlet), document.limitation(limitation.build()).build());
+    }
+
+    @Bean
+    FilterRegistrationBean<RelayInfoWriterFilter> nostrRelayInfoWriterFilterRegistration(RelayInfoWriterFilter filter, Environment environment) {
+        FilterRegistrationBean<RelayInfoWriterFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setOrder(RelayFilterOrder.of(relayProperties, environment));
+        return registration;
     }
 
     private void contribute(ObjectProvider<RelayInfoContributor> contributors,

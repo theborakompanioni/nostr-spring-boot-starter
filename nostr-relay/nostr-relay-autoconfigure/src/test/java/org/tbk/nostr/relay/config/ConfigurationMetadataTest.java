@@ -19,6 +19,7 @@ class ConfigurationMetadataTest {
 
         for (String property : List.of(
                 "org.tbk.nostr.relay.enabled",
+                "org.tbk.nostr.relay.public-access",
                 "org.tbk.nostr.relay.websocket-path",
                 "org.tbk.nostr.relay.max-filter-count",
                 "org.tbk.nostr.relay.ping-interval",

@@ -193,7 +193,8 @@ public class NostrRelayAutoConfiguration {
         return new SessionKeepAlive(relayProperties.getPingInterval(), relayProperties.getIdleTimeout());
     }
 
-    @Bean
+    // not a candidate where the application injects its own `WebSocketHandler`
+    @Bean(defaultCandidate = false)
     @ConditionalOnMissingBean
     NostrWebSocketHandlerDispatcher nostrWebSocketHandlerDispatcher(NostrRequestReader requestReader,
                                                                     NostrRequestHandlerExecutionChain executionChain,
