@@ -15,6 +15,8 @@ dependencies {
     api project(':nostr-relay:nostr-relay-nip42')
     api project(':nostr-relay:nostr-relay-nip62')
     api project(':nostr-relay:nostr-relay-nip70')
+    api project(':nostr-relay:nostr-relay-store')
+    api project(':nostr-relay:nostr-relay-utils')
 
     api project(':nostr-relay:nostr-relay-autoconfigure')
 
@@ -23,6 +25,19 @@ dependencies {
 
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.security:spring-security-core'
     implementation 'org.springframework.boot:spring-boot-starter'
+
+    testImplementation project(':nostr-store:nostr-store-starter')
+    testImplementation project(':nostr:nostr-identity')
+    testImplementation 'org.springframework:spring-jdbc'
+
+    integTestImplementation 'org.springframework.boot:spring-boot-starter-jetty'
+}
+
+// the integration tests run on jetty
+configurations.matching { it.name.startsWith('integTest') }.configureEach {
+    exclude group: 'org.springframework.boot', module: 'spring-boot-starter-tomcat'
+    exclude group: 'org.springframework.boot', module: 'spring-boot-tomcat'
+    exclude group: 'org.apache.tomcat.embed'
 }
