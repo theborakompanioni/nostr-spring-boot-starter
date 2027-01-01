@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.nips.Nip9;
+import org.tbk.nostr.relay.config.ClientOnlyEvents;
 import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
 import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
 import org.tbk.nostr.relay.interceptor.InterceptorOrder;
@@ -28,6 +30,11 @@ public class Nip9AutoConfiguration {
     @Order(InterceptorOrder.DELETION)
     DeletionEventHandlerInterceptor nostrRelayNip9RequestHandlerInterceptor(Nip9Support support) {
         return new DeletionEventHandlerInterceptor(support);
+    }
+
+    @Bean
+    ClientOnlyEvents nostrRelayDeletionClientOnlyEvents() {
+        return new ClientOnlyEvents("deletion requests", Nip9::isDeletionEvent);
     }
 
     @Bean

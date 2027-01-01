@@ -6,17 +6,21 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.MessageSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.annotation.Order;
+import org.tbk.nostr.proto.OkResponse;
 import org.tbk.nostr.relay.*;
 import org.tbk.nostr.relay.handler.*;
 import org.tbk.nostr.relay.interceptor.*;
 import org.tbk.nostr.relay.request.NostrRequestReader;
 import org.tbk.nostr.relay.support.EventToSubscribers;
 import org.tbk.nostr.relay.support.SimpleEventStreamSupport;
+import org.tbk.nostr.relay.support.SimpleNostrRelayPublisher;
 import org.tbk.nostr.relay.support.SimpleSubscriptionSupport;
 import org.tbk.nostr.relay.support.plugin.MessagePolicies;
 import org.tbk.nostr.relay.validation.CreatedAtLimitEventValidator;
@@ -58,12 +62,30 @@ public class NostrRelayAutoConfiguration {
         return new SimpleEventStreamSupport();
     }
 
+    // nobody asks for it
     @Bean
+    @Lazy(false)
     @ConditionalOnMissingBean
     @ConditionalOnBean({SubscriptionSupport.class, EventStreamSupport.class})
     EventToSubscribers nostrRelayEventToSubscribers(SubscriptionSupport subscriptionSupport,
                                           EventStreamSupport eventStreamSupport) {
         return new EventToSubscribers(subscriptionSupport, eventStreamSupport);
+    }
+
+    @Bean
+    @ConditionalOnBean({NostrSupport.class, EventToSubscribers.class})
+    @ConditionalOnMissingBean(NostrRelayPublisher.class)
+    NostrRelayPublisher simpleNostrRelayPublisher(ValidatingEventInterceptor validation, NostrSupport support,
+                                                  EventToSubscribers subscribers, ObjectProvider<ClientOnlyEvents> clientOnly) {
+        NostrRelayPublisher publisher = new SimpleNostrRelayPublisher(validation, support, subscribers);
+        return event -> clientOnly.orderedStream()
+                .filter(it -> it.events().test(event))
+                .findFirst()
+                .map(it -> OkResponse.newBuilder()
+                        .setEventId(event.getId())
+                        .setMessage("unsupported: Publishing %s takes a NostrRelayPublisher of the application.".formatted(it.what()))
+                        .build())
+                .orElseGet(() -> publisher.publish(event));
     }
 
     // validators
@@ -104,6 +126,13 @@ public class NostrRelayAutoConfiguration {
     SubscriptionInterceptor nostrRelaySubscriptionHandlerInterceptor(SubscriptionSupport support) {
         return new SubscriptionInterceptor(support);
     }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @Order(InterceptorOrder.EVENT_RECEIVED)
+    EventReceivedInterceptor nostrRelayEventReceivedInterceptor(ApplicationEventPublisher publisher) {
+        return new EventReceivedInterceptor(publisher);
+    }
     // interceptors - end
 
     // request handler
@@ -119,6 +148,26 @@ public class NostrRelayAutoConfiguration {
     @ConditionalOnMissingBean(EventRequestHandler.class)
     DefaultEventRequestHandler nostrRelayDefaultEventRequestHandler(NostrSupport support) {
         return new DefaultEventRequestHandler(support);
+    }
+
+    @Bean
+    @Lazy(false)
+    @ConditionalOnMissingBean(ReqRequestHandler.class)
+    ReqRequestHandler nostrRelayMissingReqRequestHandler() {
+        throw missingNostrSupport();
+    }
+
+    @Bean
+    @Lazy(false)
+    @ConditionalOnMissingBean(EventRequestHandler.class)
+    EventRequestHandler nostrRelayMissingEventRequestHandler() {
+        throw missingNostrSupport();
+    }
+
+    private static NostrRelaySetupException missingNostrSupport() {
+        return new NostrRelaySetupException("It does not know where to keep events",
+                "Add 'nostr-store-starter' and set 'org.tbk.nostr.store.url' (e.g. 'jdbc:sqlite:nostr.db'), define a bean of type NostrSupport, "
+                + "or set 'org.tbk.nostr.relay.enabled' to false");
     }
 
     @Bean

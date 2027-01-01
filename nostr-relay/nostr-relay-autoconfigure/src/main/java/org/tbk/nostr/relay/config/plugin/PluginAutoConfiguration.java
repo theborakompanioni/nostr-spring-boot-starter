@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.tbk.nostr.relay.config.ConditionalOnRelayEnabled;
+import org.tbk.nostr.relay.config.NostrRelayAutoConfiguration;
+import org.tbk.nostr.relay.config.store.NostrRelayStoreAutoConfiguration;
 import org.tbk.nostr.relay.NostrSupport;
 import org.tbk.nostr.relay.interceptor.AccessControlExemption;
 import org.tbk.nostr.relay.interceptor.AuthenticationChallenger;
@@ -25,7 +27,7 @@ import java.util.List;
 /**
  * Runs the plugins of the relay: beans of the types in {@code org.tbk.nostr.relay.plugin}.
  */
-@AutoConfiguration
+@AutoConfiguration(after = NostrRelayStoreAutoConfiguration.class, before = NostrRelayAutoConfiguration.class)
 @ConditionalOnRelayEnabled
 @ConditionalOnClass(PublishPolicyInterceptor.class)
 class PluginAutoConfiguration {
