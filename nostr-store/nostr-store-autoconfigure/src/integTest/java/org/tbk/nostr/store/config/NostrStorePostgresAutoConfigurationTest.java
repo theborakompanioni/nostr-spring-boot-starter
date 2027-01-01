@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class NostrStorePostgresAutoConfigurationTest {
-    private static final PostgreSQLContainer CONTAINER = new PostgreSQLContainer("postgres:18.1-alpine");
+    // postgres:18.7-alpine3.25
+    private static final PostgreSQLContainer CONTAINER = new PostgreSQLContainer("postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5");
 
     static {
         CONTAINER.start();

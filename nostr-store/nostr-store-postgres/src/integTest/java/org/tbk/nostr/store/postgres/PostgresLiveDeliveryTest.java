@@ -183,7 +183,8 @@ class PostgresLiveDeliveryTest {
     @Test
     void itShouldReconnectIfTheDatabaseStopsAnswering() throws Exception {
         // a container of its own: it is paused
-        try (PostgreSQLContainer container = new PostgreSQLContainer("postgres:18.1-alpine");
+        // postgres:18.7-alpine3.25
+        try (PostgreSQLContainer container = new PostgreSQLContainer("postgres@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5");
              HikariDataSource pool = new HikariDataSource()) {
             container.start();
             pool.setJdbcUrl(container.getJdbcUrl());
