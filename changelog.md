@@ -6,37 +6,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Breaking
-- relay: everyone can connect to the relay, also if the application has security rules; set
-  `org.tbk.nostr.relay.public-access: false` to apply them
-- relay: `org.tbk.nostr.relay.websocket-path` is relative to the context path, also for relay information (NIP-11),
-  case-sensitive, and a plain path: without wildcards, spaces or other special characters
-- relay: fails to start if the application has a websocket of its own at the path of the relay
-- relay: websockets are not enabled for the application anymore: add `@EnableWebSocket` to use your own; the message
-  buffer size of the web server is not changed
-- relay: beans of the auto-configuration are renamed (`nostrRelay...`); `NostrRelayProperties` has new fields;
-  `NostrWebSocketHandlerDispatcher` is not injected by type anymore
-- relay: sessions do not have the attributes of the HTTP session of the application anymore
-- relay-starter: does not bring `spring-boot-starter-security` anymore
-- relay-utils: `MoreHttpRequests.requestUriMatches` is removed, see `RequestPathMatcher`
-- relay-nip11: requests to read only are answered (`GET`, `HEAD` and their preflight requests)
-- store: the application starts if the store cannot be opened; set `org.tbk.nostr.store.fail-fast: true` to fail
+- relay: everyone can connect, also if the application has security rules: set `org.tbk.nostr.relay.public-access: false`
+  to apply them
+- relay: `org.tbk.nostr.relay.websocket-path` is a plain path without wildcards, case-sensitive, and relative to the
+  context path. Startup fails if a websocket of the application has the same path
+- relay: does not configure websockets of the application anymore: add `@EnableWebSocket` to use your own
+- relay: sessions do not have the attributes of the HTTP session anymore
+- relay: beans are renamed (`nostrRelay...`), `NostrWebSocketHandlerDispatcher` is not injected by type anymore, and
+  `NostrRelayProperties` has new fields
+- relay-nip11: answers `GET`, `HEAD` and their preflight requests only
+- relay-utils: `MoreHttpRequests.requestUriMatches` is removed: use `RequestPathMatcher`
+- relay-starter, store-starter: do not bring `spring-boot-starter-security` and `spring-boot-starter-jdbc` anymore
+- store: the application starts if the store cannot be opened: set `org.tbk.nostr.store.fail-fast: true` to fail
 - store: takes part in transactions of the application
-- store: takes at most half of the connection pool, see `org.tbk.nostr.store.max-connections`
-- store: does not change SQLite databases of the application anymore (page size, incremental vacuum, `PRAGMA optimize` for
-  new connections)
-- store: events of other processes (postgres) are not received with pools other than Hikari, unless
-  `org.tbk.nostr.store.postgres.live-delivery` is `true`
-- store-starter: does not bring `spring-boot-starter-jdbc` anymore
+- store: takes at most half of the connection pool: see `org.tbk.nostr.store.max-connections`
+- store: does not change SQLite databases of the application anymore
+- store: on postgres, events of other processes are only received with Hikari pools: set
+  `org.tbk.nostr.store.postgres.live-delivery: true` for others
 
 ### Added
-- relay: any servlet application becomes a relay with `nostr-relay-starter` and `nostr-store-starter`, see the
-  [readme](nostr-relay/readme.md)
-- relay: `org.tbk.nostr.relay.enabled: false` switches the relay and its plugins off
-- relay: `NostrRelayPublisher` publishes events of the application, `NostrEventReceived` tells it about events of clients
-- relay: says what to do if it cannot start, and warns in reactive applications
-- relay-store: new module, keeps the events of the relay in the store; events stored by the application reach subscribers
-- store: `org.tbk.nostr.store.url` stores events in a database of their own, `org.tbk.nostr.store.data-source` picks
-  one of several, see the [readme](nostr-store/readme.md)
+- relay: makes any Spring MVC application a relay, see the [readme](nostr-relay/readme.md). Switch it off with
+  `org.tbk.nostr.relay.enabled: false`
+- relay: `NostrRelayPublisher` publishes events of the application, `NostrEventReceived` tells it about those of clients
+- relay-store: new module, keeps the events of the relay in the store
+- store: has a database of its own with `org.tbk.nostr.store.url`, or uses one of several with
+  `org.tbk.nostr.store.data-source`, see the [readme](nostr-store/readme.md)
 - starter, template: bring `nostr-core`, to create and sign events
 - embedded-relay-example: new example, an ordinary application that also is a relay
 
