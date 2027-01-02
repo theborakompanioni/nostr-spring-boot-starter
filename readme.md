@@ -8,179 +8,103 @@
     <img src="https://github.com/theborakompanioni/nostr-spring-boot-starter/blob/master/docs/assets/images/logo.png" alt="Logo" width="255" />
 </p>
 
-
 nostr-spring-boot-starter
 ===
 
-Spring boot starter projects for building [Nostr](https://github.com/nostr-protocol/nostr) applications.
-Whether you're building your own client or custom relay software, this framework provides most of what you
-need to write scalable and efficient solutions effortlessly.
+Connects a Spring Boot application to [Nostr](https://github.com/nostr-protocol/nostr):
+- publishes and fetches events, as a client of a relay
+- turns the application into a relay of its own, with events stored in SQLite or PostgreSQL
 
-**Note**: Most code is still experimental - **this is work in progress**.
+Nostr is an open protocol for social applications. Users are key pairs: they sign events, e.g. notes, and exchange them
+through servers called relays.
 
-- [x] [NIP-1](https://github.com/nostr-protocol/nips/blob/master/01.md)
-- [x] [NIP-6](https://github.com/nostr-protocol/nips/blob/master/06.md)
-- [x] [NIP-9](https://github.com/nostr-protocol/nips/blob/master/09.md)
-- [x] [NIP-10](https://github.com/nostr-protocol/nips/blob/master/10.md)
-- [x] [NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)
-- [x] [NIP-13](https://github.com/nostr-protocol/nips/blob/master/13.md)
-- [x] [NIP-18](https://github.com/nostr-protocol/nips/blob/master/18.md)
-- [x] [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md)
-- [x] [NIP-21](https://github.com/nostr-protocol/nips/blob/master/21.md)
-- [x] [NIP-24](https://github.com/nostr-protocol/nips/blob/master/24.md)
-- [x] [NIP-25](https://github.com/nostr-protocol/nips/blob/master/25.md)
-- [x] [NIP-30](https://github.com/nostr-protocol/nips/blob/master/30.md)
-- [x] [NIP-38](https://github.com/nostr-protocol/nips/blob/master/38.md)
-- [x] [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md)
-- [x] [NIP-42](https://github.com/nostr-protocol/nips/blob/master/42.md)
-- [x] [NIP-44](https://github.com/nostr-protocol/nips/blob/master/44.md)
-- [x] [NIP-45](https://github.com/nostr-protocol/nips/blob/master/45.md)
-- [x] [NIP-50](https://github.com/nostr-protocol/nips/blob/master/50.md)
-- [x] [NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)
-- [x] [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md)
-- [x] [NIP-70](https://github.com/nostr-protocol/nips/blob/master/70.md)
+You need Java 25 and Spring Boot 4. The project is **experimental**: expect breaking changes.
 
-Planned:
-- [ ] [NIP-02](https://github.com/nostr-protocol/nips/blob/master/02.md)
-- [ ] [NIP-60](https://github.com/nostr-protocol/nips/blob/master/60.md)
-- [ ] [NIP-64](https://github.com/nostr-protocol/nips/blob/master/64.md)
+## Publish and Fetch Events
 
-### Relay NIP compliance
+Add the starter in its [latest version](https://central.sonatype.com/artifact/io.github.theborakompanioni/nostr-starter):
 
-The relay (`nostr-relay` modules) implements NIP-01, NIP-09, NIP-11, NIP-13, NIP-18, NIP-40, NIP-42 and NIP-70.
-It is verified against the NIPs at revision
-[`8b67ed1`](https://github.com/nostr-protocol/nips/tree/8b67ed190132be48668d8d0e04384e25f842435c) (2026-12-27),
-pinned in [`.github/nips.env`](.github/nips.env). The compliance tests
-(e.g. [`NostrRelayComplianceTest`](examples/nostr-relay-example-application/src/integTest/java/org/tbk/nostr/example/relay/NostrRelayComplianceTest.java))
-cite the requirements they verify and link the NIPs at this revision.
-
-The [NIPs workflow](.github/workflows/nips.yml) checks weekly whether any of the supported NIPs changed since the
-pinned revision (`.github/scripts/check-nips.sh`, also runnable locally) and fails if so: review the changes, adapt
-the relay and its compliance tests, then update the pinned revision (and the links in the tests).
-
-### `nostr-proto`
-
-See [nostr-proto](https://github.com/theborakompanioni/nostr-proto) for protobuf definitions.
-
-```protobuf
-message Event {
-  bytes id = 1 [json_name = "id"];
-  bytes pubkey = 2 [json_name = "pubkey"];
-  uint64 created_at = 3 [json_name = "created_at"];
-  uint32 kind = 4 [json_name = "kind"];
-  repeated TagValue tags = 5 [json_name = "tags"];
-  string content = 6 [json_name = "content"];
-  bytes sig = 7 [json_name = "sig"];
-}
-
-[...]
+```groovy
+implementation "io.github.theborakompanioni:nostr-starter:VERSION"
 ```
 
-### `nostr-template`
+Choose a relay:
 
-Publish events easily.
+```yaml
+org.tbk.nostr.template:
+  relay-uri: 'wss://relay.example.org'
+```
+
+Inject `NostrTemplate`:
 
 ```java
-NostrTemplate template = new SimpleNostrTemplate(RelayUri.parse("wss://relay.example.org"));
-Signer signer = SimpleSigner.random();
+@Bean
+ApplicationRunner sayHello(NostrTemplate nostr) {
+    return args -> {
+        Signer signer = SimpleSigner.random(); // a new key pair
+        Event note = MoreEvents.createFinalizedTextNote(signer, "GM");
 
-Event event = MoreEvents.finalize(signer, Nip40.expire(
-    Nip1.createTextNote(signer.getPublicKey(), "GM"),
-    Instant.now().plusSeconds(60)
-));
+        OkResponse ok = nostr.send(note).block(Duration.ofSeconds(5));
+        System.out.println("Accepted: " + ok.getSuccess());
 
-template.send(event).block(Duration.ofSeconds(5));
-```
-
-### `nostr-relay` and `nostr-store`
-
-Make your application a relay, and store events in its database or one of their own: see
-[nostr-relay](nostr-relay/readme.md) and [nostr-store](nostr-store/readme.md).
-
-## Table of Contents
-
-- [Install](#install)
-- [Examples](#examples)
-- [Development](#development)
-- [Contributing](#contributing)
-- [Resources](#resources)
-- [License](#license)
-
-
-## Install
-
-[Download](https://search.maven.org/#search|g%3A%22io.github.theborakompanioni%22) from Maven Central.
-
-### Gradle
-```groovy
-repositories {
-    mavenCentral()
+        nostr.fetchEventsByAuthor(signer.getPublicKey())
+                .toIterable()
+                .forEach(event -> System.out.println("Fetched: " + event.getContent()));
+    };
 }
 ```
 
+## Run a Relay
+
+Works with Spring MVC, not with WebFlux.
+
 ```groovy
-// publish and fetch events (`NostrTemplate`)
-implementation "io.github.theborakompanioni:nostr-starter:${nostrSpringBootStarterVersion}"
-
-// run a relay
-implementation "io.github.theborakompanioni:nostr-relay-starter:${nostrSpringBootStarterVersion}"
-
-// store events (sqlite or postgres)
-implementation "io.github.theborakompanioni:nostr-store-starter:${nostrSpringBootStarterVersion}"
+implementation "io.github.theborakompanioni:nostr-relay-starter:VERSION"
+implementation "io.github.theborakompanioni:nostr-store-starter:VERSION"
 ```
 
+Choose where events are stored:
+
+```yaml
+org.tbk.nostr.store:
+  url: 'jdbc:sqlite:nostr.db'
+```
+
+That is all: clients can connect to `ws://localhost:8080`. To react to their events:
+
+```java
+@EventListener
+void onEvent(NostrEventReceived received) {
+    System.out.println("Received: " + received.event().getContent());
+}
+```
+
+**Everyone can connect and publish then**, also if your application has a login. Limit it with
+[plugins](nostr-relay-plugins/readme.md), or [apply the security of your application](nostr-relay/readme.md#security).
 
 ## Examples
 
-[This project contains various examples](examples/) that are stand-alone applications showing basic usage of the functionality provided.
+| Application                                                                         | Shows                                    |
+|-------------------------------------------------------------------------------------|------------------------------------------|
+| [nostr-client](examples/nostr-client-example-application/readme.md)                 | subscribing to new notes                 |
+| [nostr-embedded-relay](examples/nostr-embedded-relay-example-application/readme.md) | a web application that also is a relay   |
+| [nostr-relay](examples/nostr-relay-example-application/readme.md)                   | a standalone relay                       |
+| [nostr-shell](examples/nostr-shell-example-application/readme.md)                   | a command line tool: keys, proof of work |
+| [nostr-agentic](examples/nostr-agentic-example-application/readme.md)               | Nostr with AI                            |
 
-| Application                                                           | Description                                                                      |
-|-----------------------------------------------------------------------|----------------------------------------------------------------------------------|
-| [nostr-agentic](examples/nostr-agentic-example-application/readme.md) | A simple Nostr example application with AI capabilities.                         |
-| [nostr-client](examples/nostr-client-example-application/readme.md)   | A simple Nostr client example application that subscribes to all kind `1` notes. |
-| [nostr-embedded-relay](examples/nostr-embedded-relay-example-application/readme.md) | An ordinary application (pages, login, database) that also is a relay. |
-| [nostr-relay](examples/nostr-relay-example-application/readme.md)     | A simple Nostr relay example application.                                        |
-| [nostr-shell](examples/nostr-shell-example-application/readme.md)     | A simple Nostr shell example application, e.g. to "mine" notes (NIP-13).         |
+## Supported NIPs
 
+[NIPs](https://github.com/nostr-protocol/nips) are the specifications of Nostr.
 
-## Development
+- Relay: 1, 9, 11\*, 13\*, 18, 40, 42\*, 62\*, 70 (\* off by default: set e.g. `org.tbk.nostr.nip42.enabled: true`)
+- Libraries: 1, 6, 9, 10, 11, 13, 18, 19, 21, 24, 25, 30, 38, 40, 42, 44, 45, 50, 59, 65, 70
 
-### Requirements
-- java >=25
-- docker
+## More
 
-### Build
-```shell script
-./gradlew build -x test
-```
+- [Relay](nostr-relay/readme.md): path, security, publishing events, replacing parts
+- [Store](nostr-store/readme.md): which database is used, transactions, maintenance
+- [Plugins](nostr-relay-plugins/readme.md): rate limits, who may publish, writing your own
+- [Changelog](changelog.md): what changed in each version
 
-### Test
-```shell script
-./gradlew test integrationTest --rerun-tasks --no-parallel
-```
-
-Run full test suite (including load tests):
-```shell script
-CI=true ./gradlew test integrationTest e2eTest --rerun-tasks --no-parallel
-```
-
-## Contributing
-All contributions and ideas are always welcome. For any question, bug or feature request,
-please create an [issue](https://github.com/theborakompanioni/nostr-spring-boot-starter/issues).
-Before you start, please read the [contributing guidelines](contributing.md).
-
-## Resources
-
-- nostr (GitHub): https://github.com/nostr-protocol/nostr
-- NIPs (GitHub): https://github.com/nostr-protocol/nips
-
----
-
-- nostr.com: https://nostr.com
-- nostr Relay Registry: https://nostr-registry.netlify.app
-- awesome-nostr (GitHub): https://github.com/aljazceru/awesome-nostr
-- protocol-buffers: https://developers.google.com/protocol-buffers/docs/proto3#json
-
-## License
-
-The project is licensed under the Apache License. See [LICENSE](LICENSE) for details.
+Questions, bugs and ideas are welcome: create an [issue](https://github.com/theborakompanioni/nostr-spring-boot-starter/issues), or
+read the [contributing guidelines](contributing.md). Licensed under the [Apache License](LICENSE).
