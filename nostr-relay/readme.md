@@ -53,7 +53,8 @@ org.tbk.nostr.relay:
 
 Your security configuration (Spring Security) then decides who may connect to the path of the relay. Web clients of other
 sites are refused, as they could use the login of their visitors. If your own pages are refused, too, your application is
-behind a proxy and does not know its public address: set `server.forward-headers-strategy`.
+behind a proxy and does not know its public address: set `server.request.header.forwarded.strategy`, see
+[plugins](../nostr-relay-plugins/readme.md#client-address-behind-a-proxy).
 
 Who may publish, and how much, is up to [plugins](../nostr-relay-plugins/readme.md).
 

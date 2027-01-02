@@ -3,6 +3,27 @@
 - [nostr-relay-plugin-pubkey-access](nostr-relay-plugin-pubkey-access/readme.md): who may publish, by public key
 - [nostr-relay-plugin-rate-limit](nostr-relay-plugin-rate-limit/readme.md): how many events and requests a client may send
 
+## Client address behind a proxy
+
+No proxy is needed. Without one, forwarded headers must be off: nobody can choose their address then. They are off by
+default, but on cloud platforms (e.g. Kubernetes) Spring Boot may turn them on: set
+`server.request.header.forwarded.strategy: none` there.
+
+`Client#address()` is the address of the connection, i.e. the one of the proxy. To get the one of the client
+(`X-Forwarded-For`), set `server.request.header.forwarded.strategy`:
+
+- `web-server` with Tomcat (recommended): the header counts if it is sent by a trusted proxy. These are private addresses,
+  unless `server.tomcat.remoteip.internal-proxies` is set. The proxy may append to the header: the last address that is
+  not one of a trusted proxy counts. If clients have such an address, too (e.g. in the local network, or users of an
+  onion service, who arrive as localhost), they must not reach the relay around the proxy, and the proxy must replace the
+  header: otherwise they choose their address.
+- `web-server` with Jetty, and `framework`: the header of anyone counts, and its first address. The relay must not be
+  reachable around the proxy, and the proxy must replace the header, not append to it: otherwise clients choose their
+  address, and escape every limit.
+
+`Forwarded` is ignored, unless `server.request.header.forwarded.naming` is `rfc-7239` (not supported by `web-server` with
+Tomcat). Then it counts instead, and the proxy must replace it.
+
 ## Writing a plugin
 
 A plugin is a library with Spring beans of the types in `nostr-relay-plugin-api`. Plugins decide what, the relay decides
@@ -106,27 +127,6 @@ the application's datasource. Writes always use that one.
 `Client#isTrusted()` is true for a tool of the operator: it connected from this machine to the trusted port
 (`org.tbk.nostr.relay.trusted-port`, on `127.0.0.1`, off unless set). It says nothing about who the client is. Forwarded
 headers cannot make a client trusted.
-
-### Client address behind a proxy
-
-No proxy is needed. Without one, forwarded headers must be off: nobody can choose their address then. They are off by
-default, but on cloud platforms (e.g. Kubernetes) Spring Boot may turn them on: set
-`server.request.header.forwarded.strategy: none` there.
-
-`Client#address()` is the address of the connection, i.e. the one of the proxy. To get the one of the client
-(`X-Forwarded-For`), set `server.request.header.forwarded.strategy`:
-
-- `web-server` with Tomcat (recommended): the header counts if it is sent by a trusted proxy. These are private addresses,
-  unless `server.tomcat.remoteip.internal-proxies` is set. The proxy may append to the header: the last address that is
-  not one of a trusted proxy counts. If clients have such an address, too (e.g. in the local network, or users of an
-  onion service, who arrive as localhost), they must not reach the relay around the proxy, and the proxy must replace the
-  header: otherwise they choose their address.
-- `web-server` with Jetty, and `framework`: the header of anyone counts, and its first address. The relay must not be
-  reachable around the proxy, and the proxy must replace the header, not append to it: otherwise clients choose their
-  address, and escape every limit.
-
-`Forwarded` is ignored, unless `server.request.header.forwarded.naming` is `rfc-7239` (not supported by `web-server` with
-Tomcat). Then it counts instead, and the proxy must replace it.
 
 ### Protocol features
 
