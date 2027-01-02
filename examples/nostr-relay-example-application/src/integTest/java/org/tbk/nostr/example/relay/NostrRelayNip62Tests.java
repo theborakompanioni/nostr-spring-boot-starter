@@ -29,6 +29,11 @@ abstract class NostrRelayNip62Tests {
     }
 
     @Test
+    void itShouldIgnoreDeletionOfRequestsToVanish() {
+        NostrRelayNip62TestBase.itShouldIgnoreDeletionOfRequestsToVanish(relayUri);
+    }
+
+    @Test
     void itShouldDeleteGiftWrapsUpToTheRequest() {
         NostrRelayNip62TestBase.itShouldDeleteGiftWrapsUpToTheRequest(relayUri);
     }

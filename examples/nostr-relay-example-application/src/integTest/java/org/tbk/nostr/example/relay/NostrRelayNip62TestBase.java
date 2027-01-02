@@ -20,6 +20,9 @@ import static org.hamcrest.Matchers.*;
 
 /**
  * Requests to vanish (NIP-62) on the wire, executed against all supported databases.
+ *
+ * <p>The NIP is pinned to the revision in {@code .github/nips.env}:
+ * <a href="https://github.com/nostr-protocol/nips/blob/8b67ed190132be48668d8d0e04384e25f842435c/62.md">NIP-62</a>.
  */
 final class NostrRelayNip62TestBase {
     static final String ALL_RELAYS = "ALL_RELAYS";
@@ -140,6 +143,26 @@ final class NostrRelayNip62TestBase {
 
             // events arrive in order: the request would have come first
             assertThat(subscriber.next(Response::hasEvent).getEvent().getEvent(), is(note));
+        }
+    }
+
+    // NIP-62: "Publishing a deletion request event (Kind 5) against a request to vanish has no effect."
+    static void itShouldIgnoreDeletionOfRequestsToVanish(RelayUri relayUri) {
+        Signer signer = SimpleSigner.random();
+        long now = now();
+        Event note = note(signer, "note", now - 100);
+        Event vanish = vanish(signer, now - 10, ALL_RELAYS);
+        Event deletion = MoreEvents.finalize(signer, Nip9.createDeletionEventForEvent(vanish).setCreatedAt(now - 5));
+
+        try (RawNostrClient client = RawNostrClient.connect(relayUri)) {
+            assertThat(publish(client, note).getSuccess(), is(true));
+            assertThat(publish(client, vanish).getSuccess(), is(true));
+            assertThat(publish(client, deletion).getSuccess(), is(true));
+
+            OkResponse refused = publish(client, note);
+            assertThat(refused.getSuccess(), is(false));
+            assertThat(refused.getMessage(), is(VANISHED));
+            assertThat(queryAuthor(client, signer), contains(deletion));
         }
     }
 
