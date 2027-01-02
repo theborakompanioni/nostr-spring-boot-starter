@@ -5,15 +5,12 @@
 run-example-nostr-agentic profiles='development':
     @just --justfile examples/nostr-agentic-example-application/justfile run {{profiles}}
 
-# run "nostr-shell" example application
+# run "nostr-shell" example application (from the jar: it is not interactive with gradle)
 [group("example")]
 run-example-nostr-shell profiles='development':
+    @./gradlew -q -p examples/nostr-shell-example-application clean bootJar
     @SPRING_PROFILES_ACTIVE={{profiles}} \
-      ./gradlew \
-      --no-daemon \
-      --console=plain \
-      -p examples/nostr-shell-example-application \
-      bootRun
+      java -jar examples/nostr-shell-example-application/build/libs/*-boot.jar
 
 # run "nostr-relay" example application
 [group("example")]
