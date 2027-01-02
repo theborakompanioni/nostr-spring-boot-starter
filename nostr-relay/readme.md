@@ -96,6 +96,24 @@ void onEvent(NostrEventReceived received) {
 Called for each new event of a client after it has been stored (ephemeral events are not), before the client gets its
 answer: add `@Async` if it takes long. Exceptions are logged, and do not affect the client. Events published by your application are not among them.
 
+## Requests to vanish
+
+With a request to vanish (NIP-62), authors have everything deleted that they published until then, and the gift wraps
+sent to them. These events are refused if they are sent again. Such requests are refused unless you enable them:
+
+```yaml
+org.tbk.nostr.nip62:
+  enabled: true
+org.tbk.nostr.relay:
+  hosts: ['relay.example.org'] # the public host names of the relay, without scheme, port or path
+```
+
+- A request must name one of the hosts, or all relays. Without `hosts`, only requests to all relays are accepted.
+- It is not served to clients: the relay keeps the public key and the time only.
+- If an author has many events, some may still be returned until all are deleted.
+- Gift wraps are usually dated up to two days back (NIP-59). If authors keep using their key, new ones are therefore
+  refused for about two days.
+
 ## Replace parts
 
 Every part of the relay is replaced by a bean of the same type of your application, e.g.

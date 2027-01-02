@@ -92,8 +92,20 @@ connection would be one of the pool: set it to `true` if that is fine.
 
 An in-memory SQLite database works with a pool of one connection only.
 
-SQLite files are not changed: if your file is not in WAL mode, the store works without its faster reader pool. A file of
-the store's own (`org.tbk.nostr.store.url`) is opened with good settings, unless the url has some already.
+## SQLite
+
+Your files are not changed: if yours is not in WAL mode, the store works without its faster reader pool.
+
+A file of the store's own (`org.tbk.nostr.store.url`) is opened with good settings. Stored events survive a power loss. To
+store faster, but maybe lose the last events then, change the url:
+
+```yaml
+org.tbk.nostr.store:
+  url: 'jdbc:sqlite:nostr.db?synchronous=NORMAL' # other settings keep their defaults
+```
+
+Large deletes, e.g. requests to vanish (NIP-62), are split up, as other writes have to wait for them. Lower
+`org.tbk.nostr.store.delete-chunk-size` if they wait too long: the delete takes longer then.
 
 ## Maintenance
 
