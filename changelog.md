@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - relay-store: new module, keeps the events of the relay in the store; events stored by the application reach subscribers
 - store: `org.tbk.nostr.store.url` stores events in a database of their own, `org.tbk.nostr.store.data-source` picks
   one of several, see the [readme](nostr-store/readme.md)
+- starter, template: bring `nostr-core`, to create and sign events
 - embedded-relay-example: new example, an ordinary application that also is a relay
 
 ## [0.7.0] - 2026-12-31
